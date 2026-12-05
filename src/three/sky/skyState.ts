@@ -104,6 +104,8 @@ export interface SkyState {
   flash: number;
   /** Wind strength multiplier. */
   wind: number;
+  /** Tonight's northern lights, 0-1, before daylight and cloud (see sky/aurora). */
+  aurora: number;
 }
 
 export const sky: SkyState = {
@@ -135,6 +137,7 @@ export const sky: SkyState = {
   weather: { cover: 0.2, heavy: 0, dim: 0, rain: 0, wind: 1, haze: 0, lightning: 0 },
   flash: 0,
   wind: 1,
+  aurora: 0,
 };
 
 /** Shared uniforms. Values are the live objects above, so no copying is needed. */
@@ -155,6 +158,7 @@ export const skyUniforms = {
   uCloudHeavy: { value: 0 },
   uFlash: { value: 0 },
   uRain: { value: 0 },
+  uAurora: { value: 0 },
 };
 
 /** Direct sunlight at midday. */
@@ -165,6 +169,8 @@ const grey = new THREE.Color();
 // Nearly neutral: green leaves reflect almost nothing under a saturated blue
 // light. The blue of the night comes from the grade (AerialEffect).
 const MOON = c("#c2cde6");
+// The aurora's own light on the forest: a faint, cool green.
+const AURORA_FILL = c("#7fe0b0");
 
 /**
  * Compose the full sky state from the sun and moon positions and the weather.
@@ -253,6 +259,13 @@ export function composeSky(cel: Celestial, weather: WeatherParams, out: SkyState
     out.horizon.lerp(tmp.set(0.6, 0.62, 0.72), f * 0.6);
   }
 
+  // Northern lights: a faint green fill from the sky on a display night.
+  const aur = out.aurora * out.night * (1 - w.cover * 0.9);
+  if (aur > 0.001) {
+    out.hemiSky.lerp(AURORA_FILL, 0.2 * aur);
+    out.hemiIntensity += 0.3 * aur;
+  }
+
   // Scene light relative to a clear midday, for shaders without lights.
   overMidday(out.shadeAmbient.copy(out.hemiSky).multiplyScalar(out.hemiIntensity * 0.46));
   overMidday(out.shadeDirect.copy(out.lightColor).multiplyScalar(out.lightIntensity * 0.2));
@@ -279,4 +292,5 @@ export function syncSkyUniforms() {
   skyUniforms.uCloudHeavy.value = sky.weather.heavy;
   skyUniforms.uFlash.value = sky.flash;
   skyUniforms.uRain.value = sky.weather.rain;
+  skyUniforms.uAurora.value = sky.aurora;
 }

@@ -5,12 +5,13 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { floraGlobals } from "../flora/floraMaterials";
 import { skyUniforms } from "./skyState";
+import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { SKY_GRADIENT_GLSL } from "./skyGlsl";
 
 /**
  * The sky: a gradient from horizon to zenith that runs through the whole
  * day, a sun with its scattering glow, a moon with the right phase, stars
- * and the Milky Way at night, and two layers of drifting cloud whose cover
+ * and the Milky Way at night, northern lights on some nights, and two layers of drifting cloud whose cover
  * and weight come from the weather. Lightning lights the cloud from inside.
  */
 
@@ -37,6 +38,8 @@ const frag = /* glsl */ `
   uniform float uCloudHeavy;
   uniform float uFlash;
   uniform float uTime;
+  uniform float uAurora;
+  uniform float uAuroraTime;
   varying vec3 vDir;
 
   ${SKY_GRADIENT_GLSL}
@@ -94,6 +97,43 @@ const frag = /* glsl */ `
     return vec3(0.55, 0.6, 0.78) * glow * 0.16;
   }
 
+  // Northern lights: three curtains hanging in a layer high over the northern
+  // sky (-z). Each step of the march looks at one altitude in the layer: where
+  // the view ray crosses it, how close it passes to a curtain's foot line
+  // decides how much light it collects. Rays come from noise along the
+  // curtain, surges from slower noise; the foot is green, the top violet.
+  vec3 aurora(vec3 d) {
+    float up = max(d.y, 0.002);
+    float t = uAuroraTime;
+    // A light dither between steps: enough to hide banding, not enough to read as grain.
+    float jitter = 0.5 + (hash(d.xz * 917.0) - 0.5) * 0.45;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 22; i++) {
+      float f = (float(i) + jitter) / 22.0;
+      float alt = 1.0 + f * 1.9;
+      vec2 q = d.xz * (alt / up);
+      float x = q.x;
+      float foot1 = -4.2 + 1.2 * sin(x * 0.21 + t * 0.021) + 1.8 * (noise(vec2(x * 0.32 + t * 0.03, 1.7)) - 0.5);
+      float foot2 = -7.5 + 1.6 * sin(x * 0.14 - t * 0.017 + 2.0) + 2.2 * (noise(vec2(x * 0.22 - t * 0.024, 5.3)) - 0.5);
+      float foot3 = -12.0 + 2.4 * sin(x * 0.09 + t * 0.012 + 4.0);
+      float k1 = (q.y - foot1) / 0.32;
+      float k2 = (q.y - foot2) / 0.5;
+      float k3 = (q.y - foot3) / 0.9;
+      float dens = exp(-k1 * k1) + 0.8 * exp(-k2 * k2) + 0.45 * exp(-k3 * k3);
+      // Ridged noise along the curtain: thin bright rays with dark gaps.
+      float ridge = 1.0 - abs(2.0 * noise(vec2(x * 4.2 + t * 0.11, 3.1 + t * 0.04)) - 1.0);
+      float rays = 0.12 + 1.5 * ridge * ridge * ridge;
+      rays *= 0.35 + 0.9 * noise(vec2(x * 0.9 - t * 0.07, 9.4));
+      // A crisp lower edge that fades upward.
+      float profile = smoothstep(0.0, 0.04, f) * exp(-f * 1.8) * (1.0 + 1.4 * exp(-f * 22.0));
+      vec3 tint = mix(vec3(0.14, 1.0, 0.48), vec3(0.72, 0.22, 0.9), smoothstep(0.22, 0.85, f));
+      acc += tint * dens * rays * profile;
+    }
+    acc *= 1.0 / 22.0;
+    float north = smoothstep(0.3, -0.35, normalize(d.xz + 1e-5).y);
+    return acc * north * smoothstep(0.01, 0.1, d.y);
+  }
+
   vec3 moonDisc(vec3 d, out float mask) {
     vec3 m = normalize(uMoonDir);
     vec3 t1 = normalize(cross(abs(m.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), m));
@@ -128,6 +168,10 @@ const frag = /* glsl */ `
       // Night sky.
       float starVis = uNight * clear * smoothstep(0.0, 0.18, h);
       col += (stars(d) + milkyWay(d)) * starVis;
+
+      // Northern lights, on display nights only.
+      float aur = uAurora * uNight * clear;
+      if (aur > 0.01) col += aurora(d) * aur * 2.4;
 
       // Sun disc.
       col += uSunGlow * smoothstep(0.99935, 0.99975, sunDot) * 8.0 * clear * step(-0.02, uSunDir.y);
@@ -198,6 +242,8 @@ export function SkyDome() {
           uCloudHeavy: skyUniforms.uCloudHeavy,
           uFlash: skyUniforms.uFlash,
           uTime: floraGlobals.uTime,
+          uAurora: skyUniforms.uAurora,
+          uAuroraTime: { value: 0 },
         },
         side: THREE.BackSide,
         depthWrite: false,
@@ -206,8 +252,11 @@ export function SkyDome() {
     [],
   );
   useEffect(() => () => material.dispose(), [material]);
-  useFrame(({ camera }) => {
+  const reducedMotion = useTerritoryStore((s) => s.reducedMotion);
+  useFrame(({ camera }, dt) => {
     ref.current?.position.copy(camera.position);
+    // The curtains drift; with reduced motion they barely move.
+    material.uniforms.uAuroraTime.value += Math.min(dt, 0.1) * (reducedMotion ? 0.25 : 1);
   });
   return (
     <mesh ref={ref} material={material} frustumCulled={false} renderOrder={-100}>

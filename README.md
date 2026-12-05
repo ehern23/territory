@@ -35,7 +35,19 @@ The accounts are spread across a valley and up into the mountains, the way a rea
 - **Account rail:** jump straight to any account.
 - **Where do you sell?** On a first visit, after the establishing shot, a small card asks for your company and role (AE, SDR or AM) and regrows the forest around that seller's ICP. Stripe, Ramp, Anthropic, OpenAI, Cursor, Cognition, Datadog and Snowflake have hand-written territories; any other company gets an archetype territory instantly (payments, spend, AI platform, data, observability, developer tools, security, HR or general B2B) and, when the server has an `ANTHROPIC_API_KEY`, a Claude-researched one shortly after. The "Selling for …" chip in the top bar reopens it. To share a ready-made territory, link to `?seller=anthropic` (any preset id or alias, e.g. `openai`, `cursor`, `stripe`), optionally with `&role=SDR`: it opens straight into that territory, skips the card, and doesn't overwrite the visitor's own remembered seller. Target companies are real; people, activity and dollars are always fictional.
 
-The world is meant to feel alive. Rivers run through the valley. The forest floor has grass, ferns, wildflowers, pebbles, boulders and fallen logs. Rabbits and squirrels work the clearings, flocks of birds pass overhead, small birds perch in the largest crowns, and now and then a wolf crosses.
+The world is meant to feel alive. Rivers run through the valley. The forest floor has grass, ferns, wildflowers, pebbles, boulders and fallen logs.
+
+### Wildlife and northern lights
+
+The sky panel picks who lives in the forest (remembered per browser):
+
+- **Today**: the animals the biome supports. Rabbits and squirrels in every glade, deer grazing, songbirds perched and flocking, bald eagles soaring, salmon leaping where the river runs near the accounts, and visitors that take turns crossing the view: moose, bison, wolf and black bear in the mountain forest; Roosevelt elk, black bear and wolf in the redwood grove (elk also graze there).
+- **Cretaceous**: Hell Creek, about 66 million years ago. Triceratops graze in the glades with small dromaeosaurs darting between them, Tyrannosaurus and the titanosaur Alamosaurus cross, and pteranodons wheel overhead.
+- **Alien**: glowing hoppers in the glades, jellyfish and octopi drifting through the air between the giants, a stilt-legged strider, and mantas rippling across the sky. Everything glows at night.
+
+On clear nights the **northern lights** may come out: green curtains with violet tops, rippling over the northern sky and lighting the forest faintly green. **Rare** (the default) gives about one night in six, each with its own strength, so a display feels special; **Every clear night** and **Off** are the other choices. The sky pill reads "Northern lights" while one is showing.
+
+Every animal is procedural (`src/three/wildlife`): walkers share a small rig whose gait advances with distance travelled, so feet plant rather than slide, with tails and necks that lag the body; flocks and swarms are one instanced draw each, animated in the vertex shader. With reduced motion turned on, the curtains barely drift.
 
 ### Sky, weather and forests
 
@@ -112,6 +124,9 @@ QA URL flags (development):
 | `?time=6.5` / `?time=lapse` | Start at a given hour, or in time-lapse |
 | `?weather=storm` | Pin the weather (`clear`, `fair`, `cloudy`, `overcast`, `rain`, `storm`, `mist`) |
 | `?biome=redwood` | Start in a given forest |
+| `?fauna=cretaceous` | Start with a given wildlife cast (`modern`, `cretaceous`, `alien`) |
+| `?aurora=always` | Northern lights mode (`rare`, `always`, `off`) |
+| `?visit` | The first visiting animal crosses the view almost at once |
 | `?noa2c` | Turn off alpha-to-coverage to isolate artifacts |
 
 ---

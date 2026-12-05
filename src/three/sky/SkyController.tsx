@@ -4,10 +4,12 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useSkyStore } from "@/store/useSkyStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
+import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { BIOMES } from "../biomes/biomes";
 import { floraDebug } from "../flora/floraMaterials";
 import { celestial, clockFromDate, partOfDay, type Celestial } from "./celestial";
 import { composeSky, sky, syncSkyUniforms } from "./skyState";
+import { auroraTonight, nightIndex } from "./aurora";
 import { WEATHER, autoWeather, emptyWeather, type WeatherKind, type WeatherParams } from "./weather";
 
 /**
@@ -35,6 +37,7 @@ export function SkyController() {
     nextStrike: 4,
     strikes: 0,
     first: true,
+    aurora: 0,
   });
 
   useFrame((_, rawDt) => {
@@ -90,6 +93,12 @@ export function SkyController() {
     }
     sky.flash *= Math.exp(-dt * 9);
 
+    // Northern lights: tonight's roll of the dice (sky/aurora), eased in and
+    // out so a display gathers over a minute rather than switching on.
+    const auroraTarget = auroraTonight(nightIndex(absHours), useWildlifeStore.getState().aurora);
+    s.aurora += (auroraTarget - s.aurora) * (floraDebug.settle ? 1 : Math.min(1, dt * 0.25));
+    sky.aurora = s.aurora;
+
     // The biome's own air: redwood fog, sea haze.
     Object.assign(composed, current);
     composed.haze = Math.min(1, current.haze + BIOMES[useBiomeStore.getState().biome].haze);
@@ -100,7 +109,8 @@ export function SkyController() {
     s.readoutAt -= dt;
     if (s.readoutAt <= 0) {
       s.readoutAt = 0.25;
-      const label = partOfDay(clock.solarHours, sky.sunElevationDeg);
+      const auroraVisible = sky.aurora * sky.night * (1 - sky.weather.cover) > 0.35;
+      const label = auroraVisible ? "Northern lights" : partOfDay(clock.solarHours, sky.sunElevationDeg);
       const prev = useSkyStore.getState().readout;
       const rounded = Math.round(hours * 60) / 60;
       if (prev.label !== label || prev.weather !== s.kind || Math.abs(prev.hours - rounded) > 1 / 120) {

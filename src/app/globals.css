@@ -806,6 +806,16 @@ body {
   opacity: 0.5;
   cursor: default;
 }
+/* Wildlife cards: three across, swatch over the name. */
+.biome-card--stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.biome-card--stack .biome-card__swatch {
+  width: 100%;
+  height: 22px;
+}
 .biome-card__swatch {
   width: 28px;
   height: 28px;

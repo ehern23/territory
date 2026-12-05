@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { floraGlobals } from "../flora/floraMaterials";
+import { skyUniforms } from "../sky/skyState";
 
 /**
  * Small modelling kit for creatures: ellipsoids, tapered limbs and cones with
@@ -73,9 +75,20 @@ export function cone(r: number, h: number, at: [number, number, number], color: 
   return clean(g);
 }
 
+/** Mark a part as glowing (0-1). Glow shows faintly by day and strongly at night. */
+export function glow<T extends THREE.BufferGeometry>(g: T, amount: number): T {
+  const p = g.attributes.position as THREE.BufferAttribute;
+  g.setAttribute("aGlow", new THREE.BufferAttribute(new Float32Array(p.count).fill(amount), 1));
+  return g;
+}
+
 export function merge(parts: THREE.BufferGeometry[]) {
+  // Parts must share attributes: if any glows, the rest get a zero glow.
+  if (parts.some((p) => p.attributes.aGlow)) for (const p of parts) if (!p.attributes.aGlow) glow(p, 0);
   const g = mergeGeometries(parts, false);
-  g.computeVertexNormals();
+  // Parts carry their own smooth normals; recomputing on the merged,
+  // non-indexed mesh would facet every curve.
+  if (!g.attributes.normal) g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
 }
@@ -104,4 +117,42 @@ export function creatureMaterial() {
   };
   sharedMaterial.customProgramCacheKey = () => "territory-creature-v1";
   return sharedMaterial;
+}
+
+let sharedGlowMaterial: THREE.MeshStandardMaterial | null = null;
+
+/**
+ * The creature material with light of its own: parts marked with `glow()`
+ * shine in their own colour, softly by day and brightly at night, with a slow
+ * shimmer so a herd never pulses in step.
+ */
+export function glowCreatureMaterial() {
+  if (sharedGlowMaterial) return sharedGlowMaterial;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, envMapIntensity: 0.7 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = skyUniforms.uNight;
+    shader.uniforms.uTime = floraGlobals.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aGlow;\nvarying float vGlow;\nvarying vec3 vGlowPos;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = aGlow;\nvGlowPos = (modelMatrix * vec4(position, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uNight;\nuniform float uTime;\nvarying float vGlow;\nvarying vec3 vGlowPos;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+         float shimmer = 0.75 + 0.25 * sin(uTime * 1.7 + dot(vGlowPos, vec3(0.11, 0.07, 0.13)));
+         totalEmissiveRadiance += diffuseColor.rgb * vGlow * (0.35 + 2.6 * uNight) * shimmer;`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+           float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+           outgoingLight += diffuseColor.rgb * rim * 0.3;
+         }
+         #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => "territory-creature-glow-v1";
+  sharedGlowMaterial = m;
+  return m;
 }

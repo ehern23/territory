@@ -11,6 +11,7 @@ import { useSkyStore } from "@/store/useSkyStore";
  * is low, not for the whole evening.
  */
 function greeting(hours: number, sky: string) {
+  if (sky === "Northern lights") return "The northern lights are out over your territory tonight.";
   if (sky === "Night" || sky === "Before dawn") {
     return hours >= 3 && hours < 9 ? "Up before the sun. The forest is still asleep." : "Working late. The forest is asleep, but your pipeline isn't.";
   }
