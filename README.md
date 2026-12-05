@@ -2,6 +2,18 @@
 
 **A living map of a book of business.**
 
+![Territory at golden hour: eight accounts as giant trees, with territory health, pipeline and a map of the forest](docs/hero-golden-hour.jpg)
+
+**[Open the live demo →](https://territory-beige.vercel.app)** Best in desktop Chrome. Add `?fauna=cretaceous&visit` to the address to meet the dinosaurs, or `?aurora=always&time=23` for the northern lights.
+
+| Northern lights | Cretaceous |
+| --- | --- |
+| ![Green and violet aurora curtains over the mountains above the forest](docs/wildlife/northern-lights.jpg) | ![A Triceratops grazing in an account's glade](docs/wildlife/cretaceous.jpg) |
+| **Alien forest** | **Today** |
+| ![Glowing jellyfish and an octopus drifting between the giants at night](docs/wildlife/alien-forest.jpg) | ![A deer in an account's glade at golden hour](docs/wildlife/today.jpg) |
+
+Pick the wildlife and the sky from the clock at the top of the screen (see [Wildlife and northern lights](#wildlife-and-northern-lights)).
+
 Territory turns a seller's accounts into a forest you can read at a glance. Every tree is an account. Its height is commercial potential, its canopy is engagement health, and its fruit is pipeline. Neglect an account and you watch it fade; multithread a deal and you watch fruit form and ripen.
 
 It is a working, data-driven 3D product rather than a mock-up. Every visual state is derived from a consistent account / stakeholder / opportunity model, and every sample sales action changes that model.
