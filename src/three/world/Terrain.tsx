@@ -8,6 +8,9 @@ import { WATERFALLS, terrainHeight } from "../layout";
 import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
 import { getRockTextures } from "./rockTexture";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
+import { floraGlobals } from "../flora/floraMaterials";
+import { GEN_PLATE_GLSL, genesisUniforms } from "../genesis/genesisState";
+import { useGenesisStore } from "@/store/useGenesisStore";
 
 /**
  * One terrain mesh from the forest floor to the far ranges.
@@ -25,8 +28,21 @@ function warp(u: number) {
   return (EXTENT * Math.sinh(WARP * u)) / Math.sinh(WARP);
 }
 
+/** Genesis (see three/genesis): the terrain arrives as plates, rises, burns, and greens. */
+const GENESIS_PARS = /* glsl */ `
+uniform vec4 uGenEarth;
+uniform vec4 uGenLife;
+varying vec2 vGenRest;
+varying vec2 vGenPlate;
+${GEN_PLATE_GLSL}
+`;
+
 const TERRAIN_PARS = /* glsl */ `
 ${WORLD_MAP_GLSL}
+${GENESIS_PARS}
+uniform vec3 uGenVolcano[3];
+uniform vec2 uGenOrigin;
+uniform float uGenTime;
 uniform sampler2D uRockColor;
 uniform sampler2D uRockNormal;
 float gRock;
@@ -148,11 +164,37 @@ export function Terrain() {
       uFallsTop: { value: Array.from({ length: FALLS }, (_, i) => WATERFALLS[i]?.top.clone() ?? new THREE.Vector3(0, -1e4, 0)) },
       uFallsBase: { value: Array.from({ length: FALLS }, (_, i) => WATERFALLS[i]?.base.clone() ?? new THREE.Vector3(1, -1e4, 0)) },
       uFallsWidth: { value: Array.from({ length: FALLS }, (_, i) => WATERFALLS[i]?.width ?? 0) },
+      uGenEarth: genesisUniforms.uGenEarth,
+      uGenLife: genesisUniforms.uGenLife,
+      uGenVolcano: genesisUniforms.uGenVolcano,
+      uGenOrigin: genesisUniforms.uGenOrigin,
+      uGenTime: floraGlobals.uTime,
     };
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vWorldNormal;`)
+        .replace("#include <common>", `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vWorldNormal;\n${GENESIS_PARS}`)
+        .replace(
+          "#include <beginnormal_vertex>",
+          /* glsl */ `#include <beginnormal_vertex>
+          float genRise = 1.0;
+          vec2 genShift = vec2(0.0);
+          vGenRest = position.xz;
+          vGenPlate = vec2(0.0);
+          if (uGenLife.w > 0.5) {
+            vec2 pl = genPlate(position.xz);
+            // A triangle whose corners sit on different plates is dropped (see the fragment shader).
+            vGenPlate = vec2(pl.x, pl.x * pl.x);
+            genShift = genPlateShift(pl.x, uGenEarth.x);
+            // The ranges go up in turn round the ring, not all at once.
+            float turn = 0.5 + 0.5 * sin(atan(position.x, position.z + 120.0) * 2.0 + 0.7);
+            float wait = turn * 0.55 + 0.45 * (0.5 + 0.5 * sin(position.x * 0.0043 + 1.0) * sin(position.z * 0.0037 + 2.0));
+            float e = clamp(uGenEarth.y * 1.7 - wait * 0.7, 0.0, 1.0);
+            genRise = e * e * (3.0 - 2.0 * e);
+            objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), objectNormal, genRise));
+          }`,
+        )
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y *= genRise;\ntransformed.xz += genShift;")
         .replace(
           "#include <worldpos_vertex>",
           `#include <worldpos_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
@@ -163,8 +205,10 @@ export function Terrain() {
           "#include <map_fragment>",
           /* glsl */ `
           gRock = 0.0;
+          if (uGenLife.w > 0.5 && uGenEarth.x < 1.0 && abs(vGenPlate.y - vGenPlate.x * vGenPlate.x) > 0.002) discard;
           {
-            vec2 xz = vWorld.xz;
+            // The ground's own coordinates: the same as the world's, except while a plate is still travelling.
+            vec2 xz = vGenRest;
             gXZ = xz;
             gFx = dFdx(xz) * FBM_INV;
             gFy = dFdy(xz) * FBM_INV;
@@ -262,6 +306,42 @@ export function Terrain() {
               }
             }
 
+            // Genesis: bare crust, then soil spreading from the volcanoes, then
+            // the finished ground spreading from the first glade, in patches.
+            if (uGenLife.w > 0.5) {
+              float vd = 1e9;
+              for (int i = 0; i < 3; i++) vd = min(vd, distance(xz, uGenVolcano[i].xz));
+              float grain = fbm(0.09, vec2(4.0));
+              float soilAmt = smoothstep(0.0, 0.22, uGenEarth.w * 1.5 - clamp(vd / 2600.0, 0.0, 1.0) * 0.9 - fbm(0.006, vec2(9.0)) * 0.35);
+              float lifeAmt = smoothstep(0.0, 0.25, uGenLife.x * 1.6 - clamp(distance(xz, uGenOrigin) / 2400.0, 0.0, 1.0) * 0.9 - fbm(0.012, vec2(6.0)) * 0.45);
+              if (lifeAmt < 0.999) {
+                vec3 crust = mix(vec3(0.47, 0.43, 0.4), vec3(0.67, 0.63, 0.57), fbm(0.021, vec2(5.0))) * (0.82 + 0.36 * grain);
+                vec3 soil = mix(vec3(0.13, 0.1, 0.08), vec3(0.25, 0.18, 0.12), fbm(0.03, vec2(2.0))) * (0.8 + 0.4 * grain);
+                col = mix(mix(crust, soil, soilAmt), col, lifeAmt);
+              }
+              float heat = uGenEarth.z;
+              float erupt = uGenLife.y;
+              if (heat > 0.003 || erupt > 0.003) {
+                // Molten rock: along the plate seams, in fissures up the new ranges, and down the volcanoes.
+                float seam = 1.0 - smoothstep(5.0, 75.0, genPlate(xz).y);
+                float pulse = smoothstep(0.3, 0.75, fbm(0.03, vec2(uGenTime * 0.6, 3.0)));
+                float lavaAmt = seam * (0.35 + 0.65 * pulse) * heat;
+                lavaAmt += smoothstep(0.56, 0.72, fbm(0.045, vec2(0.0, h * 0.012 + uGenTime * 0.15))) * m * heat * smoothstep(30.0, 150.0, h) * 0.9;
+                if (erupt > 0.003) {
+                  float reach = 140.0 + 800.0 * uGenLife.z;
+                  for (int i = 0; i < 3; i++) {
+                    vec2 dv = xz - uGenVolcano[i].xz;
+                    float d = length(dv);
+                    float streak = smoothstep(0.48, 0.7, textureLod(uFbm, vec2(atan(dv.y, dv.x) * 0.55, d * 0.0016 - uGenTime * 0.05), 0.0).r);
+                    lavaAmt += (streak * (1.0 - smoothstep(reach * 0.5, reach, d)) + exp(-d / 80.0) * 1.6) * erupt;
+                  }
+                }
+                lavaAmt = clamp(lavaAmt, 0.0, 1.6);
+                col = mix(col, vec3(0.07, 0.06, 0.06), clamp(lavaAmt * 1.5, 0.0, 1.0) * 0.8);
+                totalEmissiveRadiance += mix(vec3(1.0, 0.14, 0.02), vec3(1.0, 0.6, 0.16), clamp(lavaAmt, 0.0, 1.0)) * lavaAmt * 5.5;
+              }
+            }
+
             // Palette above is authored in sRGB; lighting works in linear.
             col = pow(col, vec3(2.2));
             diffuseColor.rgb = col * mix(nearDetail, farDetail, m);
@@ -280,17 +360,19 @@ export function Terrain() {
           `,
         );
     };
-    m.customProgramCacheKey = () => "territory-terrain-v9";
+    m.customProgramCacheKey = () => "territory-terrain-v10";
     return m;
   }, [tex, maps]);
 
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => () => geometry.forEach((g) => g.dispose()), [geometry]);
 
+  // While plates travel, a tile is nowhere near its bounds.
+  const building = useGenesisStore((s) => s.running);
   return (
     <>
       {geometry.map((g, i) => (
-        <mesh key={i} geometry={g} material={material} receiveShadow raycast={() => undefined} />
+        <mesh key={i} geometry={g} material={material} receiveShadow frustumCulled={!building} raycast={() => undefined} />
       ))}
     </>
   );

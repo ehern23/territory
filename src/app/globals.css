@@ -1573,3 +1573,129 @@ button.glass:active {
     }
   }
 }
+
+/*
+ * Genesis (src/three/genesis): the first visit opens on white space and the
+ * territory builds itself. The loading veil is that same white, so the load
+ * and the film are one page; while the picture is still white, the chrome
+ * (drawn for a dark forest) waits and the words are ink.
+ */
+:root {
+  --genesis-paper: #f6f4ee;
+  --genesis-ink: #1b221d;
+}
+.loader-veil {
+  background: radial-gradient(ellipse at 50% 40%, #26302a 0%, #0e110f 70%);
+}
+html[data-genesis="full"] .loader-veil,
+html[data-genesis="calm"] .loader-veil {
+  background: var(--genesis-paper);
+}
+html[data-genesis="full"] .loader-veil .wordmark,
+html[data-genesis="calm"] .loader-veil .wordmark {
+  color: var(--genesis-ink);
+}
+html[data-genesis="full"] .loader-veil .eyebrow,
+html[data-genesis="calm"] .loader-veil .eyebrow {
+  color: rgba(27, 34, 29, 0.5);
+}
+html[data-genesis="full"] .loader-veil .loader-bar,
+html[data-genesis="calm"] .loader-veil .loader-bar {
+  background: rgba(27, 34, 29, 0.12);
+}
+html[data-genesis="full"] .loader-veil .loader-bar > span,
+html[data-genesis="calm"] .loader-veil .loader-bar > span {
+  background: var(--genesis-ink);
+}
+
+#territory-root > header,
+#territory-root > .scrim {
+  transition: opacity 900ms ease;
+}
+#territory-root.on-paper > header,
+#territory-root.on-paper > .scrim {
+  opacity: 0;
+}
+#territory-root.on-paper > header * {
+  pointer-events: none !important;
+}
+
+.genesis-caption {
+  color: var(--color-paper);
+  text-shadow: 0 2px 30px rgba(6, 10, 8, 0.5);
+  transition:
+    color 900ms ease,
+    text-shadow 900ms ease;
+}
+.genesis-caption.is-ink {
+  color: var(--genesis-ink);
+  text-shadow: none;
+}
+
+.genesis-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  height: 2px;
+  pointer-events: none;
+  background: rgba(242, 238, 229, 0.1);
+  transition: background 900ms ease;
+}
+.genesis-progress > span {
+  display: block;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: rgba(242, 238, 229, 0.78);
+  transition: background 900ms ease;
+}
+.genesis-progress.is-ink {
+  background: rgba(27, 34, 29, 0.08);
+}
+.genesis-progress.is-ink > span {
+  background: rgba(27, 34, 29, 0.7);
+}
+
+.genesis-skip {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  right: 20px;
+  z-index: 41;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(27, 34, 29, 0.72);
+  background: rgba(27, 34, 29, 0.05);
+  border: 1px solid rgba(27, 34, 29, 0.12);
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+  animation: genesis-skip-in 600ms ease 900ms both;
+}
+.genesis-skip:hover {
+  color: var(--genesis-ink);
+  background: rgba(27, 34, 29, 0.09);
+}
+@keyframes genesis-skip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 767px) {
+  .genesis-skip {
+    top: auto;
+    right: auto;
+    left: 50%;
+    translate: -50% 0;
+    bottom: calc(env(safe-area-inset-bottom) + 22px);
+    min-height: 42px;
+    padding: 0 20px;
+  }
+}

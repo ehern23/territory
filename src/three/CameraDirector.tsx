@@ -13,14 +13,21 @@ import { sky } from "./sky/skyState";
 import { getAccountTree } from "./flora/accountTrees";
 import { floraDebug } from "./flora/floraMaterials";
 import { cameraPose } from "./cameraPose";
+import { useSkyStore } from "@/store/useSkyStore";
+import { celestial, clockFromDate } from "./sky/celestial";
+import { genesis } from "./genesis/genesisState";
+import { genesisPath, type GenesisPath } from "./genesis/genesisCamera";
+import { GENESIS_SECONDS } from "./genesis/timeline";
 
 /**
  * Camera direction.
  *
- * Load: one establishing move. It opens level with the forest canopy, looking
- * at the flagship account so it stands against the sky with the light coming
- * from behind it, then cranes up and swings round until the whole territory
- * and the ranges behind it are in frame.
+ * Load: the genesis (see three/genesis). The camera follows one path through
+ * the whole film, from high over white space down into the first glade, and
+ * its last leg is the establishing move: level with the forest canopy,
+ * looking at the flagship account so it stands against the sky with the light
+ * coming from behind it, then craning up and swinging round until the whole
+ * territory and the ranges behind it are in frame.
  * Afterwards every state change (account, business unit, fruit, a minimap
  * jump, back to the territory) is a single flight that eases in and out;
  * touching the controls takes over at once. The camera never dips below
@@ -29,12 +36,9 @@ import { cameraPose } from "./cameraPose";
  */
 
 const FOV = 38;
-const INTRO_SECONDS = 11.5;
 /** The hero frame looks slightly up at the flagship, past the usual limit. */
 const HERO_POLAR = 1.56;
 const MAX_POLAR = 1.5;
-/** The opening frame is held for a beat while the first shaders compile. */
-const INTRO_HOLD = 0.7;
 const BOUNDS = new THREE.Box3(new THREE.Vector3(-1500, -60, -1750), new THREE.Vector3(1500, 1600, 1350));
 
 interface Shot {
@@ -82,7 +86,7 @@ function introPose(from: Shot, to: Shot, t: number, pos: THREE.Vector3, target: 
  * from depend on the hour; it is also kept within a quarter turn of the
  * overview, and clear of every other giant on the way out.
  */
-function heroShot(to: Shot): Shot {
+function heroShot(to: Shot, light: THREE.Vector3): Shot {
   const ids = accountIds();
   const flagship = ids.length ? accountPosition(ids[0]) : new THREE.Vector3(WORLD_CENTER.x, 0, WORLD_CENTER.z);
   const model = ids.length ? getAccountTree(ids[0]) : null;
@@ -90,7 +94,6 @@ function heroShot(to: Shot): Shot {
   const target = new THREE.Vector3(flagship.x, flagship.y + top * 0.6, flagship.z);
   const end = to.azimuth ?? 0;
   // Opposite the light, turned a little so the light itself stays off screen.
-  const light = sky.lightDir;
   const flat = Math.hypot(light.x, light.z);
   const opposite = flat > 0.2 ? Math.atan2(-light.x, -light.z) : end;
   const giants = ids.slice(1).map((id) => {
@@ -126,6 +129,21 @@ function heroShot(to: Shot): Shot {
   return best ?? { target, distance: 330, polar: 1.42, azimuth: end + 0.5, minDistance: 10, maxDistance: 3000 };
 }
 
+/**
+ * Where the light will be at the visitor's own hour. The genesis builds the
+ * world under a late-morning sky and turns to the real hour as it goes, so
+ * the live sky is not yet the one the hero frame will be seen under.
+ */
+function ownLight(): THREE.Vector3 {
+  const { timeMode, manualHours } = useSkyStore.getState();
+  if (genesis.mode !== "full" || timeMode === "timelapse") return sky.lightDir;
+  const now = new Date();
+  const hours = timeMode === "manual" ? manualHours : now.getHours() + now.getMinutes() / 60;
+  const cel = celestial(clockFromDate(now, hours));
+  if (cel.sunElevation > -0.03) return cel.sun.clone();
+  return cel.moonElevation > 0.02 ? cel.moon.clone() : new THREE.Vector3(0.25, 0.9, 0.35).normalize();
+}
+
 /** Smootherstep: no velocity or acceleration step at either end. */
 function easeInOut(t: number) {
   return t * t * t * (t * (t * 6 - 15) + 10);
@@ -147,7 +165,7 @@ export function CameraDirector() {
   const setIntroDone = useTerritoryStore((s) => s.setIntroDone);
   const demoActive = useTerritoryStore((s) => s.demo.active);
 
-  const intro = useRef<{ t: number; hold: number; from: Shot | null; to: Shot } | null>(null);
+  const intro = useRef<{ path: GenesisPath | null; to: Shot } | null>(null);
   const flight = useRef<Flight | null>(null);
   const lastInput = useRef(performance.now());
   const keys = useRef(new Set<string>());
@@ -211,15 +229,19 @@ export function CameraDirector() {
     const c = controlsRef.current;
     if (!c) return;
     const to = overviewShot(aspect);
-    if (introDone || reducedMotion) {
+    if (introDone || genesis.mode === "off" || genesis.mode === "calm") {
       applyShot(c, to, false, true);
-      if (!introDone) setIntroDone();
+      // Reduced motion holds the overview while the greeting reads; the genesis director ends it.
+      if (!introDone && genesis.mode === "off") setIntroDone();
       return;
     }
-    // The hero frame depends on where the light is, which the sky only knows
-    // once it has run a frame: it is chosen on the first frame of the move.
-    applyShot(c, { ...to, distance: to.distance * 0.6 }, false, true);
-    intro.current = { t: 0, hold: INTRO_HOLD, from: null, to };
+    // The path runs through the hero frame, which depends on where the light
+    // will be: it is laid out on the first frame of the move.
+    applyShot(c, to, false, true);
+    intro.current = { path: null, to };
+    // The film goes closer and farther than the overview's own limits.
+    c.minDistance = 1;
+    c.maxDistance = 9000;
     c.maxPolarAngle = HERO_POLAR + 0.02;
     c.enabled = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -242,18 +264,27 @@ export function CameraDirector() {
     cameraPose.yaw = Math.atan2(tmp.current.target.x - camera.position.x, tmp.current.target.z - camera.position.z);
     const run = intro.current;
     if (run) {
-      if (!run.from) run.from = heroShot(run.to);
-      if (run.hold > 0) run.hold -= dt;
-      else run.t += dt / INTRO_SECONDS;
+      if (!run.path) {
+        const ids = accountIds();
+        const hero = heroShot(run.to, ownLight());
+        run.path = genesisPath({
+          overview: { ...run.to, azimuth: run.to.azimuth ?? 0 },
+          hero: { ...hero, azimuth: hero.azimuth ?? 0 },
+          flagship: ids.length ? accountPosition(ids[0]) : new THREE.Vector3(WORLD_CENTER.x, 0, WORLD_CENTER.z),
+        });
+      }
       const t = tmp.current;
-      introPose(run.from, run.to, Math.min(1, run.t), t.fwd, t.target);
+      const over = !genesis.running || genesis.t >= GENESIS_SECONDS;
+      // A skip plays the rest of the film fast; the camera leaves the path where it is and flies home (below).
+      if (!over && useTerritoryStore.getState().introDone) return;
+      run.path.sample(genesis.t, t.fwd, t.target);
       void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, t.target.x, t.target.y, t.target.z, false);
-      if (run.t >= 1) {
+      if (over) {
+        // The film is over (its director marks the intro done): hand the camera back where it rests.
         intro.current = null;
         c.enabled = true;
         c.maxPolarAngle = MAX_POLAR;
         applyShot(c, run.to, false, true);
-        setIntroDone();
       }
       return;
     }

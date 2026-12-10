@@ -10,6 +10,8 @@ import { floraDebug } from "../flora/floraMaterials";
 import { celestial, clockFromDate, partOfDay, type Celestial } from "./celestial";
 import { composeSky, sky, syncSkyUniforms } from "./skyState";
 import { auroraTonight, nightIndex } from "./aurora";
+import { genesis } from "../genesis/genesisState";
+import { skyOffsetHours } from "../genesis/timeline";
 import { WEATHER, autoWeather, emptyWeather, type WeatherKind, type WeatherParams } from "./weather";
 
 /**
@@ -66,11 +68,16 @@ export function SkyController() {
       s.displayHours = hours;
     }
 
+    // Genesis: the world is built in daylight, and the sky turns to this hour as the forest grows.
+    const building = genesis.running && genesis.mode === "full";
+    const ownHours = hours;
+    if (building) hours = (hours + skyOffsetHours(hours, genesis.frame.ownSky) + 24) % 24;
+
     const clock = clockFromDate(now, hours);
     cel.current = celestial(clock, cel.current ?? undefined);
 
     // Weather: the forecast follows the (possibly accelerated) clock.
-    const absHours = now.getTime() / 3_600_000 - now.getTimezoneOffset() / 60 + (hours - clockHours);
+    const absHours = now.getTime() / 3_600_000 - now.getTimezoneOffset() / 60 + (ownHours - clockHours);
     if (weatherMode === "auto") {
       const f = autoWeather(absHours, target);
       s.kind = f.kind;
@@ -83,7 +90,7 @@ export function SkyController() {
     s.first = false;
 
     // Lightning: bursts of one to three strikes, a few seconds apart.
-    if (current.lightning > 0.5) {
+    if (current.lightning > 0.5 && !building) {
       s.nextStrike -= dt;
       if (s.nextStrike <= 0) {
         sky.flash = 0.7 + Math.random() * 0.5;
@@ -102,6 +109,11 @@ export function SkyController() {
     // The biome's own air: redwood fog, sea haze.
     Object.assign(composed, current);
     composed.haze = Math.min(1, current.haze + BIOMES[useBiomeStore.getState().biome].haze);
+    if (building) {
+      // …and under a clear sky: the weather arrives with the visitor's hour.
+      const own = genesis.frame.ownSky;
+      for (const k of Object.keys(composed) as (keyof WeatherParams)[]) composed[k] = WEATHER.clear[k] + (composed[k] - WEATHER.clear[k]) * own;
+    }
     composeSky(cel.current, composed);
     syncSkyUniforms();
 
@@ -112,7 +124,7 @@ export function SkyController() {
       const auroraVisible = sky.aurora * sky.night * (1 - sky.weather.cover) > 0.35;
       const label = auroraVisible ? "Northern lights" : partOfDay(clock.solarHours, sky.sunElevationDeg);
       const prev = useSkyStore.getState().readout;
-      const rounded = Math.round(hours * 60) / 60;
+      const rounded = Math.round(ownHours * 60) / 60;
       if (prev.label !== label || prev.weather !== s.kind || Math.abs(prev.hours - rounded) > 1 / 120) {
         useSkyStore.getState().setReadout({ hours: rounded, label, weather: s.kind, night: sky.night > 0.5 });
       }

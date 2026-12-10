@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useProgress } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useSkyStore } from "@/store/useSkyStore";
 import { DEFAULT_PROFILE } from "@/data/profiles";
+import { useGenesisStore } from "@/store/useGenesisStore";
+import { BEATS } from "@/three/genesis/timeline";
+import { genesisDom } from "@/three/genesis/GenesisDirector";
 
 /**
  * A line that follows the viewer's own clock, and the sky they are actually
@@ -33,9 +35,11 @@ const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eig
 const WELCOME_MS = 5200;
 
 /**
- * The greeting. On arrival it stands over the establishing shot, says hello
- * and introduces the platform, and is gone the moment the camera settles.
- * After onboarding it comes back briefly to say the new territory is ready.
+ * The words over the opening. While the genesis builds the territory, one
+ * short line at a time says what is happening; as the account trees rise the
+ * greeting takes over, says hello and introduces the platform, and is gone
+ * the moment the camera settles. After onboarding it comes back briefly to
+ * say the new territory is ready.
  */
 export function IntroTitle() {
   const introDone = useTerritoryStore((s) => s.introDone);
@@ -45,10 +49,11 @@ export function IntroTitle() {
   // The built-in example territory isn't "yours", so it isn't announced as such.
   const isDefault = useTerritoryStore((s) => s.profile.id === DEFAULT_PROFILE.id);
   const count = useTerritoryStore((s) => s.accounts.length);
-  const { active, progress } = useProgress();
+  const beat = useGenesisStore((s) => s.beat);
+  const paper = useGenesisStore((s) => s.paper);
+  const filming = useGenesisStore((s) => s.running && s.mode === "full");
   const hours = useSkyStore((s) => s.readout.hours);
   const skyLabel = useSkyStore((s) => s.readout.label);
-  const loaded = !active && progress >= 100;
 
   const [welcoming, setWelcoming] = useState(0);
   useEffect(() => {
@@ -58,16 +63,51 @@ export function IntroTitle() {
     return () => clearTimeout(t);
   }, [welcomeNonce]);
 
-  const arriving = loaded && !introDone;
+  const arriving = beat === "greeting" && !introDone;
+  const line = introDone || !beat || beat === "greeting" ? null : (BEATS.find((b) => b.id === beat)?.line ?? null);
   return (
+    <>
+    {filming && !introDone && (
+      <>
+        {/* How far through the film we are: a hairline, so nobody wonders how long this lasts. */}
+        <div className={`genesis-progress ${paper ? "is-ink" : ""}`} aria-hidden>
+          <span
+            ref={(el) => {
+              genesisDom.bar = el;
+              return () => {
+                genesisDom.bar = null;
+              };
+            }}
+          />
+        </div>
+        {/* The top bar waits while the page is white; skipping stays in reach (any click or key skips too). */}
+        {paper && (
+          <button type="button" className="genesis-skip" onClick={() => useTerritoryStore.getState().setIntroDone()}>
+            Skip intro
+          </button>
+        )}
+      </>
+    )}
     <AnimatePresence mode="wait">
-      {arriving ? (
+      {line ? (
+        <motion.div
+          key={`beat-${beat}`}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.55, ease: EASE }}
+          className={`genesis-caption ${paper ? "is-ink" : ""} absolute inset-x-0 bottom-[17%] md:bottom-[12%] z-20 flex flex-col items-center text-center pointer-events-none px-6`}
+          role="status"
+        >
+          <p className="display text-[24px] md:text-[38px] leading-[1.1] max-w-[720px]">{line}</p>
+        </motion.div>
+      ) : arriving ? (
         <motion.div
           key="intro-title"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 1.2, delay: 0.8, ease: EASE }}
+          transition={{ duration: 1.0, delay: 0.15, ease: EASE }}
           // Low in the frame: the establishing shot keeps the flagship and the sky above it.
           className="absolute inset-x-0 bottom-[17%] md:bottom-[11%] z-20 flex flex-col items-center text-center pointer-events-none px-6"
         >
@@ -90,7 +130,7 @@ export function IntroTitle() {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 1.2, delay: 1.6 }}
+            transition={{ duration: 1.1, delay: 0.9 }}
             className="text-[15px] md:text-[17px] text-paper-80 mt-4 max-w-[600px] leading-relaxed"
             style={{ textShadow: SHADOW_P }}
           >
@@ -101,7 +141,7 @@ export function IntroTitle() {
             <motion.p
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 1.2, delay: 2.4 }}
+              transition={{ duration: 1.1, delay: 2.2 }}
               className="text-[12.5px] md:text-[13px] text-paper-60 mt-3"
               style={{ textShadow: SHADOW_P }}
             >
@@ -136,5 +176,6 @@ export function IntroTitle() {
         </motion.div>
       ) : null}
     </AnimatePresence>
+    </>
   );
 }

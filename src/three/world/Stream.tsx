@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { floraGlobals } from "../flora/floraMaterials";
 import { LAKE, RIVERS, lakeDistance, lakeRadiusAt, type River } from "../layout";
 import { skyUniforms } from "../sky/skyState";
+import { genesisUniforms } from "../genesis/genesisState";
 
 /**
  * The stream: a ribbon along the carved channel. Two scrolling noise layers
@@ -41,6 +42,7 @@ const vert = /* glsl */ `
 const frag = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
+  uniform float uGenWater;
   uniform float uTime;
   uniform vec3 uSun;
   uniform vec3 uHorizon;
@@ -107,7 +109,7 @@ const frag = /* glsl */ `
     // Where a river enters the lake it becomes the lake.
     alpha *= vFade;
     if (alpha < 0.01) discard;
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(col, alpha * uGenWater);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -191,6 +193,7 @@ const lakeVert = /* glsl */ `
 const lakeFrag = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
+  uniform float uGenWater;
   uniform float uTime;
   uniform vec3 uSun;
   uniform vec3 uHorizon;
@@ -225,7 +228,7 @@ const lakeFrag = /* glsl */ `
     vec3 col = mix(base, skyCol, clamp(0.1 + fres * 0.9, 0.0, 1.0));
     vec3 R = reflect(-V, n);
     col += uLightColor * pow(max(dot(R, normalize(uSun)), 0.0), 260.0) * 3.2 * step(0.0, uSun.y);
-    gl_FragColor = vec4(col, mix(0.94, 0.7, shore));
+    gl_FragColor = vec4(col, mix(0.94, 0.7, shore) * uGenWater);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -253,6 +256,7 @@ function Lake() {
         uShade: skyUniforms.uShade,
         uLightColor: skyUniforms.uLightColor,
         uCenter: { value: new THREE.Vector3(LAKE.x, LAKE.level, LAKE.z) },
+        uGenWater: genesisUniforms.uGenWater,
         uRadius: { value: maxR },
       },
       transparent: true,
@@ -287,6 +291,7 @@ export function Stream() {
           uShade: skyUniforms.uShade,
           uLightColor: skyUniforms.uLightColor,
           uDeep: { value: new THREE.Color("#1d2a22") },
+          uGenWater: genesisUniforms.uGenWater,
           uShallow: { value: new THREE.Color("#5b5a44") },
         },
         transparent: true,

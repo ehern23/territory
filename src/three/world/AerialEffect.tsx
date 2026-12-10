@@ -8,6 +8,7 @@ import { floraGlobals } from "../flora/floraMaterials";
 import { SKY_GRADIENT_GLSL } from "../sky/skyGlsl";
 import { sky, skyUniforms } from "../sky/skyState";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
+import { genesisUniforms } from "../genesis/genesisState";
 
 /**
  * The air between the camera and the forest, as one screen pass over the
@@ -144,9 +145,11 @@ export function Aerial() {
     const cam = camera as THREE.PerspectiveCamera;
     const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     (u.get("uTan")!.value as THREE.Vector2).set(t * cam.aspect, t);
-    u.get("uHaze")!.value = sky.haze;
-    u.get("uMist")!.value = sky.mist;
-    u.get("uCloudShadow")!.value = sky.cloudShadow;
+    // Genesis: white space has no weather; the air arrives as the veil lifts.
+    const air = 1 - genesisUniforms.uGenVeil.value;
+    u.get("uHaze")!.value = sky.haze * air;
+    u.get("uMist")!.value = sky.mist * air;
+    u.get("uCloudShadow")!.value = sky.cloudShadow * air;
   });
   return <primitive object={effect} dispose={null} />;
 }
