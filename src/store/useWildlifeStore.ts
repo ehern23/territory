@@ -11,10 +11,10 @@ export type AuroraMode = "rare" | "always" | "off";
 
 export const FAUNA_ORDER: FaunaId[] = ["modern", "cretaceous", "alien"];
 
-export const FAUNA: Record<FaunaId, { name: string; tagline: string; swatch: [string, string] }> = {
-  modern: { name: "Today", tagline: "The animals this forest supports today", swatch: ["#7a5a3a", "#5f7f4a"] },
-  cretaceous: { name: "Cretaceous", tagline: "Late Cretaceous North America, 68 million years ago", swatch: ["#8a6a3a", "#3f6a52"] },
-  alien: { name: "Alien", tagline: "Drifting jellyfish, sky octopi and glowing things", swatch: ["#3a2a7a", "#22c5b8"] },
+export const FAUNA: Record<FaunaId, { name: string; tagline: string }> = {
+  modern: { name: "Today", tagline: "The animals this forest supports today" },
+  cretaceous: { name: "Cretaceous", tagline: "Late Cretaceous North America, 68 million years ago" },
+  alien: { name: "Alien", tagline: "Drifting jellyfish, sky octopi and glowing things" },
 };
 
 export const AURORA_MODES: { id: AuroraMode; label: string }[] = [

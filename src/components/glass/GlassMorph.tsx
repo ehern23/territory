@@ -8,8 +8,9 @@ import { useLiquidGlass } from "./Glass";
  * One piece of liquid glass that folds between a full panel and a small
  * bubble. It is a single surface the whole way: the glass springs to its new
  * shape (overshooting a touch, like a droplet settling), the radius flows
- * from card to pill, the contents dissolve through a blur rather than
- * sliding, and a band of light sweeps across the glass as it changes.
+ * from card to pill, the contents cross-fade in place rather than sliding
+ * (no blur: a filter on the contents is the costliest thing on a phone),
+ * and a band of light sweeps across the glass as it changes.
  */
 
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 30, mass: 0.85 };
@@ -101,9 +102,9 @@ export function GlassMorph({
           <motion.div
             key="panel"
             layout="position"
-            initial={{ opacity: 0, filter: "blur(10px)", scale: 0.97 }}
-            animate={{ opacity: 1, filter: "blur(0px)", scale: 1 }}
-            exit={{ opacity: 0, filter: "blur(10px)", scale: 0.96 }}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96 }}
             transition={content}
             className="glass-morph__content"
           >
@@ -114,9 +115,9 @@ export function GlassMorph({
             key="bubble"
             layout="position"
             type="button"
-            initial={{ opacity: 0, filter: "blur(6px)", scale: 0.9 }}
-            animate={{ opacity: 1, filter: "blur(0px)", scale: 1 }}
-            exit={{ opacity: 0, filter: "blur(6px)", scale: 0.9 }}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
             transition={content}
             onClick={onOpen}
             className="glass-morph__bubble"

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useSkyStore } from "@/store/useSkyStore";
 import { WEATHER_KINDS, WEATHER_LABEL, type WeatherKind } from "@/three/sky/weather";
@@ -11,12 +11,18 @@ import { useUiStore } from "@/store/useUiStore";
 import { AURORA_MODES, FAUNA, FAUNA_ORDER, useWildlifeStore } from "@/store/useWildlifeStore";
 import { useLiquidGlass } from "./glass/Glass";
 import { LensGroup } from "./glass/Lens";
+import { FaunaIcon } from "./FaunaIcon";
 
 /**
  * The sky over the territory. A quiet pill shows the seller's time of day and
  * the weather; opening it lets them scrub through the day, run it as a
  * time-lapse, return to their own clock, or pin the weather.
  */
+
+/** Opening overshoots a touch, like a droplet settling; closing is quicker and doesn't. */
+const PANEL_OPEN = { type: "spring" as const, visualDuration: 0.42, bounce: 0.2 };
+const PANEL_CLOSE = { type: "spring" as const, visualDuration: 0.26, bounce: 0 };
+const PANEL_GAP = 8;
 
 function formatTime(hours: number) {
   const h = Math.floor(hours) % 24;
@@ -95,18 +101,32 @@ export function SkyControl() {
   const aurora = useWildlifeStore((s) => s.aurora);
   const setAurora = useWildlifeStore((s) => s.setAurora);
   const [open, setOpen] = useState(false);
+  // The panel keeps its refraction through the closing animation, not just while open.
+  const [panelLive, setPanelLive] = useState(false);
+  const [pillSize, setPillSize] = useState({ w: 140, h: 36 });
+  const reduce = useReducedMotion();
   const pillRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const visible = introDone && !demoActive && !(isCompact && onboarding);
   useLiquidGlass(pillRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: visible });
-  useLiquidGlass(panelRef, { radius: 22, strength: 48, blur: 9, saturate: 1.5, enabled: visible && open });
+  useLiquidGlass(panelRef, { radius: 22, strength: 48, blur: 9, saturate: 1.5, enabled: visible && (open || panelLive) });
+
+  // Only refs and state setters inside, so it is stable.
+  const show = useCallback((next: boolean) => {
+    const pill = pillRef.current;
+    if (pill) setPillSize({ w: pill.offsetWidth, h: pill.offsetHeight });
+    if (next) setPanelLive(true);
+    // Put the clip back before folding. Set on the node directly: once it starts leaving, React no longer renders it.
+    else panelRef.current?.removeAttribute("data-grown");
+    setOpen(next);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && show(false);
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!panelRef.current?.contains(t) && !pillRef.current?.contains(t)) setOpen(false);
+      if (!panelRef.current?.contains(t) && !pillRef.current?.contains(t)) show(false);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown);
@@ -114,7 +134,7 @@ export function SkyControl() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown);
     };
-  }, [open]);
+  }, [open, show]);
 
   const shift = mode === "account" && !isCompact ? "-translate-x-[262px]" : "";
 
@@ -134,7 +154,7 @@ export function SkyControl() {
               ref={pillRef}
               type="button"
               className="glass glass-pill flex items-center gap-2 h-9 px-3.5 text-[12.5px] text-paper"
-              onClick={() => setOpen((v) => !v)}
+              onClick={() => show(!open)}
               aria-expanded={open}
               aria-label={`Sky: ${readout.label}, ${WEATHER_LABEL[readout.weather]}. Change time and weather`}
             >
@@ -151,169 +171,184 @@ export function SkyControl() {
               {timeMode !== "live" && <span className="sky-dot" aria-hidden />}
             </button>
 
-            <AnimatePresence>
+            <AnimatePresence onExitComplete={() => setPanelLive(false)}>
               {open && (
                 <motion.div
                   ref={panelRef}
                   key="sky-panel"
-                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                  transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-                  className="glass glass-strong mt-2 p-4 w-[min(340px,calc(100vw-24px))] max-h-[calc(100dvh-140px)] overflow-y-auto overscroll-contain flex flex-col gap-4"
+                  // Starts as a copy of the pill, sitting on it, and pours down into the panel.
+                  initial={reduce ? false : { "--g": 0, y: -(pillSize.h + PANEL_GAP) }}
+                  animate={{ "--g": 1, y: 0 }}
+                  exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { "--g": 0, y: -(pillSize.h + PANEL_GAP), transition: PANEL_CLOSE }}
+                  transition={reduce ? { duration: 0 } : PANEL_OPEN}
+                  onAnimationComplete={() => open && panelRef.current?.setAttribute("data-grown", "")}
+                  data-grown={reduce ? "" : undefined}
+                  style={{ "--pill-w": `${pillSize.w}px`, "--pill-h": `${pillSize.h}px` } as React.CSSProperties}
+                  className="glass glass-strong sky-panel mt-2 p-4 w-[min(340px,calc(100vw-24px))] max-h-[calc(100dvh-140px)] overflow-y-auto overscroll-contain"
                   role="dialog"
                   aria-label="Time, weather, forest and wildlife"
                 >
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-baseline justify-between">
-                      <span className="eyebrow">Time of day</span>
-                      <span className="text-[11px] text-paper-40">{timeMode === "live" ? "Your local time" : timeMode === "timelapse" ? "Time-lapse" : "Scrubbing"}</span>
-                    </div>
-                    <div className="relative h-8 flex items-center">
-                      <div className="absolute inset-x-0 h-2 rounded-full" style={{ background: DAY_GRADIENT }} aria-hidden />
-                      <input
-                        type="range"
-                        min={0}
-                        max={24}
-                        step={0.05}
-                        value={readout.hours}
-                        onChange={(e) => setManualHours(Number(e.target.value))}
-                        className="sky-range relative w-full"
-                        aria-label="Hour of day"
-                        aria-valuetext={formatTime(readout.hours)}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[10.5px] text-paper-40 num -mt-1">
-                      <span>12a</span>
-                      <span>6a</span>
-                      <span>12p</span>
-                      <span>6p</span>
-                      <span>12a</span>
-                    </div>
-                    <LensGroup className="flex gap-1.5" role="radiogroup" aria-label="Clock">
-                      {(
-                        [
-                          ["live", "My time"],
-                          ["timelapse", "Time-lapse"],
-                        ] as const
-                      ).map(([m, label]) => (
-                        <button
-                          key={m}
-                          type="button"
-                          role="radio"
-                          aria-checked={timeMode === m}
-                          data-lens
-                          className={`chip ${timeMode === m ? "is-active" : ""}`}
-                          onClick={() => setTimeMode(m)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </LensGroup>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <span className="eyebrow">Forest</span>
-                    <LensGroup className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Forest" radius={14}>
-                      {BIOME_ORDER.map((id) => {
-                        const b = BIOMES[id];
-                        const active = biome === id;
-                        return (
+                  {/* The contents fade on their own layer: fading the glass itself would flatten it. */}
+                  <motion.div
+                    className="flex flex-col gap-4"
+                    initial={reduce ? false : { opacity: 0 }}
+                    animate={{ opacity: 1, transition: { duration: 0.22, delay: reduce ? 0 : 0.08, ease: [0.2, 0.8, 0.2, 1] } }}
+                    exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.1 } }}
+                  >
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-baseline justify-between">
+                        <span className="eyebrow">Time of day</span>
+                        <span className="text-[11px] text-paper-40">{timeMode === "live" ? "Your local time" : timeMode === "timelapse" ? "Time-lapse" : "Scrubbing"}</span>
+                      </div>
+                      <div className="relative h-8 flex items-center">
+                        <div className="absolute inset-x-0 h-2 rounded-full" style={{ background: DAY_GRADIENT }} aria-hidden />
+                        <input
+                          type="range"
+                          min={0}
+                          max={24}
+                          step={0.05}
+                          value={readout.hours}
+                          onChange={(e) => setManualHours(Number(e.target.value))}
+                          className="sky-range relative w-full"
+                          aria-label="Hour of day"
+                          aria-valuetext={formatTime(readout.hours)}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[10.5px] text-paper-40 num -mt-1">
+                        <span>12a</span>
+                        <span>6a</span>
+                        <span>12p</span>
+                        <span>6p</span>
+                        <span>12a</span>
+                      </div>
+                      <LensGroup className="flex gap-1.5" role="radiogroup" aria-label="Clock">
+                        {(
+                          [
+                            ["live", "My time"],
+                            ["timelapse", "Time-lapse"],
+                          ] as const
+                        ).map(([m, label]) => (
                           <button
-                            key={id}
+                            key={m}
                             type="button"
                             role="radio"
-                            aria-checked={active}
-                            aria-disabled={!b.available}
+                            aria-checked={timeMode === m}
                             data-lens
-                            title={b.tagline}
-                            className={`biome-card ${active ? "is-active" : ""} ${b.available ? "" : "is-soon"}`}
-                            onClick={() => b.available && setBiome(id)}
+                            className={`chip ${timeMode === m ? "is-active" : ""}`}
+                            onClick={() => setTimeMode(m)}
                           >
-                            <span className="biome-card__swatch" style={{ background: `linear-gradient(135deg, ${b.swatch[0]}, ${b.swatch[1]})` }} aria-hidden />
-                            <span className="flex flex-col items-start min-w-0">
-                              <span className="text-[12px] font-medium truncate">{b.name}</span>
-                              <span className="text-[10.5px] text-paper-40">{b.available ? (active ? "Growing here" : "Explore") : "Coming soon"}</span>
-                            </span>
+                            {label}
                           </button>
-                        );
-                      })}
-                    </LensGroup>
-                  </div>
+                        ))}
+                      </LensGroup>
+                    </div>
 
-                  <div className="flex flex-col gap-2">
-                    <span className="eyebrow">Wildlife</span>
-                    <LensGroup className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Wildlife" radius={14}>
-                      {FAUNA_ORDER.map((id) => {
-                        const f = FAUNA[id];
-                        const active = fauna === id;
-                        return (
+                    <div className="flex flex-col gap-2">
+                      <span className="eyebrow">Forest</span>
+                      <LensGroup className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Forest" radius={14}>
+                        {BIOME_ORDER.map((id) => {
+                          const b = BIOMES[id];
+                          const active = biome === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              aria-disabled={!b.available}
+                              data-lens
+                              title={b.tagline}
+                              className={`biome-card ${active ? "is-active" : ""} ${b.available ? "" : "is-soon"}`}
+                              onClick={() => b.available && setBiome(id)}
+                            >
+                              <span className="biome-card__swatch" style={{ background: `linear-gradient(135deg, ${b.swatch[0]}, ${b.swatch[1]})` }} aria-hidden />
+                              <span className="flex flex-col items-start min-w-0">
+                                <span className="text-[12px] font-medium truncate">{b.name}</span>
+                                <span className="text-[10.5px] text-paper-40">{b.available ? (active ? "Growing here" : "Explore") : "Coming soon"}</span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </LensGroup>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-baseline justify-between">
+                        <span className="eyebrow">Wildlife</span>
+                        <span className="text-[11px] text-paper-40">{FAUNA[fauna].name}</span>
+                      </div>
+                      <LensGroup className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Wildlife" radius={14}>
+                        {FAUNA_ORDER.map((id) => {
+                          const f = FAUNA[id];
+                          const active = fauna === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              aria-label={f.name}
+                              data-lens
+                              title={`${f.name}: ${f.tagline}`}
+                              className={`fauna-btn ${active ? "is-active" : ""}`}
+                              onClick={() => setFauna(id)}
+                            >
+                              <FaunaIcon fauna={id} />
+                            </button>
+                          );
+                        })}
+                      </LensGroup>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <span className="eyebrow">Weather</span>
+                      <LensGroup className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Weather">
+                        {(["auto", ...WEATHER_KINDS] as const).map((w) => (
                           <button
-                            key={id}
+                            key={w}
                             type="button"
                             role="radio"
-                            aria-checked={active}
+                            aria-checked={weatherMode === w}
                             data-lens
-                            title={f.tagline}
-                            className={`biome-card biome-card--stack ${active ? "is-active" : ""}`}
-                            onClick={() => setFauna(id)}
+                            className={`chip ${weatherMode === w ? "is-active" : ""}`}
+                            onClick={() => setWeatherMode(w)}
                           >
-                            <span className="biome-card__swatch" style={{ background: `linear-gradient(135deg, ${f.swatch[0]}, ${f.swatch[1]})` }} aria-hidden />
-                            <span className="text-[12px] font-medium truncate">{f.name}</span>
+                            {w !== "auto" && <SkyIcon weather={w} night={false} size={13} />}
+                            {w === "auto" ? "Forecast" : WEATHER_LABEL[w]}
                           </button>
-                        );
-                      })}
-                    </LensGroup>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <span className="eyebrow">Weather</span>
-                    <LensGroup className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Weather">
-                      {(["auto", ...WEATHER_KINDS] as const).map((w) => (
-                        <button
-                          key={w}
-                          type="button"
-                          role="radio"
-                          aria-checked={weatherMode === w}
-                          data-lens
-                          className={`chip ${weatherMode === w ? "is-active" : ""}`}
-                          onClick={() => setWeatherMode(w)}
-                        >
-                          {w !== "auto" && <SkyIcon weather={w} night={false} size={13} />}
-                          {w === "auto" ? "Forecast" : WEATHER_LABEL[w]}
-                        </button>
-                      ))}
-                    </LensGroup>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-baseline justify-between">
-                      <span className="eyebrow">Northern lights</span>
-                      <span className="text-[11px] text-paper-40">{aurora === "rare" ? "About 1 clear night in 6" : aurora === "always" ? "Clear nights" : "Hidden"}</span>
+                        ))}
+                      </LensGroup>
                     </div>
-                    <LensGroup className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Northern lights">
-                      {AURORA_MODES.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={aurora === m.id}
-                          data-lens
-                          className={`chip ${aurora === m.id ? "is-active" : ""}`}
-                          onClick={() => setAurora(m.id)}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </LensGroup>
-                  </div>
 
-                  <label className="flex items-center justify-between gap-3 pt-3 border-t border-white/10 text-[11.5px] text-paper-60 cursor-pointer">
-                    <span>
-                      Performance stats <span className="text-paper-40">· ` key</span>
-                    </span>
-                    <input type="checkbox" className="perf-switch" checked={perf} onChange={(e) => setPerf(e.target.checked)} />
-                  </label>
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-baseline justify-between">
+                        <span className="eyebrow">Northern lights</span>
+                        <span className="text-[11px] text-paper-40">{aurora === "rare" ? "About 1 clear night in 6" : aurora === "always" ? "Clear nights" : "Hidden"}</span>
+                      </div>
+                      <LensGroup className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Northern lights">
+                        {AURORA_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={aurora === m.id}
+                            data-lens
+                            className={`chip ${aurora === m.id ? "is-active" : ""}`}
+                            onClick={() => setAurora(m.id)}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </LensGroup>
+                    </div>
+
+                    <label className="flex items-center justify-between gap-3 pt-3 border-t border-white/10 text-[11.5px] text-paper-60 cursor-pointer">
+                      <span>
+                        Performance stats <span className="text-paper-40">· ` key</span>
+                      </span>
+                      <input type="checkbox" className="perf-switch" checked={perf} onChange={(e) => setPerf(e.target.checked)} />
+                    </label>
+                  </motion.div>
                 </motion.div>
               )}
             </AnimatePresence>
