@@ -140,7 +140,7 @@ QA URL flags (development):
 | `?biome=redwood` | Start in a given forest |
 | `?fauna=cretaceous` | Start with a given wildlife cast (`modern`, `cretaceous`, `alien`) |
 | `?aurora=always` | Northern lights mode (`rare`, `always`, `off`) |
-| `?glass=clear` / `?glass=frosted` | Trial a see-through glass with far less blur and tint; remembered on the device until switched back |
+| `?glass=frosted` / `?glass=clear` | Heavier frosted glass instead of the default clear glass; remembered on the device until switched back |
 | `?visit` | The first visiting animal crosses the view almost at once |
 | `?noa2c` | Turn off alpha-to-coverage to isolate artifacts |
 

@@ -1360,7 +1360,8 @@ button.glass:active {
 }
 
 /*
- * Clear glass (a trial: `?glass=clear`, see glass/glassLook.ts). Much less
+ * Clear glass, the default (`?glass=frosted` brings back the heavier blur; see
+ * glass/glassLook.ts). Much less
  * tint and blur, so the forest shows through the way it does through iOS
  * clear glass; the rim, sheen and shadows stay to hold the edge. Blur in the
  * refraction filters and the renderer is scaled down in code. Skipped for
@@ -1368,34 +1369,34 @@ button.glass:active {
  */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
-    html[data-glass="clear"] .glass {
+    html:not([data-glass="frosted"]) .glass {
       --glass-tint: rgba(16, 20, 17, 0.2);
     }
-    html[data-glass="clear"] .glass-pill {
+    html:not([data-glass="frosted"]) .glass-pill {
       --glass-tint: rgba(16, 20, 17, 0.14);
     }
-    html[data-glass="clear"] .glass-strong {
+    html:not([data-glass="frosted"]) .glass-strong {
       --glass-tint: rgba(12, 16, 13, 0.36);
     }
-    html[data-glass="clear"] .glass.lg-webgl {
+    html:not([data-glass="frosted"]) .glass.lg-webgl {
       --glass-tint: rgba(16, 20, 17, 0.12);
     }
-    html[data-glass="clear"] .glass-pill.lg-webgl {
+    html:not([data-glass="frosted"]) .glass-pill.lg-webgl {
       --glass-tint: rgba(16, 20, 17, 0.08);
     }
-    html[data-glass="clear"] .glass-strong.lg-webgl {
+    html:not([data-glass="frosted"]) .glass-strong.lg-webgl {
       --glass-tint: rgba(12, 16, 13, 0.3);
     }
-    html[data-glass="clear"] .glass:not(.lg-refract) {
+    html:not([data-glass="frosted"]) .glass:not(.lg-refract) {
       -webkit-backdrop-filter: blur(7px) saturate(1.7) brightness(1.04);
       backdrop-filter: blur(7px) saturate(1.7) brightness(1.04);
     }
-    html[data-glass="clear"] .glass-strong:not(.lg-refract) {
+    html:not([data-glass="frosted"]) .glass-strong:not(.lg-refract) {
       -webkit-backdrop-filter: blur(11px) saturate(1.6) brightness(0.98);
       backdrop-filter: blur(11px) saturate(1.6) brightness(0.98);
     }
     /* Text on clear glass needs a little help from a shadow. */
-    html[data-glass="clear"] .glass {
+    html:not([data-glass="frosted"]) .glass {
       text-shadow: 0 1px 8px rgba(6, 10, 8, 0.45);
     }
   }
