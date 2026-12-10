@@ -1618,7 +1618,6 @@ button.glass:active {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-bottom: 18px;
 }
 .movie-key li {
   display: inline-flex;
@@ -1657,13 +1656,13 @@ button.glass:active {
 .movie-key li.is-now svg {
   color: var(--color-accent);
 }
-.movie-key.is-compact {
-  margin-bottom: 12px;
-}
-.movie-key.is-compact li.is-known:not(:has(span)) {
+.movie-key li.is-known:not(:has(span)) {
   padding: 0 6px;
 }
-/* The recap under the last caption: every sign spelled out. */
+/* The recap above the last caption: every sign spelled out. */
+.movie-key.is-full {
+  margin-bottom: 16px;
+}
 .movie-key.is-full li {
   height: 30px;
   font-size: 12.5px;

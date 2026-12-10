@@ -21,6 +21,8 @@ export function Notices() {
   // The demo film hides the account panel, so its notices keep to the edge.
   const beside = useTerritoryStore((s) => s.mode === "account" && !s.demo.active);
   const reduce = useReducedMotion();
+  // On a phone the film's captions say what happened; a toast would cover the tree.
+  const muted = useTerritoryStore((s) => s.demo.active && s.isCompact);
 
   useEffect(() => {
     if (notices.length === 0) return;
@@ -40,7 +42,7 @@ export function Notices() {
       }`}
     >
       <AnimatePresence>
-        {notices.slice(-2).map((n) => (
+        {(muted ? [] : notices.slice(-2)).map((n) => (
           <NoticeCard key={n.id} reduce={!!reduce}>
             <span className="mt-1.5 dot" style={{ background: TONE[n.kind] ?? TONE.info }} aria-hidden />
             <div className="min-w-0 flex-1">

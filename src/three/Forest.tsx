@@ -15,7 +15,7 @@ import { AccountTree, type TreeVisualState } from "./flora/AccountTree";
 import { FruitCluster, type FruitSpec } from "./flora/Fruit";
 import { MAX_LIMBS } from "./flora/floraMaterials";
 import { pruneAccountTrees, type AccountTreeModel } from "./flora/accountTrees";
-import { LAST_SCENE } from "@/components/demo/script";
+import { LAST_SCENE, MOVIE_SCENES } from "@/components/demo/script";
 import { accountPosition } from "./layout";
 
 /**
@@ -378,7 +378,9 @@ function LimbLabels({ view, model }: { view: AccountView; model: AccountTreeMode
   const focusBusinessUnit = useTerritoryStore((s) => s.focusBusinessUnit);
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const gate = useDemoGate();
-  if (isCompact) return null;
+  // The demo film names the limbs only in the scenes that are about them.
+  const offscreen = useTerritoryStore((s) => s.demo.active && !MOVIE_SCENES[s.demo.step]?.limbLabels);
+  if (isCompact || offscreen) return null;
   return (
     <>
       {view.units.map((u, i) => {

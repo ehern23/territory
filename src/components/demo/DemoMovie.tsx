@@ -20,8 +20,8 @@ import {
 } from "./script";
 
 /**
- * The demo film's screen: captions across the foot of the frame, a key that
- * fills in as each idea is taught, and a player bar (previous, play or pause,
+ * The demo film's screen: captions across the foot of the frame, a key in the
+ * top corner that lights up as each idea is taught, and a player bar (previous, play or pause,
  * next, a scrubber with one segment per scene, exit).
  *
  * This component is also the film's clock. It counts each scene's seconds,
@@ -166,6 +166,16 @@ export function DemoMovie() {
           {/* A cinema vignette: the forest keeps the middle of the frame, the words get a dark foot to stand on. */}
           <div className="movie-vignette" aria-hidden />
 
+          {!last && (
+            <div
+              className={`absolute ${
+                isCompact ? "left-3 top-[calc(max(14px,env(safe-area-inset-top))+52px)]" : "left-10 top-[calc(max(14px,env(safe-area-inset-top))+62px)]"
+              }`}
+            >
+              <Key taught={taught} now={scene.teaches} />
+            </div>
+          )}
+
           <section
             role="region"
             aria-label="Demo film"
@@ -174,7 +184,7 @@ export function DemoMovie() {
             }`}
           >
             <div className={isCompact ? "" : "max-w-[720px]"}>
-              <Key taught={taught} now={scene.teaches} full={last} compact={isCompact} />
+              {last && <Key taught={taught} full />}
               <div aria-live="polite">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
@@ -310,13 +320,14 @@ export function DemoMovie() {
 }
 
 /** The key: five signs and what they mean, filled in as the film teaches them. */
-function Key({ taught, now, full, compact }: { taught: Set<KeyId>; now?: KeyId; full: boolean; compact: boolean }) {
+function Key({ taught, now, full = false }: { taught: Set<KeyId>; now?: KeyId; full?: boolean }) {
   return (
-    <ul className={`movie-key ${full ? "is-full" : ""} ${compact ? "is-compact" : ""}`} aria-label="How to read the forest">
+    <ul className={`movie-key ${full ? "is-full" : ""}`} aria-label="How to read the forest">
       {MOVIE_KEY.map((k) => {
         const known = taught.has(k.id);
-        // On a phone there is room for one meaning at a time until the recap.
-        const spell = known && (full || !compact || now === k.id);
+        // While the film runs, only the idea on screen is spelled out; the
+        // rest are lit signs. The recap under the last caption spells them all.
+        const spell = known && (full || now === k.id);
         return (
           <li key={k.id} className={`${known ? "is-known" : ""} ${now === k.id ? "is-now" : ""}`} aria-hidden={!known}>
             <KeyGlyph id={k.id} />

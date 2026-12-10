@@ -103,6 +103,8 @@ export interface MovieScene {
   seconds: number;
   /** Small label above the caption. */
   kicker: string;
+  /** Name the business units at the limb tips (wide screens only). */
+  limbLabels?: boolean;
   /** The idea this scene adds to the key, if any. */
   teaches?: KeyId;
   caption: (c: MovieContext) => MovieCaption;
@@ -235,6 +237,7 @@ export const MOVIE_SCENES: MovieScene[] = [
     seconds: 8,
     kicker: "Branches",
     teaches: "branches",
+    limbLabels: true,
     caption: ({ plan }) => ({
       line: "Each main branch is a part of the company.",
       sub: `${plan.focusName} has ${countWord(plan.unitCount)} business ${plural(plan.unitCount, "unit")}, so its tree has ${countWord(plan.unitCount)} main ${plural(plan.unitCount, "branch", "branches")}.`,
@@ -343,6 +346,7 @@ export const MOVIE_SCENES: MovieScene[] = [
     id: "signal",
     seconds: 8,
     kicker: "Signals",
+    limbLabels: true,
     caption: ({ plan }) => ({
       line: "The forest listens to the outside world too.",
       sub: plan.dormantUnitName ? `${plan.dormantUnitName} has been bare all this time.` : "News about an account reaches its tree.",

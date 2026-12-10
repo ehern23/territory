@@ -30,7 +30,8 @@ export function TerritoryPanel() {
   const reduce = useReducedMotion();
   // Explore mode clears the screen for the world.
   const exploring = useExploreStore((s) => s.active);
-  const visible = mode === "forest" && introDone && !exploring;
+  // The demo film has the screen to itself; the panel comes back when it ends.
+  const visible = mode === "forest" && introDone && !exploring && !demoActive;
   const panelOpen = useUiStore((s) => s.overview);
   const setPanel = useUiStore((s) => s.setPanel);
   const views = useAccountViews();

@@ -277,7 +277,8 @@ export function CameraDirector() {
     // The demo film: one move per scene, held while the film is paused.
     const m = movie.current;
     if (m && demoActive && !demoPaused) {
-      const step = Math.min(rawDt, 0.1);
+      // Follows the film's clock rather than the frame rate, so a slow device stays in step.
+      const step = Math.min(rawDt, 0.25);
       m.t = Math.min(m.seconds, m.t + step);
       m.blend = Math.min(1, m.blend + step / m.blendSeconds);
       // The move runs the length of the scene and settles as the scene ends.
