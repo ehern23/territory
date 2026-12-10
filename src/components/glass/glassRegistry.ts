@@ -47,16 +47,22 @@ export function registerGlass(entry: GlassEntry) {
   };
 }
 
-/** The opacity the element is actually painted with, through its ancestors. */
-function paintedOpacity(el: HTMLElement) {
+/**
+ * The opacity the element is actually painted with, through its ancestors,
+ * and the z-index of its outermost stacking ancestor, which decides whose
+ * glass is on top where two overlap.
+ */
+function paintedOpacity(el: HTMLElement): { alpha: number; z: number } {
   let alpha = 1;
+  let z = 0;
   for (let n: HTMLElement | null = el; n && n !== document.body; n = n.parentElement) {
     const cs = getComputedStyle(n);
-    if (n === el && cs.visibility === "hidden") return 0;
+    if (n === el && cs.visibility === "hidden") return { alpha: 0, z };
     alpha *= Number(cs.opacity);
-    if (alpha < 0.004) return 0;
+    if (alpha < 0.004) return { alpha: 0, z };
+    if (cs.zIndex !== "auto" && cs.position !== "static") z = Number(cs.zIndex) || 0;
   }
-  return alpha;
+  return { alpha, z };
 }
 
 /**
@@ -65,7 +71,8 @@ function paintedOpacity(el: HTMLElement) {
  * are done.
  */
 export function measureGlass(origin: DOMRect): MeasuredGlass[] {
-  const out: MeasuredGlass[] = [];
+  const out: (MeasuredGlass & { z: number; order: number })[] = [];
+  let order = 0;
   for (const entry of entries) {
     const el = entry.el;
     if (!el.isConnected) continue;
@@ -73,10 +80,12 @@ export function measureGlass(origin: DOMRect): MeasuredGlass[] {
     if (rect.width < 1 || rect.height < 1) continue;
     const shape = entry.shape ? entry.shape(rect, el) : { x: rect.left, y: rect.top, w: rect.width, h: rect.height, r: entry.radius };
     if (!shape || shape.w < 1 || shape.h < 1) continue;
-    const alpha = paintedOpacity(el);
+    const { alpha, z } = paintedOpacity(el);
     if (alpha <= 0) continue;
-    out.push({ x: shape.x - origin.left, y: shape.y - origin.top, w: shape.w, h: shape.h, r: Math.min(shape.r, shape.w / 2, shape.h / 2), alpha, entry });
+    out.push({ x: shape.x - origin.left, y: shape.y - origin.top, w: shape.w, h: shape.h, r: Math.min(shape.r, shape.w / 2, shape.h / 2), alpha, entry, z, order: order++ });
   }
+  // Drawn bottom to top: by stacking layer, then page order (later elements paint over earlier ones).
+  out.sort((a, b) => a.z - b.z || (a.entry.el.compareDocumentPosition(b.entry.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1) || a.order - b.order);
   return out;
 }
 

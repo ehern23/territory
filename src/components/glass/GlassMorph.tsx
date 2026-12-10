@@ -27,6 +27,16 @@ export const GLASS_PRESENCE = {
   shown: { opacity: 1, scale: 1, transition: { duration: 0.4, ease: [0.2, 0.8, 0.2, 1] as const } },
 };
 
+/**
+ * Mid-morph, Motion scales the element and animates its corner radius; the
+ * rendered glass follows the radius the eye actually sees.
+ */
+function morphShape(rect: DOMRect, el: HTMLElement) {
+  const css = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+  const scale = el.offsetWidth ? rect.width / el.offsetWidth : 1;
+  return { x: rect.left, y: rect.top, w: rect.width, h: rect.height, r: css * scale };
+}
+
 export function GlassMorph({
   open,
   className,
@@ -64,7 +74,15 @@ export function GlassMorph({
   const local = useRef<HTMLElement>(null);
   const [sheen, setSheen] = useState(0);
   const first = useRef(true);
-  useLiquidGlass(local, { radius: open ? radius : 999, strength: open ? strength : 22, blur: open ? blur : 6, saturate: 1.55, bevel: open ? undefined : 12, enabled });
+  useLiquidGlass(local, {
+    radius: open ? radius : 999,
+    strength: open ? strength : 22,
+    blur: open ? blur : 6,
+    saturate: 1.55,
+    bevel: open ? undefined : 12,
+    enabled,
+    webgl: { frost: open ? blur : 4, shape: morphShape },
+  });
 
   useEffect(() => {
     if (first.current) {

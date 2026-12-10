@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import { motion } from "motion/react";
+import { useLiquidGlass } from "./glass/Glass";
 import { HEALTH_HEX } from "@/domain/health";
 import { FRUIT_HEX } from "@/three/palette";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
@@ -24,8 +26,11 @@ function provenance(p: SellerProfile): string {
 /** The visual language, in one card. */
 export function Legend({ onClose }: { onClose: () => void }) {
   const profile = useTerritoryStore((s) => s.profile);
+  const ref = useRef<HTMLDivElement>(null);
+  useLiquidGlass(ref, { radius: 22, strength: 48, blur: 9, saturate: 1.5 });
   return (
     <motion.div
+      ref={ref}
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}

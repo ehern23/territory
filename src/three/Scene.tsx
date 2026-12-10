@@ -102,7 +102,14 @@ function Precompile() {
     // Parts of the scene mount over the first second or two; sweep a few times.
     const ids = [400, 1500, 4000].map((ms) =>
       window.setTimeout(() => {
-        void gl.compileAsync(scene, camera).catch(() => undefined);
+        // compile(), not compileAsync(): with parallel compilation it starts the same work without
+        // blocking, and compileAsync's polling throws if a material is disposed before it is ready
+        // (an account opened in the first seconds, say).
+        try {
+          gl.compile(scene, camera);
+        } catch {
+          // A sweep that fails only means a shader compiles on first use instead.
+        }
       }, ms),
     );
     return () => ids.forEach((id) => window.clearTimeout(id));

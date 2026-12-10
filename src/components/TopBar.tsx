@@ -24,6 +24,8 @@ export function TopBar() {
   const [legend, setLegend] = useState(false);
   const capsuleRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(capsuleRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12 });
+  const skipRef = useRef<HTMLButtonElement>(null);
+  useLiquidGlass(skipRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: !introDone && isCompact });
   // On a phone the seller sits under the wordmark (where the desktop tagline
   // goes), so the capsule holds only icons and the demo, and nothing overlaps
   // down to 360px.
@@ -125,6 +127,7 @@ export function TopBar() {
           <motion.button
             type="button"
             key="skip-intro"
+            ref={skipRef}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useLiquidGlass } from "./glass/Glass";
 
 const TONE: Record<string, string> = {
   growth: "#9fcf6e",
@@ -38,15 +39,7 @@ export function Notices() {
     >
       <AnimatePresence>
         {notices.slice(-2).map((n) => (
-          <motion.div
-            key={n.id}
-            role="status"
-            initial={reduce ? false : { opacity: 0, y: -8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="glass glass-strong px-4 py-3 flex items-start gap-3 pointer-events-auto !rounded-[14px]"
-          >
+          <NoticeCard key={n.id} reduce={!!reduce}>
             <span className="mt-1.5 dot" style={{ background: TONE[n.kind] ?? TONE.info }} aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="text-[12.5px] font-semibold">{n.title}</div>
@@ -55,9 +48,27 @@ export function Notices() {
             <button type="button" className="btn btn-ghost btn-sm -mr-2 -mt-1" onClick={() => dismiss(n.id)} aria-label="Dismiss">
               ✕
             </button>
-          </motion.div>
+          </NoticeCard>
         ))}
       </AnimatePresence>
     </div>
+  );
+}
+
+function NoticeCard({ reduce, children }: { reduce: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLiquidGlass(ref, { radius: 14, strength: 40, blur: 9, saturate: 1.5 });
+  return (
+    <motion.div
+      ref={ref}
+      role="status"
+      initial={reduce ? false : { opacity: 0, y: -8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.3 }}
+      className="glass glass-strong px-4 py-3 flex items-start gap-3 pointer-events-auto !rounded-[14px]"
+    >
+      {children}
+    </motion.div>
   );
 }

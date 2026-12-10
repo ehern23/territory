@@ -24,12 +24,13 @@ export function useRefraction() {
  * down mid-animation. Without Chromium support it is a no-op and the CSS
  * frosted fallback applies.
  */
-export function useLiquidGlass(ref: RefObject<HTMLElement | null>, opts: GlassOptions & { enabled?: boolean; webgl?: WebGLGlass }) {
+export function useLiquidGlass(ref: RefObject<HTMLElement | null>, opts: GlassOptions & { enabled?: boolean; webgl?: WebGLGlass | false }) {
   const refraction = useRefraction();
   const layer = useSyncExternalStore(subscribeGlassLayer, glassLayerReady, () => false);
   const lessTransparency = useMediaQuery("(prefers-reduced-transparency: reduce)");
   // Hand the glass to the renderer when it is running; otherwise the SVG filter (Chromium) or CSS frost.
-  const webgl = !!opts.webgl && layer && !lessTransparency && opts.enabled !== false;
+  // Every glass is drawn by the renderer when it can be, unless it opts out (the selection lens, which magnifies glass).
+  const webgl = opts.webgl !== false && layer && !lessTransparency && opts.enabled !== false;
   const enabled = opts.enabled !== false && refraction && !webgl;
   const { radius, strength, saturate, bevel, magnify } = opts;
   const blur = opts.blur === undefined ? undefined : lookBlur(opts.blur);
@@ -87,7 +88,7 @@ function useMediaQuery(query: string) {
 }
 
 /** Register an element with the glass layer while `on`, keeping its material current. */
-function useWebGLGlass(ref: RefObject<HTMLElement | null>, on: boolean, opts: GlassOptions & { webgl?: WebGLGlass }) {
+function useWebGLGlass(ref: RefObject<HTMLElement | null>, on: boolean, opts: GlassOptions & { webgl?: WebGLGlass | false }) {
   const extra = opts.webgl === true || !opts.webgl ? {} : opts.webgl;
   const material: GlassMaterial = {
     radius: opts.radius,
