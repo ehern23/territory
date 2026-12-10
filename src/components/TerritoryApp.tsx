@@ -21,6 +21,7 @@ import { SellerOnboarding } from "./onboarding/SellerOnboarding";
 import { applySellerDeepLink, flushPendingResearch, openedFromDeepLink, restoreSeller } from "./onboarding/seller";
 import { hasOnboarded, loadViewerName } from "@/store/persistence";
 import { glassLook } from "./glass/glassLook";
+import { SoundDirector } from "@/audio/SoundDirector";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -79,6 +80,7 @@ export function TerritoryApp() {
       <SellerOnboarding />
       <DemoNarrator />
       <Notices />
+      <SoundDirector />
       <Loader />
     </div>
   );

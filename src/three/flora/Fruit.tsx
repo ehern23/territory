@@ -42,6 +42,14 @@ const sphere = new THREE.SphereGeometry(1, 28, 20);
   sphere.computeVertexNormals();
 }
 
+/** Seconds since the first fruit mounted: fruit present at load does not flash. */
+let firstFruitAt = 0;
+function sceneAge() {
+  const now = performance.now();
+  if (!firstFruitAt) firstFruitAt = now;
+  return (now - firstFruitAt) / 1000;
+}
+
 /** Pseudo-random but stable offsets for the fruit in a cluster. */
 const CLUSTER = [
   [0, 0, 0],
@@ -120,6 +128,19 @@ function OneFruit({
   const stemRef = useRef<THREE.Group>(null);
   const phase = useMemo(() => (hang.x * 13.1 + hang.z * 7.3) % 10, [hang]);
 
+  // Ripening flash: a brief warm bloom when the deal moves up a stage, or
+  // when fruit sets on a tree after the territory has loaded.
+  const flashRef = useRef(0);
+  const lastMaturity = useRef(spec.maturity);
+  useEffect(() => {
+    if (sceneAge() > 4) flashRef.current = 1;
+  }, []);
+  useEffect(() => {
+    if (spec.maturity === lastMaturity.current) return;
+    if (maturityRank(spec.maturity) > maturityRank(lastMaturity.current)) flashRef.current = 1;
+    lastMaturity.current = spec.maturity;
+  }, [spec.maturity]);
+
   useFrame((_, rawDt) => {
     const settle = floraDebug.settle;
     const dt = settle ? 10 : Math.min(rawDt, 0.1);
@@ -139,6 +160,12 @@ function OneFruit({
     material.emissive.lerp(COLOR[spec.maturity], k);
     const targetGlow = GLOW[spec.maturity] * (selected ? 1.5 : 1);
     material.emissiveIntensity += (targetGlow - material.emissiveIntensity) * k;
+    if (flashRef.current > 0) {
+      flashRef.current = settle ? 0 : Math.max(0, flashRef.current - dt * 0.9);
+      const f = flashRef.current;
+      // Rises fast, falls slowly.
+      material.emissiveIntensity = Math.max(material.emissiveIntensity, targetGlow + 0.9 * f * f * (3 - 2 * f));
+    }
     const r = Math.max(0.001, scaleRef.current);
     const stem = Math.min(1, (r / radius) * 1.6);
     if (stemRef.current) stemRef.current.scale.y = stem;

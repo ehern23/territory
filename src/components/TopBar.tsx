@@ -6,6 +6,7 @@ import { useLiquidGlass } from "./glass/Glass";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { isImmersive, useUiStore } from "@/store/useUiStore";
+import { useSoundStore } from "@/audio/sound";
 import { useAccountView } from "@/store/selectors";
 import { applyDemoStep } from "./demo/script";
 import { Legend } from "./Legend";
@@ -91,6 +92,7 @@ export function TopBar() {
             </button>
           )}
           {mode === "forest" && <ImmerseToggle className={icon} />}
+          <SoundToggle className={icon} />
           <button
             type="button"
             data-lens
@@ -158,7 +160,7 @@ function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?:
     if (!s.introDone) s.setIntroDone();
   };
   if (variant === "subtitle") {
-    // Under the wordmark on a phone: "Selling for Stripe ▾", or just "Stripe ▾" when narrow.
+    // Under the wordmark on a phone: "Selling for Stripe ▾", or just "Stripe ▾" below 420px.
     return (
       <button
         type="button"
@@ -172,10 +174,13 @@ function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?:
         {researching && <span className="research-dot" aria-hidden />}
         <span className="truncate">
           {starter && !researching ? (
-            "Choose your company"
+            <>
+              <span className="max-[419px]:hidden">Choose your company</span>
+              <span className="min-[420px]:hidden">Your company</span>
+            </>
           ) : (
             <>
-              <span className="text-paper-60 max-[379px]:hidden">{researching ? "Researching " : "Selling for "}</span>
+              <span className="text-paper-60 max-[419px]:hidden">{researching ? "Researching " : "Selling for "}</span>
               {profile.company}
             </>
           )}
@@ -231,6 +236,45 @@ function Mark() {
       <path d="M14 15.6c-3.9 0-6-2.4-6-5.3 0-2.9 2.6-4.8 6-4.8s6 1.9 6 4.8c0 2.9-2.1 5.3-6 5.3Z" fill="#9fcf6e" />
       <circle cx="17.2" cy="12.4" r="1.5" fill="#e2a843" />
     </svg>
+  );
+}
+
+/** Sound is off until asked for; the choice is remembered. */
+function SoundToggle({ className = "" }: { className?: string }) {
+  const on = useSoundStore((s) => s.on);
+  const toggle = useSoundStore((s) => s.toggle);
+  return (
+    <button
+      type="button"
+      data-lens
+      className={`btn btn-sm btn-pill btn-ghost !text-paper !px-2.5 ${className}`}
+      onClick={toggle}
+      aria-pressed={on}
+      aria-label={on ? "Turn sound off" : "Turn sound on"}
+      title={on ? "Sound on" : "Sound off"}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" fillOpacity={on ? 0.9 : 0} />
+        <motion.path
+          d="M15.5 9a4 4 0 0 1 0 6"
+          initial={false}
+          animate={{ pathLength: on ? 1 : 0, opacity: on ? 1 : 0 }}
+          transition={{ duration: 0.25 }}
+        />
+        <motion.path
+          d="M18 6.5a7.5 7.5 0 0 1 0 11"
+          initial={false}
+          animate={{ pathLength: on ? 1 : 0, opacity: on ? 1 : 0 }}
+          transition={{ duration: 0.3, delay: on ? 0.08 : 0 }}
+        />
+        <motion.path
+          d="M16 9.5l5 5M21 9.5l-5 5"
+          initial={false}
+          animate={{ pathLength: on ? 0 : 1, opacity: on ? 0 : 0.7 }}
+          transition={{ duration: 0.22 }}
+        />
+      </svg>
+    </button>
   );
 }
 

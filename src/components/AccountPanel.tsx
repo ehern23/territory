@@ -15,6 +15,7 @@ import { computeStrategicScore, scoreContribution } from "@/domain/score";
 import { FRUIT_HEX, SEASON_HEX } from "@/three/palette";
 import { EvidenceTag, Meter, StatusDot } from "./ui";
 import { BranchPanel } from "./panels/BranchPanel";
+import { CountUp } from "./CountUp";
 import { ProspectPanel } from "./panels/ProspectPanel";
 import { OpportunityPanel } from "./panels/OpportunityPanel";
 
@@ -168,9 +169,7 @@ function Overview({ view }: { view: AccountView }) {
         <div className="flex flex-col">
           <span className="eyebrow">Account health</span>
           <span className="flex items-baseline gap-1.5 mt-1">
-            <motion.span key={health.score} initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} className="display num text-[44px]">
-              {health.score}
-            </motion.span>
+            <CountUp key={account.id} value={health.score} className="display num text-[44px]" />
             <span className="text-paper-40 text-[13px]">/ 100</span>
           </span>
         </div>
@@ -197,8 +196,10 @@ function Overview({ view }: { view: AccountView }) {
 
       {/* Commercial */}
       <section className="grid grid-cols-3 gap-3">
-        <Figure label="Potential" value={formatMoney(commercial.potentialArr)} sub="ARR" />
-        <Figure label="Pipeline" value={pipeline.open > 0 ? formatMoney(pipeline.open) : "—"} sub={`${formatMoney(pipeline.weighted)} weighted`} />
+        <Figure label="Potential" value={<CountUp key={account.id} value={commercial.potentialArr} format={formatMoney} />} sub="ARR" />
+        <Figure
+          label="Pipeline"
+          value={pipeline.open > 0 ? <CountUp key={account.id} value={pipeline.open} format={formatMoney} /> : "—"} sub={`${formatMoney(pipeline.weighted)} weighted`} />
         <Figure
           label="Last touch"
           value={view.daysSince <= 1 ? (view.daysSince === 0 ? "Today" : "1 day") : `${view.daysSince} days`}
@@ -301,7 +302,7 @@ function Overview({ view }: { view: AccountView }) {
   );
 }
 
-function Figure({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) {
+function Figure({ label, value, sub, warn }: { label: string; value: React.ReactNode; sub?: string; warn?: boolean }) {
   return (
     <div className="flex flex-col min-w-0">
       <span className="eyebrow truncate">{label}</span>

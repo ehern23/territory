@@ -192,6 +192,8 @@ Business logic never touches Three.js. The scene reads account views from select
 
 The trees, conifers, leaves, grass, ferns, flowers, rocks, wildlife, sky and fruit are all generated at runtime. Bark and ground detail textures and the fill-light HDRI are CC0 from Poly Haven. See [`public/assets/CREDITS.md`](public/assets/CREDITS.md).
 
+Sound is off by default. The speaker button in the top bar turns it on and the device remembers the choice: a wind bed, rain in wet weather, birdsong by day and an owl at night (both follow the wildlife slider), soft taps on controls and a chime when an account grows, sets fruit or sends a signal. It is all synthesised with Web Audio in `src/audio/sound.ts`, so there are no audio files.
+
 Company logos in `public/logos` (the onboarding picker and the account rail) are trademarks of their owners, shown only to identify each company. They are the companies' own site icons, a few marks from [Simple Icons](https://simpleicons.org) (CC0) on a white tile, and plain initials where neither was clean enough. `src/data/logos.ts` maps names to files; unknown companies get initials.
 
 ## Product vision

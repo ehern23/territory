@@ -9,6 +9,7 @@ import { useExploreStore } from "@/store/useExploreStore";
 import { FILTER_LABEL, matchesFilter, summarize, useAccountViews } from "@/store/selectors";
 import { formatMoney } from "@/domain/commercial";
 import { HEALTH_HEX, healthBand } from "@/domain/health";
+import { CountUp } from "./CountUp";
 
 /**
  * Territory overview: the handful of numbers a seller checks first, filters
@@ -145,19 +146,17 @@ function Summary({ compact = false }: { compact?: boolean }) {
         <div>
           <div className="eyebrow">Territory health</div>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="display num text-[38px]" style={{ color: HEALTH_HEX[band] }}>
-              {s.health}
-            </span>
+            <CountUp value={s.health} className="display num text-[38px]" style={{ color: HEALTH_HEX[band] }} />
             <span className="text-paper-40 text-[12px]">weighted by potential</span>
           </div>
         </div>
         <HealthStrip />
       </div>
       <div className={`grid ${compact ? "grid-cols-3" : "grid-cols-2"} gap-x-4 gap-y-3`}>
-        <Kpi label="Open pipeline" value={formatMoney(s.pipeline)} sub={`${formatMoney(s.weighted)} weighted`} />
+        <Kpi label="Open pipeline" value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
         <Kpi label="Needs attention" value={`${s.attention} of ${s.accounts}`} sub="accounts cooling" warn={s.attention > 0} />
-        <Kpi label="Active opps" value={String(s.activeOpportunities)} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
-        {!compact && <Kpi label="Accounts" value={String(s.accounts)} sub="strategic book" />}
+        <Kpi label="Active opps" value={<CountUp value={s.activeOpportunities} />} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
+        {!compact && <Kpi label="Accounts" value={<CountUp value={s.accounts} />} sub="strategic book" />}
       </div>
     </div>
   );
@@ -187,7 +186,7 @@ function HealthStrip() {
   );
 }
 
-function Kpi({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) {
+function Kpi({ label, value, sub, warn }: { label: string; value: React.ReactNode; sub?: string; warn?: boolean }) {
   return (
     <div className="flex flex-col min-w-0">
       <span className="eyebrow truncate">{label}</span>

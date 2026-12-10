@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
@@ -69,12 +69,17 @@ function ForestTree({ view }: { view: AccountView }) {
   // Brief lift when something good happens to this account.
   const pulseRef = useRef(0);
   const lastPulse = useRef(0);
+  // A soft ring that spreads across the ground from the trunk, tinted by
+  // what happened: green for growth, warm for fruit, pale for a signal.
+  const ripple = useRef<RippleState>({ t: -1, color: RIPPLE_COLOR.growth });
   useEffect(() => {
     const mine = pulses.filter((p) => p.accountId === accountId && p.kind !== "wither");
     const latest = mine[mine.length - 1];
     if (latest && latest.id !== lastPulse.current) {
       lastPulse.current = latest.id;
       pulseRef.current = 1;
+      ripple.current.t = 0;
+      ripple.current.color = RIPPLE_COLOR[latest.kind as keyof typeof RIPPLE_COLOR] ?? RIPPLE_COLOR.growth;
     }
   }, [pulses, accountId]);
   useFrame((_, dt) => {
@@ -114,6 +119,7 @@ function ForestTree({ view }: { view: AccountView }) {
             onSelect={active ? selectOpportunity : undefined}
           />
           <GroundHalo model={model} visible={hovered || active} />
+          <GroundRipple model={model} state={ripple} />
           {mode === "forest" && <TreeLabel view={view} model={model} hovered={hovered} quiet={!matches} />}
           {active && <LimbLabels view={view} model={model} />}
         </>
@@ -144,6 +150,83 @@ function GroundHalo({ model, visible }: { model: AccountTreeModel; visible: bool
   const r = model.shape.trunkRadius * 7;
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.25, 0]} material={material} renderOrder={2} raycast={() => undefined}>
+      <planeGeometry args={[r * 2, r * 2]} />
+    </mesh>
+  );
+}
+
+interface RippleState {
+  /** Seconds since the ripple started, or -1 when idle. */
+  t: number;
+  color: THREE.Color;
+}
+
+const RIPPLE_COLOR = {
+  growth: new THREE.Color("#b9f28c"),
+  fruit: new THREE.Color("#ffc27a"),
+  signal: new THREE.Color("#bfe4ff"),
+};
+const RIPPLE_SECONDS = 2.4;
+
+/**
+ * Two thin rings that travel outward from the trunk and fade, so adding
+ * activity to an account is answered where the account lives.
+ */
+function GroundRipple({ model, state }: { model: AccountTreeModel; state: RefObject<RippleState> }) {
+  const mesh = useRef<THREE.Mesh>(null);
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { uT: { value: 0 }, uColor: { value: new THREE.Color() } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `uniform float uT; uniform vec3 uColor; varying vec2 vUv;
+        float ring(float d, float p){
+          float r = 0.12 + 0.88 * (1.0 - pow(1.0 - p, 2.2));
+          float w = 0.018 + 0.05 * p;
+          return smoothstep(w, 0.0, abs(d - r)) * (1.0 - p) * step(0.0, p);
+        }
+        void main(){
+          float d = length(vUv - 0.5) * 2.0;
+          float a = ring(d, uT) + 0.6 * ring(d, (uT - 0.18) / 0.82);
+          a *= smoothstep(1.0, 0.92, d);
+          gl_FragColor = vec4(uColor, a * 0.55);
+        }`,
+      }),
+    [],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+  useFrame((_, dt) => {
+    const s = state.current;
+    const m = mesh.current;
+    if (!m) return;
+    if (s.t < 0) {
+      m.visible = false;
+      return;
+    }
+    s.t += Math.min(dt, 0.1);
+    const p = s.t / RIPPLE_SECONDS;
+    if (p >= 1) {
+      s.t = -1;
+      m.visible = false;
+      return;
+    }
+    m.visible = true;
+    material.uniforms.uT.value = p;
+    (material.uniforms.uColor.value as THREE.Color).copy(s.color);
+  });
+  const r = model.shape.trunkRadius * 16;
+  return (
+    <mesh
+      ref={mesh}
+      visible={false}
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[0, 0.3, 0]}
+      material={material}
+      renderOrder={2}
+      raycast={() => undefined}
+    >
       <planeGeometry args={[r * 2, r * 2]} />
     </mesh>
   );

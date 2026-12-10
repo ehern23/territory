@@ -1,0 +1,267 @@
+import { create } from "zustand";
+
+/**
+ * Optional sound, off until the viewer turns it on. Everything is made with
+ * Web Audio at run time, so there are no files to download: a soft wind bed,
+ * rain when the weather turns, birdsong by day (an owl at night) that follows
+ * the wildlife slider, quiet taps for controls and a small chime when an
+ * account grows, sets fruit or sends a signal.
+ */
+
+const KEY = "territory.sound.v1";
+
+export interface Ambience {
+  night: boolean;
+  /** 0 calm … 1 storm. */
+  wind: number;
+  /** 0 dry … 1 downpour. */
+  rain: number;
+  /** Wildlife slider, 0-1. */
+  life: number;
+}
+
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+let windGain: GainNode | null = null;
+let windFilter: BiquadFilterNode | null = null;
+let rainGain: GainNode | null = null;
+let gustTimer = 0;
+let callTimer = 0;
+let ambience: Ambience = { night: false, wind: 0.2, rain: 0, life: 0.5 };
+
+const MASTER = 0.9;
+
+function readPref(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function noiseBuffer(c: AudioContext, brown: boolean): AudioBuffer {
+  const len = c.sampleRate * 4;
+  const buf = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (brown) {
+        last = (last + 0.02 * w) / 1.02;
+        d[i] = last * 3.2;
+      } else d[i] = w * 0.5;
+    }
+    // Cross-fade the loop point so the bed never clicks.
+    const fade = Math.floor(c.sampleRate * 0.05);
+    for (let i = 0; i < fade; i++) {
+      const k = i / fade;
+      d[i] = d[i] * k + d[len - fade + i] * (1 - k);
+    }
+  }
+  return buf;
+}
+
+function build(): AudioContext | null {
+  if (ctx) return ctx;
+  const AC = typeof window !== "undefined" ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
+  if (!AC) return null;
+  const c = new AC();
+  ctx = c;
+  master = c.createGain();
+  master.gain.value = 0;
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  master.connect(comp).connect(c.destination);
+
+  const wind = c.createBufferSource();
+  wind.buffer = noiseBuffer(c, true);
+  wind.loop = true;
+  windFilter = c.createBiquadFilter();
+  windFilter.type = "bandpass";
+  windFilter.frequency.value = 420;
+  windFilter.Q.value = 0.7;
+  windGain = c.createGain();
+  windGain.gain.value = 0;
+  wind.connect(windFilter).connect(windGain).connect(master);
+  wind.start();
+
+  const rain = c.createBufferSource();
+  rain.buffer = noiseBuffer(c, false);
+  rain.loop = true;
+  const hp = c.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.value = 1800;
+  const lp = c.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 7000;
+  rainGain = c.createGain();
+  rainGain.gain.value = 0;
+  rain.connect(hp).connect(lp).connect(rainGain).connect(master);
+  rain.start();
+
+  document.addEventListener("visibilitychange", () => {
+    if (!ctx) return;
+    if (document.hidden) void ctx.suspend();
+    else if (useSoundStore.getState().on) void ctx.resume();
+  });
+  return c;
+}
+
+/** Wind breathes: every so often it swells and eases with a new colour. */
+function gust() {
+  if (!ctx || !windGain || !windFilter || !rainGain) return;
+  const t = ctx.currentTime;
+  const a = ambience;
+  const swell = 0.6 + Math.random() * 0.8;
+  windGain.gain.setTargetAtTime((0.035 + 0.11 * a.wind) * swell, t, 1.6);
+  windFilter.frequency.setTargetAtTime(260 + 520 * a.wind + Math.random() * 260, t, 2.2);
+  rainGain.gain.setTargetAtTime(0.11 * a.rain * (0.9 + Math.random() * 0.2), t, 1.2);
+  gustTimer = window.setTimeout(gust, 2200 + Math.random() * 3000);
+}
+
+function envTone(freq: number, at: number, dur: number, peak: number, opts: { type?: OscillatorType; to?: number; pan?: number } = {}) {
+  if (!ctx || !master) return;
+  const o = ctx.createOscillator();
+  o.type = opts.type ?? "sine";
+  o.frequency.setValueAtTime(freq, at);
+  if (opts.to) o.frequency.exponentialRampToValueAtTime(opts.to, at + dur * 0.8);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(peak, at + Math.min(0.02, dur * 0.2));
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  let out: AudioNode = g;
+  if (opts.pan !== undefined && ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = opts.pan;
+    g.connect(p);
+    out = p;
+  }
+  o.connect(g);
+  out.connect(master);
+  o.start(at);
+  o.stop(at + dur + 0.05);
+}
+
+/** A small songbird phrase somewhere in the canopy. */
+function bird() {
+  if (!ctx) return;
+  const t = ctx.currentTime + 0.02;
+  const pan = Math.random() * 1.6 - 0.8;
+  const base = 2600 + Math.random() * 1600;
+  const notes = 2 + Math.floor(Math.random() * 4);
+  const loud = 0.006 + Math.random() * 0.01;
+  for (let i = 0; i < notes; i++) {
+    const f = base * (1 + (Math.random() - 0.4) * 0.25);
+    envTone(f, t + i * (0.09 + Math.random() * 0.05), 0.08, loud, { to: f * (1.15 + Math.random() * 0.3), pan });
+  }
+}
+
+/** Two low notes from far off. */
+function owl() {
+  if (!ctx) return;
+  const t = ctx.currentTime + 0.02;
+  const pan = Math.random() * 1.2 - 0.6;
+  envTone(410, t, 0.5, 0.012, { to: 380, pan });
+  envTone(400, t + 0.65, 0.8, 0.01, { to: 360, pan });
+}
+
+function call() {
+  const life = ambience.life;
+  if (ctx && life > 0) {
+    if (ambience.night) {
+      if (Math.random() < 0.5) owl();
+    } else if (ambience.rain < 0.6) bird();
+  }
+  // More life, more voices; nothing at all when the slider is empty.
+  const rate = ambience.night ? 0.08 : 0.1 + 0.6 * life;
+  const wait = life > 0 ? (2000 + Math.random() * 6000) / Math.max(0.15, rate * 2) : 4000;
+  callTimer = window.setTimeout(call, wait);
+}
+
+function start() {
+  const c = build();
+  if (!c || !master) return;
+  void c.resume();
+  master.gain.cancelScheduledValues(c.currentTime);
+  master.gain.setTargetAtTime(MASTER, c.currentTime, 0.6);
+  window.clearTimeout(gustTimer);
+  window.clearTimeout(callTimer);
+  gust();
+  callTimer = window.setTimeout(call, 1500);
+}
+
+function stop() {
+  if (!ctx || !master) return;
+  const c = ctx;
+  master.gain.setTargetAtTime(0, c.currentTime, 0.25);
+  window.clearTimeout(gustTimer);
+  window.clearTimeout(callTimer);
+  window.setTimeout(() => {
+    if (!useSoundStore.getState().on) void c.suspend();
+  }, 1200);
+}
+
+export function setAmbience(a: Partial<Ambience>) {
+  ambience = { ...ambience, ...a };
+}
+
+/** A soft tick for a control. */
+export function playTap() {
+  if (!ctx || !useSoundStore.getState().on) return;
+  const t = ctx.currentTime;
+  envTone(1240, t, 0.07, 0.018, { type: "triangle", to: 880 });
+}
+
+const CHIME: Record<"growth" | "fruit" | "signal", number[]> = {
+  growth: [523.25, 783.99],
+  fruit: [659.25, 987.77, 1318.5],
+  signal: [1174.66],
+};
+
+/** A bell-like answer when something good happens to an account. */
+export function playChime(kind: keyof typeof CHIME) {
+  if (!ctx || !useSoundStore.getState().on) return;
+  const t = ctx.currentTime + 0.01;
+  CHIME[kind].forEach((f, i) => {
+    envTone(f, t + i * 0.11, 1.4, 0.03 / (1 + i * 0.3));
+    envTone(f * 2.01, t + i * 0.11, 0.6, 0.006);
+  });
+}
+
+interface SoundStore {
+  on: boolean;
+  toggle: () => void;
+}
+
+export const useSoundStore = create<SoundStore>((set, get) => ({
+  on: false,
+  toggle: () => {
+    const on = !get().on;
+    try {
+      window.localStorage.setItem(KEY, on ? "on" : "off");
+    } catch {
+      // Not remembered; it still applies for this visit.
+    }
+    set({ on });
+    if (on) start();
+    else stop();
+  },
+}));
+
+/**
+ * Browsers only start audio from a gesture. If sound was left on last time,
+ * it resumes with the first tap or key press of this visit.
+ */
+export function restoreSound() {
+  if (!readPref() || useSoundStore.getState().on) return;
+  useSoundStore.setState({ on: true });
+  const resume = () => {
+    window.removeEventListener("pointerdown", resume, true);
+    window.removeEventListener("keydown", resume, true);
+    if (useSoundStore.getState().on) start();
+  };
+  window.addEventListener("pointerdown", resume, true);
+  window.addEventListener("keydown", resume, true);
+}
