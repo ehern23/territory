@@ -274,6 +274,91 @@ export const WOLF: Species = {
   gait: { speed: 3.8, stride: 1.9, swing: 0.55, bend: 0.9, bob: 0.05, nod: 0.04, tail: 0.2, look: 0.3 },
 };
 
+export const GRIZZLY: Species = {
+  id: "grizzly-bear",
+  build: () => {
+    // Brown with grizzled (pale-tipped) back, the shoulder hump and dished face that tell it from a black bear.
+    const fur = "#5e4128";
+    const tips = "#8a6a46";
+    const look: LegLook = { color: fur, r: [0.17, 0.13, 0.11], thigh: [0.22, 0.26, 0.24], foot3: "paw", foot: "#2a1e14" };
+    const hip = 0.38 + 0.4;
+    const body = merge([
+      ellipsoid([0.52, 0.52, 0.9], [0, hip + 0.26, 0], fur, { under: "#4a321e" }),
+      ellipsoid([0.5, 0.58, 0.46], [0, hip + 0.34, 0.48], fur),
+      // The hump: muscle over the shoulders for digging.
+      ellipsoid([0.4, 0.3, 0.36], [0, hip + 0.78, 0.5], tips),
+      ellipsoid([0.5, 0.52, 0.48], [0, hip + 0.28, -0.5], fur),
+      ellipsoid([0.36, 0.16, 0.6], [0, hip + 0.7, -0.05], tips),
+    ]);
+    const head = merge([
+      limb(V(0, 0, 0), V(0, 0, 0.24), 0.26, 0.21, fur),
+      ellipsoid([0.25, 0.23, 0.24], [0, 0.06, 0.32], fur),
+      // A dished (concave) profile: the muzzle steps down from a broad brow.
+      ellipsoid([0.12, 0.1, 0.17], [0, -0.04, 0.56], "#7a5a3a"),
+      ellipsoid([0.04, 0.035, 0.035], [0, -0.01, 0.73], "#0e0c0b"),
+      ellipsoid([0.075, 0.075, 0.035], [0.17, 0.26, 0.24], fur),
+      ellipsoid([0.075, 0.075, 0.035], [-0.17, 0.26, 0.24], fur),
+      ellipsoid([0.025, 0.025, 0.025], [0.1, 0.12, 0.5], "#0a0808"),
+      ellipsoid([0.025, 0.025, 0.025], [-0.1, 0.12, 0.5], "#0a0808"),
+    ]);
+    return {
+      body,
+      head: { geometry: head, at: [0, hip + 0.36, 0.86] },
+      tail: { geometry: merge([ellipsoid([0.07, 0.07, 0.07], [0, 0, -0.03], fur)]), at: [0, hip + 0.34, -0.98] },
+      legs: [
+        leg(0.3, 0.52, 0.38, 0.4, look, WALK.lf, 1),
+        leg(-0.3, 0.52, 0.38, 0.4, look, WALK.rf, 1),
+        leg(0.3, -0.56, 0.4, 0.38, look, WALK.lh, -1),
+        leg(-0.3, -0.56, 0.4, 0.38, look, WALK.rh, -1),
+      ],
+    };
+  },
+  gait: { speed: 1.2, stride: 1.3, swing: 0.5, bend: 0.75, bob: 0.035, roll: 0.06, nod: 0.08, tail: 0.1, graze: 0.6, look: 0.6 },
+};
+
+export const MOUNTAIN_LION: Species = {
+  id: "mountain-lion",
+  build: () => {
+    // Long, low and tawny, with a small round head and a long, heavy, dark-tipped tail.
+    const coat = "#b08a5c";
+    const belly = "#e2d2b4";
+    const look: LegLook = { color: coat, lower: coat, r: [0.1, 0.07, 0.055], thigh: [0.13, 0.2, 0.17], foot3: "pad", foot: "#8a6a46" };
+    const hip = 0.34 + 0.32;
+    const body = merge([
+      ellipsoid([0.26, 0.28, 0.82], [0, hip + 0.06, 0], coat, { under: belly }),
+      ellipsoid([0.27, 0.3, 0.34], [0, hip + 0.08, 0.5], coat, { under: belly }),
+      ellipsoid([0.27, 0.3, 0.34], [0, hip + 0.1, -0.5], coat, { under: belly }),
+    ]);
+    const head = merge([
+      limb(V(0, 0, 0), V(0, 0.08, 0.16), 0.14, 0.12, coat),
+      ellipsoid([0.15, 0.14, 0.16], [0, 0.1, 0.22], coat, { under: belly }),
+      ellipsoid([0.08, 0.07, 0.08], [0, 0.04, 0.36], belly),
+      ellipsoid([0.03, 0.025, 0.02], [0, 0.07, 0.44], "#3a2a22"),
+      cone(0.045, 0.08, [0.09, 0.25, 0.16], coat, [-0.2, 0, -0.25]),
+      cone(0.045, 0.08, [-0.09, 0.25, 0.16], coat, [-0.2, 0, 0.25]),
+      ellipsoid([0.022, 0.022, 0.022], [0.06, 0.14, 0.34], "#1a1408"),
+      ellipsoid([0.022, 0.022, 0.022], [-0.06, 0.14, 0.34], "#1a1408"),
+    ]);
+    const tail = merge([
+      limb(V(0, 0, 0), V(0, -0.45, -0.35), 0.07, 0.06, coat),
+      limb(V(0, -0.45, -0.35), V(0, -0.5, -0.8), 0.06, 0.06, coat),
+      ellipsoid([0.07, 0.07, 0.12], [0, -0.48, -0.86], "#3a2a1e"),
+    ]);
+    return {
+      body,
+      head: { geometry: head, at: [0, hip + 0.2, 0.78] },
+      tail: { geometry: tail, at: [0, hip + 0.14, -0.84] },
+      legs: [
+        leg(0.16, 0.5, 0.34, 0.32, look, WALK.lf, 1),
+        leg(-0.16, 0.5, 0.34, 0.32, look, WALK.rf, 1),
+        leg(0.16, -0.52, 0.35, 0.31, look, WALK.lh, -1),
+        leg(-0.16, -0.52, 0.35, 0.31, look, WALK.rh, -1),
+      ],
+    };
+  },
+  gait: { speed: 1.6, stride: 1.2, swing: 0.5, bend: 0.8, bob: 0.015, nod: 0.03, tail: 0.3, graze: 0.2, look: 0.8 },
+};
+
 /* ------------------------------------------------------------------------ */
 /* Cretaceous                                                                */
 /* ------------------------------------------------------------------------ */

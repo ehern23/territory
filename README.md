@@ -55,7 +55,7 @@ The world is meant to feel alive. Rivers run through the valley. The forest floo
 
 The sky panel picks who lives in the forest (remembered per browser):
 
-- **Today**: the animals the biome's real forest supports, from a researched ecology profile (below). Rabbits and squirrels in every glade, deer grazing, songbirds perched and flocking, bald eagles soaring, and visitors that take turns crossing the view. The mountain forest (modelled on the Northern Rockies of Idaho and western Montana) has moose, elk, wolves and black bears, but no bison; the redwood grove (Redwood National and State Parks) has Roosevelt elk and black bears, but no wolves or moose. In September, the month the scene is set, salmon run in both, a bear fishes the salmon pool, the elk rut is on (with sound on, a bull bugles now and then) and a bald eagle nest stands in the tallest crown by the river. The pair tends it from late winter to summer.
+- **Today**: the animals the biome's real forest supports, from a researched ecology profile (below). Rabbits and squirrels in every glade, deer grazing, songbirds perched and flocking, bald eagles soaring, and visitors that take turns crossing the view. The mountain forest (modelled on the Northern Rockies of Idaho and western Montana) has moose, elk, wolves, black bears, an occasional grizzly and a seldom-seen mountain lion, but no bison; the redwood grove (Redwood National and State Parks) has Roosevelt elk and black bears, but no wolves or moose. In September, the month the scene is set, salmon run in both, a bear fishes the salmon pool, the elk rut is on (with sound on, a bull bugles now and then) and a bald eagle nest stands in the tallest crown by the river. The pair tends it from late winter to summer.
 - **Cretaceous**: Hell Creek, about 66 million years ago. Triceratops graze in the glades with small dromaeosaurs darting between them, Tyrannosaurus and the titanosaur Alamosaurus cross, and pteranodons wheel overhead.
 - **Alien**: glowing hoppers in the glades, jellyfish and octopi drifting through the air between the giants, a stilt-legged strider, and mantas rippling across the sky. Everything glows at night.
 
@@ -76,6 +76,17 @@ With `EXA_API_KEY` set on the server, each account's signals come from the live 
 | A ripple at the trunk | That account's live news just arrived |
 
 The mapping is `src/domain/forestCues.ts` and the legend ("How to read it") says the same. Cost and speed: at most four accounts per request and one request at a time from the browser; the open account goes first; results are cached per account for the day on the server (in memory) and in the browser; rate limits back off and retry; without a key the route answers 501 and the app labels everything as demo data. The forest never waits for any of it.
+
+**Checking it works.** `GET /api/intel` answers `{"configured": true}` when the key is set (it never shows the key). In the app, the territory panel reads "Live signals for N of 8 accounts via Exa", each account's Intel tab lists the Live signals with their links, and **Connect** in the top bar shows each account's status, signal count and time, with a button to search again.
+
+**Prospecting.** On an account's Organization tab, *Find the real people* runs Exa people search for the seller's buyer personas (`POST /api/prospects`). It keeps public LinkedIn profiles whose headline names the account as the person's current employer (former employees are dropped), and grades each person's seniority and buying role from the title. *Add to map* puts them on the matching limb as a researched prospect, remembered per seller. It returns names, titles, locations and profile links: it does the searching a sales-intelligence tool does, but it is not a contact-data provider (no emails or phone numbers).
+
+**Your revenue tools (Connect).** The web says what an account is doing; your own tools say what you have done with it.
+- **Salesforce:** direct, read-only sync over OAuth (PKCE; the session is sealed in an httpOnly cookie). It brings last activity and owner, contacts and open opportunities. It needs a Connected App: set `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` (optionally `SALESFORCE_LOGIN_URL` for a sandbox and `SALESFORCE_REDIRECT_URI`), with callback `https://<your-domain>/api/connect/salesforce/callback` and the `api refresh_token` scopes.
+- **Salesforce, HubSpot, Gong or any tool:** import a report as CSV. Files are read in the browser and kept only there. Columns are recognised by their usual export names, and account names are matched to the territory ("JPMorgan Chase & Co." → JPMorganChase).
+- Fictional samples to try: `public/samples/`.
+- The real last touch sets recency, and so health and the forest. Contacts, open opportunities and recent calls show in the account; calls also join its timeline.
+- HubSpot and Gong direct sync aren't built yet: import their exports for now.
 
 Ecology is researched once, not live: `node scripts/research-ecology.mjs` (with `EXA_API_KEY`) asks Exa's `/answer` endpoint, with a JSON schema, which animals live in each biome's real forest, which behaviours happen in which months, and which plants form each layer, and writes `src/data/ecology/profiles.json` with every citation. Answers that looked wrong on review get a recorded follow-up question and correction, with its own sources. `castPlan()` turns a profile into the cast, and the wildlife panel shows the place, what is happening this month, who is absent and the sources.
 
@@ -140,7 +151,7 @@ npm run typecheck
 npm run build && npm start
 ```
 
-No login or database. Everything runs locally and deterministically. There are two optional external calls, and the app never waits on either. `POST /api/territory` researches an unknown seller's ICP with Claude (`claude-opus-5-5`) when `ANTHROPIC_API_KEY` is set. `POST /api/intel` fetches live account signals from Exa when `EXA_API_KEY` is set. Without its key, each answers 501. The static preview build (`PREVIEW_EXPORT=1`) leaves both routes out.
+No login or database. Everything runs locally and deterministically. There are two optional external calls, and the app never waits on either. `POST /api/territory` researches an unknown seller's ICP with Claude (`claude-opus-5-5`) when `ANTHROPIC_API_KEY` is set. `POST /api/intel` and `POST /api/prospects` fetch live account signals and people from Exa when `EXA_API_KEY` is set. The Salesforce routes work once a Connected App is configured. Without their keys, these routes answer 501. The static preview build (`PREVIEW_EXPORT=1`) leaves both routes out.
 
 QA URL flags (development):
 

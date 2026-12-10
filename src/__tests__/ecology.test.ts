@@ -28,6 +28,10 @@ describe("ecology profiles", () => {
     const mountain = castPlan(ecologyFor("mountain")!, 9);
     expect(mountain.visitors.map((v) => v.key)).not.toContain("bison");
     expect(mountain.visitors.map((v) => v.key)).toContain("moose");
+    // Grizzlies are rare in that forest, and mountain lions are seldom seen however common.
+    expect(mountain.visitors.find((v) => v.key === "grizzly-bear")?.weight).toBe(1);
+    expect(mountain.visitors.find((v) => v.key === "mountain-lion")?.weight).toBe(1);
+    expect(redwood.visitors.map((v) => v.key)).not.toContain("grizzly-bear");
   });
 
   it("shows behaviours only in their months", () => {
