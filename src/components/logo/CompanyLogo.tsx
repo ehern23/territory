@@ -4,9 +4,9 @@ import { companyLogo } from "@/data/logos";
  * A company's logo as a small rounded square, like the ones beside a role on
  * LinkedIn. Falls back to the company's initials on a colour of its own.
  */
-export function CompanyLogo({ name, size = 28, className = "" }: { name: string; size?: number; className?: string }) {
+export function CompanyLogo({ name, size = 28, className = "", radius: r }: { name: string; size?: number; className?: string; radius?: number }) {
   const logo = companyLogo(name);
-  const radius = Math.max(4, Math.round(size * 0.22));
+  const radius = r ?? Math.max(4, Math.round(size * 0.22));
   const style = { width: size, height: size, borderRadius: radius };
   if ("src" in logo) {
     return (

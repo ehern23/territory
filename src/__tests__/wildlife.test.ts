@@ -72,3 +72,16 @@ describe("walking animals", () => {
     expect(s.next).toBeGreaterThanOrEqual(40);
   });
 });
+
+describe("wildlife abundance", () => {
+  it("runs from none, through the cast as designed, to abundant", async () => {
+    const { abundanceFactor, abundanceLabel, DEFAULT_ABUNDANCE } = await import("@/store/useWildlifeStore");
+    expect(abundanceFactor(0)).toBe(0);
+    expect(abundanceFactor(DEFAULT_ABUNDANCE)).toBe(1);
+    expect(abundanceFactor(1)).toBe(2.5);
+    expect(abundanceFactor(1, 1.8)).toBeCloseTo(1.8);
+    expect(abundanceLabel(0)).toBe("Empty");
+    expect(abundanceLabel(0.5)).toBe("Natural");
+    expect(abundanceLabel(1)).toBe("Abundant");
+  });
+});

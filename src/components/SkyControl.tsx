@@ -8,10 +8,10 @@ import { WEATHER_KINDS, WEATHER_LABEL, type WeatherKind } from "@/three/sky/weat
 import { BIOMES, BIOME_ORDER } from "@/three/biomes/biomes";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { useUiStore } from "@/store/useUiStore";
-import { AURORA_MODES, FAUNA, FAUNA_ORDER, useWildlifeStore } from "@/store/useWildlifeStore";
+import { AURORA_MODES, useWildlifeStore } from "@/store/useWildlifeStore";
 import { useLiquidGlass } from "./glass/Glass";
 import { LensGroup } from "./glass/Lens";
-import { FaunaIcon } from "./FaunaIcon";
+import { WildlifePicker } from "./WildlifePicker";
 
 /**
  * The sky over the territory. A quiet pill shows the seller's time of day and
@@ -110,8 +110,6 @@ export function SkyControl() {
   const perf = useUiStore((s) => s.perf);
   const setPerf = useUiStore((s) => s.setPerf);
   const setBiome = useBiomeStore((s) => s.setBiome);
-  const fauna = useWildlifeStore((s) => s.fauna);
-  const setFauna = useWildlifeStore((s) => s.setFauna);
   const aurora = useWildlifeStore((s) => s.aurora);
   const setAurora = useWildlifeStore((s) => s.setAurora);
   const [open, setOpen] = useState(false);
@@ -286,33 +284,7 @@ export function SkyControl() {
                       </LensGroup>
                     </div>
 
-                    <div className="flex flex-col gap-2">
-                      <div className="flex items-baseline justify-between">
-                        <span className="eyebrow">Wildlife</span>
-                        <span className="text-[11px] text-paper-40">{FAUNA[fauna].name}</span>
-                      </div>
-                      <LensGroup className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Wildlife" radius={14}>
-                        {FAUNA_ORDER.map((id) => {
-                          const f = FAUNA[id];
-                          const active = fauna === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              role="radio"
-                              aria-checked={active}
-                              aria-label={f.name}
-                              data-lens
-                              title={`${f.name}: ${f.tagline}`}
-                              className={`fauna-btn ${active ? "is-active" : ""}`}
-                              onClick={() => setFauna(id)}
-                            >
-                              <FaunaIcon fauna={id} />
-                            </button>
-                          );
-                        })}
-                      </LensGroup>
-                    </div>
+                    <WildlifePicker />
 
                     <div className="flex flex-col gap-2">
                       <span className="eyebrow">Weather</span>

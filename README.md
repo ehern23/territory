@@ -139,6 +139,7 @@ QA URL flags (development):
 | `?weather=storm` | Pin the weather (`clear`, `fair`, `cloudy`, `overcast`, `rain`, `storm`, `mist`) |
 | `?biome=redwood` | Start in a given forest |
 | `?fauna=cretaceous` | Start with a given wildlife cast (`modern`, `cretaceous`, `alien`) |
+| `?abundance=1` | How much wildlife, `0` (none) to `1` (abundant); `0.5` is the cast as designed. Also the slider under the chosen wildlife icon |
 | `?aurora=always` | Northern lights mode (`rare`, `always`, `off`) |
 | `?glass=frosted` / `?glass=clear` | Heavier frosted glass instead of the default clear glass; remembered on the device until switched back |
 | `?visit` | The first visiting animal crosses the view almost at once |

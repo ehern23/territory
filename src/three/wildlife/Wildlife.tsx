@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
-import { useWildlifeStore, type FaunaId } from "@/store/useWildlifeStore";
+import { abundanceFactor, useWildlifeStore, type FaunaId } from "@/store/useWildlifeStore";
 import { createRng, seededRng } from "@/lib/random";
 import { GLADE_RADIUS, accountIds, accountPosition, terrainHeight } from "../layout";
 import { getAccountTree } from "../flora/accountTrees";
@@ -402,65 +402,110 @@ const VISITORS: Record<"mountain" | "redwood" | "cretaceous" | "alien", { specie
   alien: [{ species: STRIDER, weight: 1, reach: 1.2 }],
 };
 
-function ModernCast({ glades, biome, isTouch, flagship, third }: CastProps & { biome: BiomeId }) {
+/**
+ * How many of an animal a glade gets: `base` scaled by the abundance factor,
+ * with the fraction spread evenly over the glades (a golden-ratio stagger), so
+ * the cast grows a glade at a time as the slider moves.
+ */
+function perGlade(base: number, m: number, i: number, salt = 0) {
+  if (base * m <= 0) return 0;
+  return Math.floor(base * m + (((i + salt) * 0.6180339887) % 1));
+}
+
+/** A count for a single group (a flock, the salmon), scaled and rounded. */
+function scaled(base: number, m: number) {
+  return Math.round(base * m);
+}
+
+/** Seeds for the copies of one animal in a glade; the first two match the original cast. */
+const seedFor = (base: number, c: number, second: number) => (c === 0 ? base : c === 1 ? second : base + c * 97);
+
+function times(n: number) {
+  return Array.from({ length: Math.max(0, n) }, (_, c) => c);
+}
+
+function ModernCast({ glades, biome, isTouch, flagship, third, m }: CastProps & { biome: BiomeId }) {
   const redwood = biome === "redwood";
   const near = useMemo(() => glades.map((g) => g.home), [glades]);
+  const songA = scaled(isTouch ? 10 : 18, m);
+  const songB = scaled(isTouch ? 7 : 12, m);
   return (
     <group>
       {glades.map((g) => (
         <group key={g.id}>
-          <Rabbit home={g.home} trunk={g.trunk} seed={g.i * 13 + 1} />
-          {!isTouch && <Rabbit home={g.home} trunk={g.trunk} seed={g.i * 13 + 7} />}
-          <Squirrel home={g.home} trunk={g.trunk} seed={g.i * 13 + 3} />
-          {(!isTouch || g.i % 2 === 0) && <Roamer species={g.i % 3 === 1 ? BUCK : DEER} glade={g} seed={g.i * 13 + 5} scale={1.15} />}
-          {redwood && g.i % 3 === 0 && !isTouch && <Roamer species={ELK} glade={g} seed={g.i * 13 + 9} scale={1.45} />}
+          {times(perGlade(isTouch ? 1 : 2, m, g.i)).map((c) => (
+            <Rabbit key={`r${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 1, c, g.i * 13 + 7)} />
+          ))}
+          {times(perGlade(1, m, g.i, 0.3)).map((c) => (
+            <Squirrel key={`s${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 3, c, g.i * 13 + 11)} />
+          ))}
+          {times(perGlade(isTouch ? 0.5 : 1, m, g.i, 0.6)).map((c) => (
+            <Roamer key={`d${c}`} species={(g.i + c) % 3 === 1 ? BUCK : DEER} glade={g} seed={seedFor(g.i * 13 + 5, c, g.i * 13 + 17)} scale={1.15} />
+          ))}
+          {redwood &&
+            g.i % 3 === 0 &&
+            times(perGlade(isTouch ? 0 : 1, m, g.i, 0.9)).map((c) => <Roamer key={`e${c}`} species={ELK} glade={g} seed={seedFor(g.i * 13 + 9, c, g.i * 13 + 23)} scale={1.45} />)}
         </group>
       ))}
-      {flagship && <PerchedBirds key={flagship} accountId={flagship} count={5} />}
-      {third && <PerchedBirds key={third} accountId={third} count={3} />}
+      {flagship && scaled(5, m) > 0 && <PerchedBirds key={`${flagship}-${scaled(5, m)}`} accountId={flagship} count={Math.min(8, scaled(5, m))} />}
+      {third && scaled(3, m) > 0 && <PerchedBirds key={`${third}-${scaled(3, m)}`} accountId={third} count={Math.min(6, scaled(3, m))} />}
       <Visitors key={biome} list={redwood ? VISITORS.redwood : VISITORS.mountain} seed={4242} />
-      <Flock kind="songbird" seed={1} center={V(-80, 0, -120)} radius={260} height={190} count={isTouch ? 10 : 18} />
-      <Flock kind="songbird" seed={2} center={V(180, 0, 120)} radius={160} height={150} count={isTouch ? 7 : 12} />
-      <Flock kind="eagle" seed={3} center={V(40, 0, -200)} radius={230} height={230} count={1} scale={2.4} speed={0.035} spread={0} />
-      {!isTouch && <Flock kind="eagle" seed={4} center={V(-220, 0, 60)} radius={150} height={200} count={1} scale={2.4} speed={0.045} spread={0} />}
-      <Salmon near={near} max={isTouch ? 2 : 4} />
+      {m >= 2 && <Visitors key={`${biome}-2`} list={redwood ? VISITORS.redwood : VISITORS.mountain} seed={4343} />}
+      {songA > 0 && <Flock key={`s1-${songA}`} kind="songbird" seed={1} center={V(-80, 0, -120)} radius={260} height={190} count={songA} />}
+      {songB > 0 && <Flock key={`s2-${songB}`} kind="songbird" seed={2} center={V(180, 0, 120)} radius={160} height={150} count={songB} />}
+      {m >= 0.3 && <Flock kind="eagle" seed={3} center={V(40, 0, -200)} radius={230} height={230} count={1} scale={2.4} speed={0.035} spread={0} />}
+      {!isTouch && m >= 0.7 && <Flock kind="eagle" seed={4} center={V(-220, 0, 60)} radius={150} height={200} count={1} scale={2.4} speed={0.045} spread={0} />}
+      {m >= 1.8 && <Flock kind="eagle" seed={5} center={V(260, 0, -320)} radius={180} height={240} count={1} scale={2.4} speed={0.04} spread={0} />}
+      {scaled(isTouch ? 2 : 4, m) > 0 && <Salmon key={`salmon-${scaled(isTouch ? 2 : 4, m)}`} near={near} max={scaled(isTouch ? 2 : 4, m)} />}
     </group>
   );
 }
 
-function CretaceousCast({ glades, isTouch }: CastProps) {
+function CretaceousCast({ glades, isTouch, m }: CastProps) {
+  const pteroA = scaled(isTouch ? 4 : 7, m);
+  const pteroB = scaled(isTouch ? 3 : 5, m);
   return (
     <group>
       {glades.map((g) => (
         <group key={g.id}>
-          {(!isTouch || g.i % 2 === 0) && <Roamer species={TRICERATOPS} glade={g} seed={g.i * 19 + 2} grazeChance={0.8} />}
-          <Roamer species={RAPTOR} glade={g} seed={g.i * 19 + 5} darting grazeChance={0.4} />
-          {!isTouch && g.i % 2 === 1 && <Roamer species={RAPTOR} glade={g} seed={g.i * 19 + 8} darting grazeChance={0.4} />}
+          {times(perGlade(isTouch ? 0.5 : 1, m, g.i)).map((c) => (
+            <Roamer key={`t${c}`} species={TRICERATOPS} glade={g} seed={seedFor(g.i * 19 + 2, c, g.i * 19 + 13)} grazeChance={0.8} />
+          ))}
+          {times(perGlade(isTouch ? 1 : 1.5, m, g.i, 0.4)).map((c) => (
+            <Roamer key={`r${c}`} species={RAPTOR} glade={g} seed={seedFor(g.i * 19 + 5, c, g.i * 19 + 8)} darting grazeChance={0.4} />
+          ))}
         </group>
       ))}
       <Visitors list={VISITORS.cretaceous} seed={6801} />
-      <Flock kind="pteranodon" seed={11} center={V(-60, 0, -140)} radius={240} height={170} count={isTouch ? 4 : 7} scale={2.2} speed={0.04} spread={22} />
-      <Flock kind="pteranodon" seed={12} center={V(200, 0, 80)} radius={170} height={140} count={isTouch ? 3 : 5} scale={2.2} speed={0.05} spread={18} />
+      {m >= 2 && <Visitors key="second" list={VISITORS.cretaceous} seed={6902} />}
+      {pteroA > 0 && <Flock key={`p1-${pteroA}`} kind="pteranodon" seed={11} center={V(-60, 0, -140)} radius={240} height={170} count={pteroA} scale={2.2} speed={0.04} spread={22} />}
+      {pteroB > 0 && <Flock key={`p2-${pteroB}`} kind="pteranodon" seed={12} center={V(200, 0, 80)} radius={170} height={140} count={pteroB} scale={2.2} speed={0.05} spread={18} />}
     </group>
   );
 }
 
-function AlienCast({ glades, isTouch }: CastProps) {
+function AlienCast({ glades, isTouch, m }: CastProps) {
   const homes = useMemo<FloaterHome[]>(() => glades.map((g) => ({ x: g.home.x, z: g.home.z, inner: g.trunk + 8, outer: GLADE_RADIUS * 0.95 })), [glades]);
   const octoHomes = useMemo(() => homes.filter((_, i) => i % 2 === 0), [homes]);
+  const jelly = scaled(isTouch ? 3 : 6, m);
+  const octo = scaled(1, m);
+  const mantaA = scaled(isTouch ? 4 : 7, m);
+  const mantaB = scaled(isTouch ? 3 : 5, m);
   return (
     <group>
       {glades.map((g) => (
         <group key={g.id}>
-          <Rabbit home={g.home} trunk={g.trunk} seed={g.i * 13 + 1} alien />
-          {!isTouch && <Rabbit home={g.home} trunk={g.trunk} seed={g.i * 13 + 7} alien />}
+          {times(perGlade(isTouch ? 1 : 2, m, g.i)).map((c) => (
+            <Rabbit key={`r${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 1, c, g.i * 13 + 7)} alien />
+          ))}
         </group>
       ))}
-      <Jellyfish homes={homes} perHome={isTouch ? 3 : 6} />
-      <Octopi homes={octoHomes} perHome={1} />
+      {jelly > 0 && <Jellyfish key={`j-${jelly}`} homes={homes} perHome={jelly} />}
+      {octo > 0 && <Octopi key={`o-${octo}`} homes={octoHomes} perHome={octo} />}
       <Visitors list={VISITORS.alien} seed={9133} />
-      <Flock kind="manta" seed={21} center={V(-80, 0, -120)} radius={240} height={150} count={isTouch ? 4 : 7} scale={3.2} speed={0.035} spread={26} />
-      <Flock kind="manta" seed={22} center={V(180, 0, 120)} radius={160} height={120} count={isTouch ? 3 : 5} scale={3.2} speed={0.045} spread={20} />
+      {m >= 2 && <Visitors key="second" list={VISITORS.alien} seed={9244} />}
+      {mantaA > 0 && <Flock key={`m1-${mantaA}`} kind="manta" seed={21} center={V(-80, 0, -120)} radius={240} height={150} count={mantaA} scale={3.2} speed={0.035} spread={26} />}
+      {mantaB > 0 && <Flock key={`m2-${mantaB}`} kind="manta" seed={22} center={V(180, 0, 120)} radius={160} height={120} count={mantaB} scale={3.2} speed={0.045} spread={20} />}
     </group>
   );
 }
@@ -468,6 +513,8 @@ function AlienCast({ glades, isTouch }: CastProps) {
 interface CastProps {
   glades: Glade[];
   isTouch: boolean;
+  /** Abundance factor: 0 none, 1 the cast as designed, more for a busier forest. */
+  m: number;
   flagship?: string;
   third?: string;
 }
@@ -487,7 +534,12 @@ export function Wildlife() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- accountIds() reads the same accounts
     [accounts],
   );
-  const props: CastProps = { glades, isTouch, flagship: accounts[0]?.id, third: accounts[2]?.id };
+  const abundance = useWildlifeStore((s) => s.abundance);
+  const lowPower = useTerritoryStore((s) => s.lowPower);
+  // Phones and struggling devices top out lower: an abundant forest is many animated creatures.
+  const m = abundanceFactor(abundance, isTouch || lowPower ? 1.8 : 2.5);
+  if (m <= 0) return null;
+  const props: CastProps = { glades, isTouch, m, flagship: accounts[0]?.id, third: accounts[2]?.id };
   if (fauna === "cretaceous") return <CretaceousCast {...props} />;
   if (fauna === "alien") return <AlienCast {...props} />;
   return <ModernCast {...props} biome={biome} />;
