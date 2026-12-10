@@ -171,7 +171,7 @@ function nestTree(): { id: string; top: THREE.Vector3 } | null {
     const p = accountPosition(id);
     const water = riverAt(p.x, p.z).d;
     const score = model.shape.crownTop - Math.max(0, water - 60) * 0.35;
-    if (!best || score > best.score) best = { id, top: p.clone().add(new THREE.Vector3(0, model.shape.crownTop - 1.5, 0)), score };
+    if (!best || score > best.score) best = { id, top: p.clone().add(new THREE.Vector3(0, model.shape.crownTop - 3.5, 0)), score };
   }
   return best ? { id: best.id, top: best.top } : null;
 }
