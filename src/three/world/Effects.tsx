@@ -6,6 +6,7 @@ import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, ToneMapping, 
 import { EffectPass, FXAAEffect, ToneMappingMode } from "postprocessing";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { Aerial } from "./AerialEffect";
+import { GenesisVeil } from "../genesis/GenesisVeil";
 
 /**
  * The air first (see AerialEffect), then a restrained grade: a soft bloom
@@ -27,6 +28,7 @@ export function Effects() {
       <HueSaturation saturation={0.05} />
       <BrightnessContrast brightness={0} contrast={0.04} />
       <Vignette offset={0.3} darkness={0.36} />
+      <GenesisVeil />
       {isTouch ? <Antialias /> : <></>}
     </EffectComposer>
   );

@@ -17,6 +17,7 @@ import { BIOMES, speciesIndex, type Biome } from "../biomes/biomes";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { skyUniforms } from "../sky/skyState";
 import { setWildTrunks } from "./treeIndex";
+import { GEN_FOREST_GLSL, genesisUniforms } from "../genesis/genesisState";
 
 /**
  * The wild forest around the accounts: tens of thousands of trees of the
@@ -418,11 +419,14 @@ const IMPOSTOR_VERT = /* glsl */ `
   varying vec2 vCell;
   uniform vec2 uLod;
   uniform vec4 uGiant[GIANTS];
+  ${GEN_FOREST_GLSL}
   void main() {
     vec3 toCam = cameraPosition - aPos;
     vDist = length(toCam);
+    // Genesis: the same growth as the real tree this card stands for.
+    float grow = genForestGrow(aPos.xz);
     // Inside the detailed range the real tree draws: emit no fragments at all.
-    if (vDist < uLod.x) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    if (vDist < uLod.x || grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     vec2 d = normalize(toCam.xz);
     float ang = atan(d.x, d.y) - aYaw;
     float f = fract(ang / 6.2831853) * uViews;
@@ -436,7 +440,7 @@ const IMPOSTOR_VERT = /* glsl */ `
     vec3 fwd = normalize(toCam);
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
     vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), cross(fwd, right), 0.35));
-    vec3 wp = aPos + right * position.x * aSize + up * position.y * aSize;
+    vec3 wp = aPos + (right * position.x + up * position.y) * aSize * grow;
     float sway = sin(uTime * 0.9 + aPos.x * 0.05 + aPos.z * 0.03);
     wp.xz += uWind.xz * sway * position.y * position.y * 0.6;
     vTint = aTint;
@@ -591,6 +595,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
         uShadeAmbient: skyUniforms.uShadeAmbient,
         uShadeDirect: skyUniforms.uShadeDirect,
         uGiant: { value: giants },
+        uGenForest: genesisUniforms.uGenForest,
       },
       defines: { GIANTS },
       fog: true,

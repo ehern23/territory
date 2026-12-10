@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
+import { genesis } from "../genesis/genesisState";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { createRng, seededRng } from "@/lib/random";
 import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
@@ -184,6 +186,7 @@ export function Rocks() {
       const m = new THREE.InstancedMesh(g, mat, Math.max(1, list.length));
       list.forEach((p, k) => m.setMatrixAt(k, p.matrix));
       m.count = list.length;
+      m.userData.full = list.length;
       m.castShadow = !isTouch;
       m.receiveShadow = true;
       m.raycast = () => undefined;
@@ -216,6 +219,7 @@ export function Rocks() {
     const logMesh = new THREE.InstancedMesh(logGeometry(), logMat, Math.max(1, logs.length));
     logs.forEach((m, k) => logMesh.setMatrixAt(k, m));
     logMesh.count = logs.length;
+    logMesh.userData.full = logs.length;
     logMesh.castShadow = !isTouch;
     logMesh.receiveShadow = true;
     logMesh.raycast = () => undefined;
@@ -223,6 +227,16 @@ export function Rocks() {
     logMesh.computeBoundingSphere();
     return { meshes, logMesh, mat, logMat };
   }, [isTouch, barkMaps]);
+
+  // Genesis: boulders and deadfall are set down one at a time.
+  useFrame(() => {
+    const k = genesis.running ? genesis.frame.rocks : 1;
+    for (const m of [...sets.meshes, sets.logMesh]) {
+      const full = m.userData.full as number;
+      const n = k >= 1 ? full : Math.floor(full * k);
+      if (m.count !== n) m.count = n;
+    }
+  });
 
   useEffect(
     () => () => {
