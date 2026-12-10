@@ -10,7 +10,11 @@
  * and synthetic demonstration data.
  */
 
-export type EvidenceType = "verified" | "inference" | "demo";
+/**
+ * `live` marks facts fetched from the open web at run time (Exa search): sourced
+ * and linked, but machine-gathered and unreviewed.
+ */
+export type EvidenceType = "verified" | "inference" | "demo" | "live";
 
 export type Season = "spring" | "summer" | "fall" | "winter";
 
@@ -55,7 +59,18 @@ export type SignalType =
   // Seller-agnostic additions (payments, finance, data, AI platforms…)
   | "market-expansion"
   | "platform-migration"
-  | "finance-transformation";
+  | "finance-transformation"
+  // Live intelligence (Exa): buying, hiring and leadership signals from the web
+  | "funding"
+  | "vendor-evaluation"
+  | "workforce-reduction"
+  | "leadership-post";
+
+/** Which hunt a live signal came from. */
+export type SignalLane = "buying" | "hiring" | "leaders";
+
+/** Whether a signal helps or hurts the seller's chances. */
+export type SignalSentiment = "positive" | "neutral" | "negative";
 
 export type SignalStrength = "weak" | "moderate" | "strong";
 
@@ -147,6 +162,12 @@ export interface Signal extends Evidence {
   title: string;
   description: string;
   date: string;
+  /** Live signals: helps (new budget, hiring) or hurts (cuts, departures). Demo signals omit it (positive). */
+  sentiment?: SignalSentiment;
+  /** Live signals: which search lane found it. */
+  lane?: SignalLane;
+  /** Live signals: every source behind it (a hiring signal can rest on several job posts). */
+  sources?: { url: string; label: string }[];
 }
 
 export interface Opportunity extends Evidence {
