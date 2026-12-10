@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
@@ -8,6 +8,9 @@ import { getAccountTree, type AccountTreeModel } from "./accountTrees";
 import { getFoliageAtlas } from "./foliageAtlas";
 import { MAX_LIMBS, createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraDebug } from "./floraMaterials";
 import { BARK_TEX, configureBarkMaps } from "./barkMaps";
+import { accountSlotIndex } from "../layout";
+import { genesis } from "../genesis/genesisState";
+import { accountGrowth, accountScale } from "../genesis/timeline";
 
 export interface TreeVisualState {
   /** 0 withered … 1 thriving. */
@@ -56,9 +59,16 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
     [bark, barkDepth, foliage],
   );
 
+  const group = useRef<THREE.Group>(null);
   useFrame((_, rawDt) => {
     const dt = floraDebug.settle ? 10 : Math.min(rawDt, 0.1);
     const s = stateRef.current;
+    // Genesis: the tree shoots up from a seed and comes into leaf, in its turn.
+    const grow = genesis.running ? accountGrowth(genesis.t, Math.max(0, accountSlotIndex(accountId))) : 1;
+    uniforms.uGrow.value = grow;
+    // Never quite zero: the tree stays in the scene so its shaders are ready when its turn comes.
+    const size = Math.max(0.0002, accountScale(grow));
+    if (group.current && group.current.scale.x !== size) group.current.scale.setScalar(size);
     // Health changes are deliberately slow so a transformation is watchable.
     uniforms.uVitality.value = ease(uniforms.uVitality.value, s.vitality, 1.1, dt);
     uniforms.uDim.value = ease(uniforms.uDim.value, s.dim, 4, dt);
@@ -88,7 +98,7 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
   };
 
   return (
-    <group position={position}>
+    <group ref={group} position={position}>
       <mesh geometry={model.geometries.bark} material={bark} customDepthMaterial={barkDepth} castShadow receiveShadow />
       <mesh
         geometry={model.geometries.foliage}

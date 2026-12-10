@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GEN_FOREST_GLSL, genesisUniforms } from "../genesis/genesisState";
 
 /**
  * Flora shaders, built on MeshStandardMaterial so trees keep physically based
@@ -57,6 +58,8 @@ export interface TreeUniforms {
   uLimbDormant: { value: number[] };
   uLimbSpring: { value: number[] };
   uLimbFocus: { value: number[] };
+  /** Genesis: 0 a bare young tree … 1 in full leaf (account trees; their size is the group's scale). */
+  uGrow: { value: number };
 }
 
 export function createTreeUniforms(vitality = 0.85): TreeUniforms {
@@ -67,6 +70,7 @@ export function createTreeUniforms(vitality = 0.85): TreeUniforms {
     uLimbDormant: { value: new Array(MAX_LIMBS).fill(0) },
     uLimbSpring: { value: new Array(MAX_LIMBS).fill(0) },
     uLimbFocus: { value: new Array(MAX_LIMBS).fill(1) },
+    uGrow: { value: 1 },
   };
 }
 
@@ -77,6 +81,8 @@ uniform float uVitality;
 uniform float uLimbDormant[${MAX_LIMBS}];
 uniform float uLimbSpring[${MAX_LIMBS}];
 uniform float uLimbFocus[${MAX_LIMBS}];
+uniform float uGrow;
+${GEN_FOREST_GLSL}
 
 vec3 floraWind(vec3 wp, float flex) {
   float t = uTime;
@@ -103,6 +109,15 @@ vec3 floraWorld(vec3 p) {
     w = instanceMatrix * w;
   #endif
   return (modelMatrix * w).xyz;
+}
+
+/** Genesis: size of a wild (instanced) tree while the forest grows in; 1 afterwards. */
+float floraGrow() {
+  #ifdef USE_INSTANCING
+    return genForestGrow((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+  #else
+    return 1.0;
+  #endif
 }
 
 void floraLimb(float limb, out float dormant, out float spring, out float focus) {
@@ -144,6 +159,10 @@ const FOLIAGE_VERTEX = /* glsl */ `
   floraLimb(aLeaf.z, dormant, spring, focus);
   float dens = mix(0.24, 1.0, smoothstep(0.06, 0.8, uVitality)) * (1.0 - dormant);
   float keep = 1.0 - smoothstep(dens - 0.1, dens + 0.001, aLeaf.y);
+  #ifndef USE_INSTANCING
+    // An account tree comes into leaf as it grows, a few leaves at a time.
+    keep *= smoothstep(0.3, 1.0, uGrow * 1.3 - aLeaf.x * 0.3);
+  #endif
   transformed = aCenter + (transformed - aCenter) * keep;
 
   #ifdef FLORA_COLOR
@@ -159,6 +178,7 @@ const FOLIAGE_VERTEX = /* glsl */ `
   float fl = sin(uTime * 4.1 + aLeaf.x * 61.0 + wc.x * 0.3) * 0.5 + sin(uTime * 6.7 + aLeaf.y * 37.0) * 0.3;
   w += normal * fl * 0.06 * length(position - aCenter) * length(uWind.xz);
   transformed += floraToLocal(w);
+  transformed *= floraGrow();
 }
 `;
 
@@ -243,7 +263,7 @@ const LOD_PARS_V = "#ifdef FLORA_LOD\nvarying float vLodDist;\n#endif";
 const LOD_PARS_F = "#ifdef FLORA_LOD\nvarying float vLodDist;\nuniform vec2 uLodFade;\n#endif";
 
 function bindUniforms(shader: THREE.WebGLProgramParametersWithUniforms, tree: TreeUniforms, extra: Record<string, { value: unknown }> = {}) {
-  Object.assign(shader.uniforms, floraGlobals, tree, extra);
+  Object.assign(shader.uniforms, floraGlobals, tree, extra, { uGenForest: genesisUniforms.uGenForest });
 }
 
 /** Leaf-card foliage. One per tree (per-tree uniforms), or shared for the backdrop. */
@@ -311,7 +331,7 @@ export function createFoliageMaterial(
         `,
       );
   };
-  material.customProgramCacheKey = () => `flora-foliage-v5${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-foliage-v6${opts.lod ? "-lod" : ""}`;
 
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
@@ -325,7 +345,7 @@ export function createFoliageMaterial(
       .replace("#include <common>", `#include <common>\n${FOLIAGE_PARS}`)
       .replace("#include <begin_vertex>", FOLIAGE_VERTEX);
   };
-  depth.customProgramCacheKey = () => "flora-foliage-depth-v1";
+  depth.customProgramCacheKey = () => "flora-foliage-depth-v2";
 
   return { material, depth };
 }
@@ -347,6 +367,7 @@ const BARK_VERTEX = /* glsl */ `
   vFocus = focus;
   vec3 wp = floraWorld(position);
   transformed += floraToLocal(floraWind(wp, aBark.x));
+  transformed *= floraGrow();
   vec3 n = objectNormal;
   #ifdef USE_INSTANCING
     n = mat3(instanceMatrix) * n;
@@ -408,13 +429,14 @@ export function createBarkMaterial(
         `outgoingLight += diffuseColor.rgb * vec3(0.12, 0.13, 0.11);\n${quietGrade("vFocus")}`,
       );
   };
-  material.customProgramCacheKey = () => `flora-bark-v3${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-bark-v4${opts.lod ? "-lod" : ""}`;
   return material;
 }
 
 const BARK_DEPTH_VERTEX = /* glsl */ `
 #include <begin_vertex>
 transformed += floraToLocal(floraWind(floraWorld(position), aBark.x));
+transformed *= floraGrow();
 `;
 
 /**
@@ -429,7 +451,7 @@ export function createBarkDepthMaterial(tree: TreeUniforms) {
       .replace("#include <common>", `#include <common>\n${COMMON_VERTEX}\nattribute vec2 aBark;`)
       .replace("#include <begin_vertex>", BARK_DEPTH_VERTEX);
   };
-  depth.customProgramCacheKey = () => "flora-bark-depth-v1";
+  depth.customProgramCacheKey = () => "flora-bark-depth-v2";
   return depth;
 }
 

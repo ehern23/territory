@@ -10,6 +10,15 @@ import { createRng } from "@/lib/random";
 import { UNFLIPPED_NORMAL, floraGlobals } from "../flora/floraMaterials";
 import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
 import { getFernAtlas, getFlowerAtlas, getGrassAtlas } from "./atlases";
+import { GEN_GROW_GLSL, genesisUniforms } from "../genesis/genesisState";
+
+/** Genesis stage that grows each layer (see three/genesis). */
+const GENESIS_STAGE = {
+  grass: genesisUniforms.uGenGrass,
+  ferns: genesisUniforms.uGenFerns,
+  flowers: genesisUniforms.uGenFlowers,
+  pebbles: genesisUniforms.uGenPebbles,
+} as const;
 
 /**
  * Ground cover that exists everywhere.
@@ -41,7 +50,8 @@ interface LayerSpec {
 const CHANNEL_EXPR: Record<Channel, string> = {
   grass: "cov.r",
   ferns: "cov.g",
-  flowers: "cov.b",
+  // The first meadow is thick with flowers wherever the land is open (uGenBloom; zero once the forest has grown).
+  flowers: "max(cov.b, uGenBloom * 0.85 * smoothstep(0.78, 1.0, cov.r) * (1.0 - cov.a))",
   // Pebbles gather on stream banks and lightly everywhere else.
   pebbles: "max(smoothstep(0.02, 0.4, cov.a) * (1.0 - smoothstep(0.75, 0.95, cov.a)), 0.06)",
 };
@@ -181,6 +191,9 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
       uWindAmt: { value: spec.wind },
       uTime: floraGlobals.uTime,
       uWind: floraGlobals.uWind,
+      uGenStage: GENESIS_STAGE[spec.channel],
+      uGenBloom: genesisUniforms.uGenBloom,
+      uGenOrigin: genesisUniforms.uGenOrigin,
     };
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
@@ -191,6 +204,8 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           ${WORLD_MAP_GLSL}
           uniform vec3 uCenter; uniform float uSize; uniform vec2 uScale; uniform vec2 uStretch;
           uniform float uSink; uniform float uWindAmt; uniform float uTime; uniform vec3 uWind;
+          uniform float uGenStage; uniform float uGenBloom; uniform vec2 uGenOrigin;
+          ${GEN_GROW_GLSL}
           attribute vec4 aSeed;
           varying float vRand; varying float vH;`,
         )
@@ -206,6 +221,8 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           vec2 rel = abs(cWorld - uCenter.xz) / (0.5 * uSize);
           float edge = 1.0 - smoothstep(0.72, 1.0, max(rel.x, rel.y));
           float s = mix(uScale.x, uScale.y, aSeed.w) * keep * edge * (0.65 + 0.35 * density);
+          // Genesis: each plant springs up in its turn, spreading out from the first glade.
+          s *= genGrow(uGenStage, clamp(distance(cWorld, uGenOrigin) / 170.0, 0.0, 1.0) * 0.6 + fract(aSeed.w * 37.7 + aSeed.z * 11.3) * 0.4, 1.5);
           float ang = aSeed.w * 6.2831 + aSeed.z * 17.0;
           mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
           vRand = aSeed.w;
@@ -247,7 +264,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           ${spec.channel === "pebbles" ? "" : "diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(0.0, 0.8, vH));"}`,
         );
     };
-    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v1`;
+    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v2`;
 
     const m = new THREE.Mesh(geo, material);
     m.frustumCulled = false;

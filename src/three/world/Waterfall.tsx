@@ -6,6 +6,7 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { floraGlobals } from "../flora/floraMaterials";
 import { WATERFALLS, type WaterfallSite } from "../layout";
 import { skyUniforms } from "../sky/skyState";
+import { genesisUniforms } from "../genesis/genesisState";
 
 /**
  * Mist off each of the falls. Soft puffs boil up out of the plunge pool and peel off
@@ -69,6 +70,7 @@ const vert = /* glsl */ `
 const frag = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
+  uniform float uGenWater;
   uniform vec3 uShade;
   uniform vec3 uSunDir;
   uniform vec3 uSunGlow;
@@ -109,7 +111,7 @@ const frag = /* glsl */ `
     float bow = (ang - 0.7069) / (0.7418 - 0.7069);
     float inBand = smoothstep(-0.25, 0.1, bow) * (1.0 - smoothstep(0.9, 1.25, bow));
     col += spectrum(bow) * inBand * 1.4 * sunUp * (1.0 - uNight);
-    gl_FragColor = vec4(col, a);
+    gl_FragColor = vec4(col, a * uGenWater);
     #include <fog_fragment>
   }
 `;
@@ -160,6 +162,7 @@ function Mist({ site }: { site: WaterfallSite }) {
         uSunGlow: skyUniforms.uSunGlow,
         uNight: skyUniforms.uNight,
         uCloudCover: skyUniforms.uCloudCover,
+        uGenWater: genesisUniforms.uGenWater,
       },
       transparent: true,
       depthWrite: false,

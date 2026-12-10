@@ -22,6 +22,7 @@ import { applySellerDeepLink, flushPendingResearch, openedFromDeepLink, restoreS
 import { hasOnboarded, loadViewerName } from "@/store/persistence";
 import { glassLook } from "./glass/glassLook";
 import { SoundDirector } from "@/audio/SoundDirector";
+import { useGenesisStore } from "@/store/useGenesisStore";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -63,8 +64,10 @@ export function TerritoryApp() {
     };
   }, []);
 
+  // While the genesis is still white space, the chrome (drawn for a dark forest) waits.
+  const onPaper = useGenesisStore((s) => s.running && s.paper);
   return (
-    <div id="territory-root">
+    <div id="territory-root" className={onPaper ? "on-paper" : undefined}>
       <Scene />
       <div className="scrim" />
       <IntroTitle />
@@ -95,6 +98,7 @@ function useSellerLifecycle() {
   const introDone = useTerritoryStore((s) => s.introDone);
 
   useEffect(() => {
+    useGenesisStore.getState().boot();
     glassLook();
     useTerritoryStore.getState().setViewerName(loadViewerName(), { persist: false });
     // A `?seller=` link wins over the remembered seller for this visit.

@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { Atmosphere, ImageBasedLight } from "./world/Atmosphere";
@@ -25,6 +25,8 @@ import { installSoftShadows } from "./world/softShadows";
 import { createTimerClock } from "./timerClock";
 import { PerfProbe } from "./perf/PerfProbe";
 import { useUiStore } from "@/store/useUiStore";
+import { GenesisDirector } from "./genesis/GenesisDirector";
+import { genesis } from "./genesis/genesisState";
 
 // Before anything compiles: wider, smoother PCF shadow filtering.
 installSoftShadows();
@@ -117,6 +119,20 @@ function Precompile() {
   return null;
 }
 
+/**
+ * Genesis: animals arrive once there is a forest to live in. They are in the
+ * scene for the first seconds all the same (far too small to see from the
+ * opening height), so their shaders are compiled long before they are needed.
+ */
+function AfterTheForest({ children }: { children: ReactNode }) {
+  const group = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const show = !genesis.running || genesis.mode !== "full" || genesis.t < 4.5 || genesis.frame.wildlife > 0;
+    if (group.current && group.current.visible !== show) group.current.visible = show;
+  });
+  return <group ref={group}>{children}</group>;
+}
+
 export function Scene() {
   const biome = useBiomeStore((s) => s.biome);
   const perf = useUiStore((s) => s.perf);
@@ -157,6 +173,7 @@ export function Scene() {
       }}
       style={{ touchAction: "none" }}
     >
+      <GenesisDirector />
       <Governor onDpr={setDpr} />
       <Precompile />
       {perf && <PerfProbe />}
@@ -174,7 +191,11 @@ export function Scene() {
         {!OFF.has("rocks") && <Rocks />}
         {!OFF.has("forest") && <WildForest key={biome} />}
         {!OFF.has("accounts") && <Forest />}
-        {!OFF.has("wildlife") && <Wildlife />}
+        {!OFF.has("wildlife") && (
+          <AfterTheForest>
+            <Wildlife />
+          </AfterTheForest>
+        )}
         {!OFF.has("weather") && <Precipitation />}
         <CameraDirector />
         <ExploreController />

@@ -3,8 +3,14 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useProgress } from "@react-three/drei";
+import { useGenesisStore } from "@/store/useGenesisStore";
 
-/** Calm loading veil while textures compile; fades into the establishing shot. */
+/**
+ * Calm loading veil while textures compile. On a first visit it is the white
+ * space the genesis opens on (see globals.css, .loader-veil), so the load and
+ * the film are one continuous page; otherwise it is the dark veil it has
+ * always been. Lifting it starts the film.
+ */
 export function Loader() {
   const { active, progress } = useProgress();
   const [done, setDone] = useState(false);
@@ -12,7 +18,10 @@ export function Loader() {
   useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (!active && progress >= 100) {
-      const t = setTimeout(() => setDone(true), 700);
+      const t = setTimeout(() => {
+        setDone(true);
+        useGenesisStore.getState().raiseCurtain();
+      }, 700);
       return () => clearTimeout(t);
     }
   }, [active, progress]);
@@ -24,8 +33,7 @@ export function Loader() {
           initial={false}
           exit={{ opacity: 0 }}
           transition={{ duration: 1.1, ease: "easeOut" }}
-          className="absolute inset-0 z-50 grid place-items-center"
-          style={{ background: "radial-gradient(ellipse at 50% 40%, #26302a 0%, #0e110f 70%)" }}
+          className="loader-veil absolute inset-0 z-50 grid place-items-center"
         >
           <div className="flex flex-col items-center gap-5 w-[220px]">
             <span className="wordmark text-[18px]">Territory</span>
