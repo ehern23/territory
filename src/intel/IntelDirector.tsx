@@ -2,8 +2,10 @@
 
 import { useEffect } from "react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
-import { cacheKey, loadCached, saveCached, useIntelStore, type AccountIntel } from "@/store/useIntelStore";
+import { cacheKey, dropCached, loadCached, saveCached, useIntelStore, type AccountIntel } from "@/store/useIntelStore";
 import type { Account, Signal } from "@/domain/types";
+import { restoreTrackedPeople } from "./people";
+import { usePeopleStore } from "@/store/usePeopleStore";
 
 /**
  * Fetches live intelligence for the territory in the background. Renders
@@ -47,9 +49,10 @@ interface ServerAnswer {
   failures?: Record<string, string>;
 }
 
-async function run(profileId: string, focus: string, signal: AbortSignal) {
+async function run(profileId: string, focus: string, signal: AbortSignal, fresh = false) {
   const intel = useIntelStore.getState();
   const accounts = useTerritoryStore.getState().accounts;
+  if (fresh) dropCached(accounts.map((a) => cacheKey(profileId, a.id, focus)));
 
   // 1. Today's cache.
   const cached = loadCached(accounts.map((a) => cacheKey(profileId, a.id, focus)));
@@ -66,7 +69,7 @@ async function run(profileId: string, focus: string, signal: AbortSignal) {
   if (todo.length === 0) return;
   intel.setAccounts(Object.fromEntries(todo.map((a) => [a.id, { status: "queued", signals: [] } satisfies AccountIntel])));
 
-  await sleep(START_DELAY_MS, signal);
+  await sleep(fresh ? 0 : START_DELAY_MS, signal);
 
   let rateLimitRetries = 2;
   const remaining = [...todo];
@@ -84,7 +87,7 @@ async function run(profileId: string, focus: string, signal: AbortSignal) {
       res = await fetch("/api/intel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accounts: batch.map(payload), focus: focus || undefined }),
+        body: JSON.stringify({ accounts: batch.map(payload), focus: focus || undefined, fresh: fresh || undefined }),
         signal: timeout,
       });
     } catch {
@@ -146,6 +149,7 @@ export function IntelDirector() {
   const profileId = useTerritoryStore((s) => s.profile.id);
   const focus = useTerritoryStore((s) => s.profile.category);
   const accounts = useTerritoryStore((s) => s.accounts);
+  const nonce = useIntelStore((s) => s.refreshNonce);
 
   useEffect(() => {
     if (STATIC_BUILD || typeof fetch === "undefined") {
@@ -154,9 +158,23 @@ export function IntelDirector() {
     }
     useIntelStore.getState().reset(profileId, "checking");
     const controller = new AbortController();
-    void run(profileId, focus, controller.signal);
+    void run(profileId, focus, controller.signal, nonce > 0);
     return () => controller.abort();
-  }, [profileId, focus, accounts]);
+  }, [profileId, focus, accounts, nonce]);
+
+  // People the seller added from people search come back after a reset or reload.
+  useEffect(() => {
+    usePeopleStore.getState().clearSearches();
+    restoreTrackedPeople();
+    let last = useTerritoryStore.getState().prospectsById;
+    let demo = useTerritoryStore.getState().demo.active;
+    return useTerritoryStore.subscribe((s) => {
+      if (s.prospectsById === last && s.demo.active === demo) return;
+      last = s.prospectsById;
+      demo = s.demo.active;
+      restoreTrackedPeople();
+    });
+  }, [profileId]);
 
   return null;
 }

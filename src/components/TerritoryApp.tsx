@@ -23,6 +23,7 @@ import { hasOnboarded, loadViewerName } from "@/store/persistence";
 import { glassLook } from "./glass/glassLook";
 import { SoundDirector } from "@/audio/SoundDirector";
 import { IntelDirector } from "@/intel/IntelDirector";
+import { Connections } from "./Connections";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -83,6 +84,7 @@ export function TerritoryApp() {
       <Notices />
       <SoundDirector />
       <IntelDirector />
+      <Connections />
       <Loader />
     </div>
   );

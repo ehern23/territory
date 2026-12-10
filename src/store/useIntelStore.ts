@@ -37,6 +37,9 @@ interface IntelState {
   reset: (profileId: string, source?: IntelSource) => void;
   setSource: (source: IntelSource, note?: string | null) => void;
   setAccounts: (patch: Record<string, AccountIntel>) => void;
+  /** Bumped by "Refresh live signals": search again, skipping today's caches. */
+  refreshNonce: number;
+  refresh: () => void;
 }
 
 export const useIntelStore = create<IntelState>((set) => ({
@@ -47,6 +50,8 @@ export const useIntelStore = create<IntelState>((set) => ({
   reset: (profileId, source = "checking") => set({ profileId, source, byAccount: {}, note: null }),
   setSource: (source, note = null) => set({ source, note }),
   setAccounts: (patch) => set((s) => ({ byAccount: { ...s.byAccount, ...patch } })),
+  refreshNonce: 0,
+  refresh: () => set((s) => ({ refreshNonce: s.refreshNonce + 1 })),
 }));
 
 /** Live signals per account, for the selectors. */
@@ -94,6 +99,19 @@ export function loadCached(keys: string[]): Record<string, CacheFile["entries"][
   const out: Record<string, CacheFile["entries"][string]> = {};
   for (const k of keys) if (f.entries[k]) out[k] = f.entries[k];
   return out;
+}
+
+/** Forget today's cached results for these keys (before a refresh). */
+export function dropCached(keys: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const f = readCache();
+    if (!f) return;
+    for (const k of keys) delete f.entries[k];
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(f));
+  } catch {
+    // Nothing to drop.
+  }
 }
 
 export function saveCached(entries: CacheFile["entries"]) {

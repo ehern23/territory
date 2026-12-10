@@ -11,6 +11,7 @@ import { useAccountView } from "@/store/selectors";
 import { applyDemoStep } from "./demo/script";
 import { Legend } from "./Legend";
 import { STARTER_ID } from "@/data/profiles";
+import { useConnectionsUi } from "./Connections";
 
 export function TopBar() {
   const mode = useTerritoryStore((s) => s.mode);
@@ -93,6 +94,18 @@ export function TopBar() {
           )}
           {mode === "forest" && <ImmerseToggle className={icon} />}
           <SoundToggle className={icon} />
+          {!demoActive && (
+            <button
+              type="button"
+              data-lens
+              className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
+              onClick={() => useConnectionsUi.getState().setOpen(!useConnectionsUi.getState().open)}
+              aria-label="Connections: live data and your revenue tools"
+              title="Connections: live data and your revenue tools"
+            >
+              {isCompact ? "⌁" : "Connect"}
+            </button>
+          )}
           <button
             type="button"
             data-lens

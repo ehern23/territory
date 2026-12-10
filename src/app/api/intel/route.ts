@@ -50,6 +50,8 @@ const Body = z.object({
     .min(1)
     .max(MAX_ACCOUNTS),
   focus: z.string().max(80).optional(),
+  /** Search again even if today's results are cached (still counts against the client's budget). */
+  fresh: z.boolean().optional(),
 });
 
 function error(status: number, message: string) {
@@ -72,6 +74,14 @@ function spend(request: Request, n: number): boolean {
   return true;
 }
 
+/**
+ * GET /api/intel: is live intelligence switched on here? For a quick check
+ * after setting the key on a deployment. Never reveals the key.
+ */
+export async function GET() {
+  return Response.json({ configured: exaConfigured(), provider: "exa", lanes: ["buying", "hiring", "leaders"] });
+}
+
 export async function POST(request: Request) {
   if (!exaConfigured()) {
     return error(501, "Live intelligence is not configured on this deployment. Showing demo signals.");
@@ -89,6 +99,7 @@ export async function POST(request: Request) {
   const focus = parsed.focus?.trim().slice(0, 60) || undefined;
   const keyFor = (name: string) => `${name.toLowerCase().trim()}|${focus ?? ""}`;
 
+  if (parsed.fresh) for (const a of parsed.accounts) cache.delete(keyFor(a.name));
   const uncached = parsed.accounts.filter((a) => cache.get(keyFor(a.name))?.day !== day);
   if (uncached.length > 0 && !spend(request, uncached.length)) {
     return error(429, "Live intelligence limit reached for now. Try again in a few minutes.");

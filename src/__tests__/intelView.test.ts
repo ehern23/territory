@@ -63,3 +63,16 @@ describe("live signals in the account view", () => {
     if (base.health.engagedStakeholders > 0 && v.daysSince <= 30) expect(v.next.title).toBe("Check in on the news");
   });
 });
+
+describe("context from the seller's tools", () => {
+  it("uses the CRM's real last touch for recency and health", () => {
+    S().simulateNeglect("jpmc", 75);
+    const cold = buildAccountView(S(), "jpmc")!;
+    const touched = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const warm = buildAccountView({ ...S(), crm: { jpmc: { lastTouch: touched, contacts: [], opportunities: [], calls: [], sources: ["salesforce"] } } }, "jpmc")!;
+    expect(cold.daysSince).toBeGreaterThan(70);
+    expect(warm.daysSince).toBe(3);
+    expect(warm.health.score).toBeGreaterThan(cold.health.score);
+    expect(warm.crm?.sources).toEqual(["salesforce"]);
+  });
+});

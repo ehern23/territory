@@ -4,6 +4,8 @@ import { useMemo } from "react";
 import type { Account, Activity, BusinessUnit, Prospect, Signal, Team } from "@/domain/types";
 import { forestCues, type ForestCues } from "@/domain/forestCues";
 import { liveSignalsByAccount, useIntelStore } from "./useIntelStore";
+import { useRevenueStore } from "./useRevenueStore";
+import { daysSinceDate, type AccountContext } from "@/domain/revenueContext";
 import { coverageOf, type CoverageStats } from "@/domain/penetration";
 import type { OpportunityState } from "@/domain/opportunity";
 import { computeStrategicScore } from "@/domain/score";
@@ -50,6 +52,8 @@ export interface AccountView {
   signals: Signal[];
   /** How the outside world shows in this account's corner of the forest. */
   cues: ForestCues;
+  /** What the seller's own tools (CRM, call recorder) know about the account, when connected. */
+  crm?: AccountContext;
   next: NextAction;
 }
 
@@ -68,6 +72,8 @@ type Slice = Pick<
 > & {
   /** Live (Exa) signals per account. Left out during the guided demo, which tells a fixed story. */
   live?: Record<string, Signal[]>;
+  /** Context from the seller's CRM and call recorder, per account. Also left out during the demo. */
+  crm?: Record<string, AccountContext>;
 };
 
 function isRich(p: Prospect) {
@@ -89,7 +95,10 @@ export function buildAccountView(s: Slice, accountId: string): AccountView | nul
   const allProspects = units.flatMap((u) => u.prospects);
   const opportunities = evaluateVisibleOpportunities(s, accountId);
   const signals = [...s.signals.filter((x) => x.accountId === accountId), ...(s.live?.[accountId] ?? [])];
-  const daysSince = s.daysSince[accountId] ?? commercial.lastActivityDaysAgo;
+  const crm = s.crm?.[accountId];
+  // A connected CRM or call recorder knows the real last touch; a newer touch in the app still counts.
+  const demoDays = s.daysSince[accountId] ?? commercial.lastActivityDaysAgo;
+  const daysSince = crm?.lastTouch ? Math.min(demoDays, daysSinceDate(crm.lastTouch, Date.now())) : demoDays;
   const health = computeHealth({ prospects: allProspects, opportunities, daysSinceActivity: daysSince, signals });
   const cues = forestCues({ signals, daysSince, health: health.score, now: Date.now() });
   const pipeline = pipelineOf(opportunities, commercial.dealValues);
@@ -116,6 +125,7 @@ export function buildAccountView(s: Slice, accountId: string): AccountView | nul
     keyPeople,
     signals,
     cues,
+    crm,
   };
   return { ...view, next: nextActionFor(view, s) };
 }
@@ -211,9 +221,12 @@ function useSlice(): Slice {
   const demoActive = useTerritoryStore((s) => s.demo.active);
   const byAccount = useIntelStore((s) => s.byAccount);
   const live = useMemo(() => (demoActive ? undefined : liveSignalsByAccount(byAccount)), [demoActive, byAccount]);
+  const profileId = useTerritoryStore((s) => s.profile.id);
+  const crmAll = useRevenueStore((s) => s.byProfile[profileId]?.accounts);
+  const crm = demoActive ? undefined : crmAll;
   return useMemo(
-    () => ({ accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live }),
-    [accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live],
+    () => ({ accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live, crm }),
+    [accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live, crm],
   );
 }
 
@@ -332,5 +345,12 @@ export { formatMoney };
 // Development-only handle for runtime inspection.
 if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
   (window as unknown as { __accountView?: unknown }).__accountView = (id: string) =>
-    buildAccountView({ ...useTerritoryStore.getState(), live: liveSignalsByAccount(useIntelStore.getState().byAccount) }, id);
+    buildAccountView(
+      {
+        ...useTerritoryStore.getState(),
+        live: liveSignalsByAccount(useIntelStore.getState().byAccount),
+        crm: useRevenueStore.getState().byProfile[useTerritoryStore.getState().profile.id]?.accounts,
+      },
+      id,
+    );
 }

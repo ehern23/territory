@@ -15,6 +15,7 @@ import { computeStrategicScore, scoreContribution } from "@/domain/score";
 import { FRUIT_HEX, SEASON_HEX } from "@/three/palette";
 import { EvidenceTag, Meter, StatusDot } from "./ui";
 import { IntelStatus } from "./IntelStatus";
+import { PeopleFinder } from "./PeopleFinder";
 import type { Signal } from "@/domain/types";
 import { BranchPanel } from "./panels/BranchPanel";
 import { CountUp } from "./CountUp";
@@ -211,7 +212,7 @@ function Overview({ view }: { view: AccountView }) {
         <Figure
           label="Last touch"
           value={view.daysSince <= 1 ? (view.daysSince === 0 ? "Today" : "1 day") : `${view.daysSince} days`}
-          sub={view.daysSince > 30 ? "Going cold" : view.daysSince > 14 ? "Cooling" : "Recent"}
+          sub={`${view.daysSince > 30 ? "Going cold" : view.daysSince > 14 ? "Cooling" : "Recent"}${view.crm?.lastTouch ? " · from your tools" : ""}`}
           warn={view.daysSince > 14}
         />
       </section>
@@ -232,6 +233,8 @@ function Overview({ view }: { view: AccountView }) {
           </button>
         )}
       </section>
+
+      {view.crm && <FromYourTools view={view} />}
 
       {/* Opportunities */}
       <section className="flex flex-col gap-2">
@@ -305,7 +308,8 @@ function Overview({ view }: { view: AccountView }) {
       )}
 
       <p className="text-[11px] text-paper-40 leading-relaxed">
-        {commercial.motion}. Illustrative account: people are fictional, CRM activity and dollar values are demo data.
+        {commercial.motion}. Illustrative account: the mapped people are fictional and CRM activity and dollar values are demo data, except what is
+        tagged Live (found on the web today) or comes from your connected tools.
       </p>
     </div>
   );
@@ -361,6 +365,7 @@ function Organization({ view }: { view: AccountView }) {
           );
         })}
       </LensGroup>
+      <PeopleFinder view={view} />
     </div>
   );
 }
@@ -446,7 +451,16 @@ function Intelligence({ view }: { view: AccountView }) {
 }
 
 function ActivityTimeline({ view }: { view: AccountView }) {
-  const activities = useTerritoryStore((s) => s.activities).filter((a) => a.accountId === view.account.id);
+  const own = useTerritoryStore((s) => s.activities).filter((a) => a.accountId === view.account.id);
+  // Calls from a connected call recorder join the timeline at their real dates.
+  const calls = (view.crm?.calls ?? []).slice(0, 12).map((c, i) => ({
+    id: `call-${i}-${c.date}`,
+    accountId: view.account.id,
+    kind: "meeting" as const,
+    message: `Call: ${c.title}${c.participants ? ` · ${c.participants}` : ""}`,
+    timestamp: Date.parse(`${c.date}T12:00:00Z`),
+  }));
+  const activities = [...own, ...calls].sort((a, b) => a.timestamp - b.timestamp);
   const now = Date.now();
   return (
     <ol className="flex flex-col">
@@ -519,5 +533,58 @@ function SourceLine({ signal: s }: { signal: Signal }) {
         {s.sourceLabel ?? "Source"}
       </a>
     </p>
+  );
+}
+
+/** What the seller's own tools know: owner, last touch, open opportunities, contacts, recent calls. */
+function FromYourTools({ view }: { view: AccountView }) {
+  const c = view.crm!;
+  const NAMES = { salesforce: "Salesforce", hubspot: "HubSpot", gong: "Gong", csv: "imported report" } as const;
+  const open = c.opportunities.slice(0, 4);
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="eyebrow">From your tools</span>
+        <span className="text-[11px] text-paper-40 truncate">{c.sources.map((x) => NAMES[x]).join(" · ")}</span>
+      </div>
+      <ul className="flex flex-col gap-1 text-[12px] text-paper-80">
+        {c.lastTouch && (
+          <li>
+            Last touch {c.lastTouch}
+            {c.owner ? ` · owner ${c.owner}` : ""}
+          </li>
+        )}
+        {open.map((o) => (
+          <li key={o.name} className="flex justify-between gap-2">
+            <span className="truncate">
+              {o.name}
+              {o.stage ? <span className="text-paper-40"> · {o.stage}</span> : null}
+            </span>
+            {o.amount ? <span className="num shrink-0">{formatMoney(o.amount)}</span> : null}
+          </li>
+        ))}
+        {c.contacts.length > 0 && (
+          <li className="text-paper-60">
+            {c.contacts.length} contact{c.contacts.length === 1 ? "" : "s"}:{" "}
+            {c.contacts
+              .slice(0, 3)
+              .map((p) => (p.title ? `${p.name} (${p.title})` : p.name))
+              .join(", ")}
+            {c.contacts.length > 3 ? "…" : ""}
+          </li>
+        )}
+        {c.calls[0] && (
+          <li className="text-paper-60">
+            Last call {c.calls[0].date}: {c.calls[0].url ? (
+              <a href={c.calls[0].url} target="_blank" rel="noreferrer" className="underline decoration-paper-20 hover:text-paper">
+                {c.calls[0].title}
+              </a>
+            ) : (
+              c.calls[0].title
+            )}
+          </li>
+        )}
+      </ul>
+    </section>
   );
 }
