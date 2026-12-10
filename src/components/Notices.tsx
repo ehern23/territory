@@ -18,7 +18,11 @@ export function Notices() {
   const dismiss = useTerritoryStore((s) => s.dismissNotice);
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const mode = useTerritoryStore((s) => s.mode);
+  // The demo film hides the account panel, so its notices keep to the edge.
+  const beside = useTerritoryStore((s) => s.mode === "account" && !s.demo.active);
   const reduce = useReducedMotion();
+  // On a phone the film's captions say what happened; a toast would cover the tree.
+  const muted = useTerritoryStore((s) => s.demo.active && s.isCompact);
 
   useEffect(() => {
     if (notices.length === 0) return;
@@ -32,13 +36,13 @@ export function Notices() {
       className={`absolute z-40 flex flex-col gap-2 pointer-events-none ${
         isCompact
           ? "inset-x-2 top-[calc(max(8px,env(safe-area-inset-top))+52px)]"
-          : mode === "account"
+          : beside
             ? "right-[432px] top-[72px] w-[360px]"
             : "right-4 top-[72px] w-[360px]"
       }`}
     >
       <AnimatePresence>
-        {notices.slice(-2).map((n) => (
+        {(muted ? [] : notices.slice(-2)).map((n) => (
           <NoticeCard key={n.id} reduce={!!reduce}>
             <span className="mt-1.5 dot" style={{ background: TONE[n.kind] ?? TONE.info }} aria-hidden />
             <div className="min-w-0 flex-1">

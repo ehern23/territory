@@ -33,10 +33,10 @@ export function AccountPanel() {
   const reduce = useReducedMotion();
   const asideRef = useRef<HTMLElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
-  useLiquidGlass(asideRef, { radius: 22, strength: 64, blur: 9, saturate: 1.5, enabled: !!view && !isCompact });
+  useLiquidGlass(asideRef, { radius: 22, strength: 64, blur: 9, saturate: 1.5, enabled: !!view && !isCompact && !demoActive });
   useLiquidGlass(sheetRef, { radius: 22, strength: 48, blur: 9, saturate: 1.5, enabled: !!view && isCompact && !demoActive });
-  // On phones the narrator carries the story during the demo; the tree needs the screen.
-  if (isCompact && demoActive) return null;
+  // The demo film has the whole screen: its captions carry the story.
+  if (demoActive) return null;
 
   return (
     <AnimatePresence>

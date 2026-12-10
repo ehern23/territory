@@ -15,7 +15,26 @@ import { AccountTree, type TreeVisualState } from "./flora/AccountTree";
 import { FruitCluster, type FruitSpec } from "./flora/Fruit";
 import { MAX_LIMBS } from "./flora/floraMaterials";
 import { pruneAccountTrees, type AccountTreeModel } from "./flora/accountTrees";
+import { LAST_SCENE, MOVIE_SCENES } from "@/components/demo/script";
 import { accountPosition } from "./layout";
+
+/**
+ * While the demo film plays, the forest is for watching: trees, limbs and
+ * fruit don't answer a click. Its last scene hands the territory over, so
+ * there a click on a tree ends the film and opens the account.
+ */
+function useDemoGate() {
+  const locked = useTerritoryStore((s) => s.demo.active && s.demo.step < LAST_SCENE);
+  const pass = useCallback((then: () => void) => {
+    const s = useTerritoryStore.getState();
+    if (s.demo.active) {
+      if (s.demo.step < LAST_SCENE) return;
+      s.exitDemo();
+    }
+    then();
+  }, []);
+  return { locked, pass };
+}
 
 /**
  * The strategic accounts as trees. Business state flows one way: store →
@@ -34,7 +53,7 @@ function ForestTree({ view }: { view: AccountView }) {
   const enterAccount = useTerritoryStore((s) => s.enterAccount);
   const setHovered = useTerritoryStore((s) => s.setHovered);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const gate = useDemoGate();
   // Pointing at a logo in the rail spotlights its tree: the others step back a little.
   const railHover = useUiStore((s) => s.railHover);
 
@@ -104,10 +123,7 @@ function ForestTree({ view }: { view: AccountView }) {
       accountId={accountId}
       position={position}
       stateRef={stateRef}
-      onSelect={() => {
-        if (demoActive) return;
-        if (!active) enterAccount(accountId);
-      }}
+      onSelect={() => gate.pass(() => !active && enterAccount(accountId))}
       onHover={(h) => setHovered(h ? accountId : null)}
     >
       {(model) => (
@@ -116,7 +132,7 @@ function ForestTree({ view }: { view: AccountView }) {
             model={model}
             fruit={fruit}
             selectedId={active ? selectedOpportunityId : null}
-            onSelect={active ? selectOpportunity : undefined}
+            onSelect={active && !gate.locked ? selectOpportunity : undefined}
           />
           <GroundHalo model={model} visible={hovered || active} />
           <GroundRipple model={model} state={ripple} />
@@ -299,6 +315,7 @@ function TreeLabel({
   const enterAccount = useTerritoryStore((s) => s.enterAccount);
   const setHovered = useTerritoryStore((s) => s.setHovered);
   const introDone = useTerritoryStore((s) => s.introDone);
+  const gate = useDemoGate();
   const band = view.health.band;
   const labelRef = useRef<HTMLButtonElement | null>(null);
   const base = useMemo(() => accountPosition(view.account.id), [view.account.id]);
@@ -330,7 +347,7 @@ function TreeLabel({
       position={[0, model.shape.crownTop + 3, 0]}
       center
       zIndexRange={[20, 0]}
-      style={{ pointerEvents: introDone ? "auto" : "none" }}
+      style={{ pointerEvents: introDone && !gate.locked ? "auto" : "none" }}
     >
       <button
         ref={setLabel}
@@ -338,7 +355,7 @@ function TreeLabel({
         className={`tree-label ${hovered ? "is-hovered" : ""} ${quiet ? "is-quiet" : ""} ${introDone ? "is-in" : ""}`}
         onClick={() => {
           // While exploring, the crosshair picks accounts (see ExploreController).
-          if (!useExploreStore.getState().active) enterAccount(view.account.id);
+          if (!useExploreStore.getState().active) gate.pass(() => enterAccount(view.account.id));
         }}
         onPointerEnter={() => setHovered(view.account.id)}
         onPointerLeave={() => setHovered(null)}
@@ -360,7 +377,10 @@ function LimbLabels({ view, model }: { view: AccountView; model: AccountTreeMode
   const focusBusinessUnitId = useTerritoryStore((s) => s.focusBusinessUnitId);
   const focusBusinessUnit = useTerritoryStore((s) => s.focusBusinessUnit);
   const isCompact = useTerritoryStore((s) => s.isCompact);
-  if (isCompact) return null;
+  const gate = useDemoGate();
+  // The demo film names the limbs only in the scenes that are about them.
+  const offscreen = useTerritoryStore((s) => s.demo.active && !MOVIE_SCENES[s.demo.step]?.limbLabels);
+  if (isCompact || offscreen) return null;
   return (
     <>
       {view.units.map((u, i) => {
@@ -370,7 +390,13 @@ function LimbLabels({ view, model }: { view: AccountView; model: AccountTreeMode
         const quiet = focusBusinessUnitId !== null && !focused;
         const p = frame.tip.clone().add(frame.outward.clone().multiplyScalar(4)).add(new THREE.Vector3(0, 2, 0));
         return (
-          <Html key={u.unit.id} position={p} center zIndexRange={[20, 0]} style={{ opacity: quiet ? 0.35 : 1, transition: "opacity 300ms ease" }}>
+          <Html
+            key={u.unit.id}
+            position={p}
+            center
+            zIndexRange={[20, 0]}
+            style={{ opacity: quiet ? 0.35 : 1, transition: "opacity 300ms ease", pointerEvents: gate.locked ? "none" : undefined }}
+          >
             <button
               type="button"
               className={`limb-label ${focused ? "is-focused" : ""} ${u.unit.status === "dormant" ? "is-dormant" : ""}`}

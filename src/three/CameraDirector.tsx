@@ -13,6 +13,8 @@ import { sky } from "./sky/skyState";
 import { getAccountTree } from "./flora/accountTrees";
 import { floraDebug } from "./flora/floraMaterials";
 import { cameraPose } from "./cameraPose";
+import { LAST_SCENE, MOVIE_SCENES, demoPlan } from "@/components/demo/script";
+import { mixPose, resolveMovieShot, type MoviePose } from "./movieShots";
 
 /**
  * Camera direction.
@@ -26,6 +28,9 @@ import { cameraPose } from "./cameraPose";
  * touching the controls takes over at once. The camera never dips below
  * the ground, Q and E turn the view, and when idle in the overview it
  * drifts almost imperceptibly so the forest never looks frozen.
+ *
+ * The demo film has its own channel: each scene is one continuous move
+ * (see `MovieMove`), and the state-driven flights stand down while it plays.
  */
 
 const FOV = 38;
@@ -146,7 +151,11 @@ export function CameraDirector() {
   const introDone = useTerritoryStore((s) => s.introDone);
   const setIntroDone = useTerritoryStore((s) => s.setIntroDone);
   const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoStep = useTerritoryStore((s) => s.demo.step);
+  const demoPaused = useTerritoryStore((s) => s.demoPaused);
+  const accounts = useTerritoryStore((s) => s.accounts);
 
+  const movie = useRef<MovieMove | null>(null);
   const intro = useRef<{ t: number; hold: number; from: Shot | null; to: Shot } | null>(null);
   const flight = useRef<Flight | null>(null);
   const lastInput = useRef(performance.now());
@@ -180,6 +189,13 @@ export function CameraDirector() {
         flight.current = null;
         c.minDistance = f.to.minDistance;
         c.maxDistance = f.to.maxDistance;
+      }
+      // A hand on the forest holds the film where it is; its last scene,
+      // which has no clock, simply lets go.
+      const st = useTerritoryStore.getState();
+      if (movie.current && st.demo.active) {
+        if (st.demo.step >= LAST_SCENE) releaseMovie(c, movie);
+        else if (!st.demoPaused) st.setDemoPaused(true);
       }
     };
     c.addEventListener("controlstart", mark);
@@ -256,6 +272,27 @@ export function CameraDirector() {
         setIntroDone();
       }
       return;
+    }
+
+    // The demo film: one move per scene, held while the film is paused.
+    const m = movie.current;
+    if (m && demoActive && !demoPaused) {
+      // Follows the film's clock rather than the frame rate, so a slow device stays in step.
+      const step = Math.min(rawDt, 0.25);
+      m.t = Math.min(m.seconds, m.t + step);
+      m.blend = Math.min(1, m.blend + step / m.blendSeconds);
+      // The move runs the length of the scene and settles as the scene ends.
+      mixPose(m.from, m.to, Math.sin((m.t / m.seconds) * (Math.PI / 2)), m.along);
+      // Its first moments are blended in from wherever the camera was.
+      mixPose(m.here, m.along, easeInOut(m.blend), m.pose);
+      const t = tmp.current;
+      t.fwd.setFromSphericalCoords(m.pose.distance, m.pose.polar, m.pose.azimuth).add(m.pose.target);
+      void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, m.pose.target.x, m.pose.target.y, m.pose.target.z, false);
+      if (m.release && m.t >= m.seconds && m.blend >= 1) {
+        releaseMovie(c, movie);
+        // The forest keeps turning slowly under the last caption.
+        lastInput.current = performance.now() - 14000;
+      }
     }
 
     const f = flight.current;
@@ -366,6 +403,8 @@ export function CameraDirector() {
   useEffect(() => {
     const c = controlsRef.current;
     if (!c || intro.current) return;
+    // The film directs its own camera (below).
+    if (demoActive) return;
     lastInput.current = performance.now();
     const shot = computeShot({ mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, aspect, isCompact });
     if (reducedMotion || floraDebug.settle) {
@@ -373,7 +412,40 @@ export function CameraDirector() {
       applyShot(c, shot, false, true);
     } else flight.current = startFlight(c, shot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, cameraNonce, aspect, isCompact, reducedMotion]);
+  }, [mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, cameraNonce, aspect, isCompact, reducedMotion, demoActive]);
+
+  // The demo film: every scene starts one move.
+  useEffect(() => {
+    const c = controlsRef.current;
+    if (!c) return;
+    if (!demoActive) {
+      movie.current = null;
+      return;
+    }
+    const scene = MOVIE_SCENES[demoStep];
+    const shot = scene && resolveMovieShot(scene.shot(demoPlan({ accounts })), aspect, isCompact);
+    if (!shot) return;
+    // (Starting the film ends the establishing shot first: see "Skip the intro" above.)
+    flight.current = null;
+    lastInput.current = performance.now();
+    if (reducedMotion || floraDebug.settle) {
+      // No travelling: cut to the frame the scene is about.
+      movie.current = null;
+      applyShot(c, { ...shot.to, minDistance: 14, maxDistance: 2600 }, false, true);
+      return;
+    }
+    movie.current = startMove(c, shot.from, shot.to, scene.seconds, demoStep >= LAST_SCENE);
+  }, [demoActive, demoStep, aspect, isCompact, reducedMotion, accounts]);
+
+  // Playing again after a pause: pick the move up from wherever the viewer left the camera.
+  useEffect(() => {
+    const c = controlsRef.current;
+    const m = movie.current;
+    if (!c || !m || demoPaused) return;
+    readPose(c, m.here);
+    m.here.azimuth = m.along.azimuth + Math.atan2(Math.sin(m.here.azimuth - m.along.azimuth), Math.cos(m.here.azimuth - m.along.azimuth));
+    m.blend = 0;
+  }, [demoPaused]);
 
   // Minimap jumps: glide to a point of the map, keeping the current heading.
   useEffect(() => {
@@ -394,6 +466,71 @@ export function CameraDirector() {
 
 /** Easing after a drag, scroll or pinch, seconds. */
 const USER_SMOOTH = 0.16;
+
+/**
+ * One scene of the demo film: a single continuous move from one framing to
+ * another that lasts as long as the scene. The camera is blended onto the
+ * move from wherever it was, so scenes run into each other without a cut.
+ */
+interface MovieMove {
+  from: MoviePose;
+  to: MoviePose;
+  /** Where the camera was when the move began (or was resumed). */
+  here: MoviePose;
+  seconds: number;
+  t: number;
+  /** 0 → 1 as the camera joins the move. */
+  blend: number;
+  blendSeconds: number;
+  /** Hand the camera back when the move ends (the film's last scene). */
+  release: boolean;
+  along: MoviePose;
+  pose: MoviePose;
+}
+
+const blankPose = (): MoviePose => ({ target: new THREE.Vector3(), distance: 1, polar: 1, azimuth: 0 });
+
+function readPose(c: CameraControlsImpl, out: MoviePose): MoviePose {
+  c.getTarget(out.target);
+  out.distance = Math.max(1, c.distance);
+  out.polar = c.polarAngle;
+  out.azimuth = c.azimuthAngle;
+  return out;
+}
+
+function startMove(c: CameraControlsImpl, from: MoviePose, to: MoviePose, seconds: number, release: boolean): MovieMove {
+  const here = readPose(c, blankPose());
+  // Turn the short way round to join the move.
+  const shift = here.azimuth + Math.atan2(Math.sin(from.azimuth - here.azimuth), Math.cos(from.azimuth - here.azimuth)) - from.azimuth;
+  from.azimuth += shift;
+  to.azimuth += shift;
+  const a = new THREE.Vector3().setFromSphericalCoords(here.distance, here.polar, here.azimuth).add(here.target);
+  const b = new THREE.Vector3().setFromSphericalCoords(from.distance, from.polar, from.azimuth).add(from.target);
+  const travel = a.distanceTo(b) + here.target.distanceTo(from.target) * 0.5;
+  // Free the limits for the film; they come back when it lets go.
+  c.minDistance = 1;
+  c.maxDistance = 9000;
+  c.smoothTime = USER_SMOOTH;
+  return {
+    from,
+    to,
+    here,
+    seconds,
+    t: 0,
+    blend: 0,
+    blendSeconds: THREE.MathUtils.clamp(1.2 + travel / 700, 1.4, Math.min(3.4, seconds * 0.5)),
+    release,
+    along: blankPose(),
+    pose: blankPose(),
+  };
+}
+
+/** The film lets go of the camera: the viewer's limits return. */
+function releaseMovie(c: CameraControlsImpl, movie: { current: MovieMove | null }) {
+  movie.current = null;
+  c.minDistance = 30;
+  c.maxDistance = 2600;
+}
 
 interface Flight {
   t: number;

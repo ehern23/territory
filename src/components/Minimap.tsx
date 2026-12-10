@@ -80,7 +80,7 @@ export function Minimap() {
   const setPanel = useUiStore((s) => s.setPanel);
   const cone = useRef<SVGGElement>(null);
   const size = 188;
-  const visible = introDone && !isCompact && !(demoActive && mode === "account");
+  const visible = introDone && !isCompact && !demoActive;
 
   useEffect(() => {
     // Defer the paint so it never competes with the first frames of the scene.

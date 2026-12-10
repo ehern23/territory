@@ -8,9 +8,12 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { useSoundStore } from "@/audio/sound";
 import { useAccountView } from "@/store/selectors";
-import { applyDemoStep } from "./demo/script";
+import { MOVIE_SECONDS, applyDemoStep } from "./demo/script";
 import { Legend } from "./Legend";
 import { STARTER_ID } from "@/data/profiles";
+
+/** "80 sec": how long the film asks of the viewer, rounded to five seconds. */
+const runtimeLabel = `${Math.round(MOVIE_SECONDS / 5) * 5} sec`;
 
 export function TopBar() {
   const mode = useTerritoryStore((s) => s.mode);
@@ -37,7 +40,7 @@ export function TopBar() {
     <header
       className={`absolute top-[max(14px,env(safe-area-inset-top))] z-40 flex items-center justify-between gap-2 sm:gap-3 pointer-events-none ${
         isCompact ? "left-3 right-3" : "left-4"
-      } ${mode === "account" && !isCompact ? "right-[432px]" : isCompact ? "" : "right-4"}`}
+      } ${mode === "account" && !isCompact && !demoActive ? "right-[432px]" : isCompact ? "" : "right-4"}`}
     >
       <div className="flex items-center gap-3 pointer-events-auto min-w-0">
         {sellerUnderMark ? (
@@ -51,7 +54,7 @@ export function TopBar() {
         ) : (
           <button
             type="button"
-            onClick={mode === "account" ? returnToForest : undefined}
+            onClick={mode === "account" && !demoActive ? returnToForest : undefined}
             className="flex items-center gap-2.5 min-w-0"
             aria-label={mode === "account" ? "Back to territory" : "Territory"}
           >
@@ -91,18 +94,20 @@ export function TopBar() {
               ← {isCompact ? "Forest" : "Territory"}
             </button>
           )}
-          {mode === "forest" && <ImmerseToggle className={icon} />}
+          {mode === "forest" && !demoActive && <ImmerseToggle className={icon} />}
           <SoundToggle className={icon} />
-          <button
-            type="button"
-            data-lens
-            className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
-            onClick={() => setLegend((v) => !v)}
-            aria-expanded={legend}
-            aria-label="How to read the forest"
-          >
-            {isCompact ? "?" : "How to read it"}
-          </button>
+          {!demoActive && (
+            <button
+              type="button"
+              data-lens
+              className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
+              onClick={() => setLegend((v) => !v)}
+              aria-expanded={legend}
+              aria-label="How to read the forest"
+            >
+              {isCompact ? "?" : "How to read it"}
+            </button>
+          )}
           {!demoActive && (
             <>
               <button
@@ -116,11 +121,12 @@ export function TopBar() {
               </button>
               <button type="button" data-lens className={`btn btn-sm btn-pill btn-primary ${isCompact ? "!px-3" : ""}`} onClick={() => applyDemoStep(0)}>
                 <span aria-hidden>▶</span> {isCompact ? "Demo" : "Guided demo"}
+                {!isCompact && <span className="opacity-60 font-normal">{runtimeLabel}</span>}
               </button>
             </>
           )}
         </LensGroup>
-        <AnimatePresence>{legend && <Legend onClose={() => setLegend(false)} />}</AnimatePresence>
+        <AnimatePresence>{legend && !demoActive && <Legend onClose={() => setLegend(false)} />}</AnimatePresence>
       </div>
 
       {/* On a phone, Skip intro waits at the foot of the screen, clear of the bar. */}

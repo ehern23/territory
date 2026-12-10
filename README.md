@@ -94,21 +94,29 @@ Territory priorities rank accounts by `(1 − health) × dollars at stake` (open
 
 ---
 
-## Interview demo (≈4 minutes)
+## The demo film (≈80 seconds)
 
-Press **Guided demo**. Use **→ / Space** to advance, **←** to go back, **Esc** to exit. Every beat is reproducible: going back replays the territory from a clean state, and **Reset** restores everything.
+Press **Guided demo**. It plays by itself: a short film, shot in the real forest, that teaches how to read it and then hands the territory over. No presenter needed.
 
-| Act | Beat | What happens | Talk track |
-| --- | --- | --- | --- |
-| 1 · The territory | Grown, not listed | Establishing view of eight accounts | "CRM data turned into an ecosystem: height is potential, canopy is health, fruit is pipeline." |
-| | Health is visible | Overview with mixed health | "You can see which accounts are going quiet before anyone opens a report." |
-| 2 · Account intelligence | The flagship account | Camera flies to the tree; the intelligence panel opens | "Tier 1, its potential, health and its drivers, stakeholders, pipeline, and a recommended next action, all from the same model that grows the tree." |
-| | Org as branches | Focus on Enterprise Technology | "Limbs are business units. The bare limb is dormant on purpose: not all whitespace is worth seller time." |
-| 3 · Changing health | 75 quiet days | Neglect simulated; the crown yellows and thins | "Recency collapses, relationships cool, health drops from 89 to 30." |
-| 4 · Opportunity creation | One executive meeting | Meeting with the VP of Engineer's Platform | "Health recovers and a $3.2M expansion buds on the limb." |
-| | Multithread | Two more stakeholders engage | "The deal qualifies; the fruit grows and warms in colour. Account pipeline goes to $5.0M." |
-| 5 · Territory strategy | Where to spend next week | Back to the overview, filtered to *Needs attention* | "Priorities rank health against dollars at stake. This is the plan for next week." |
-| | Close | Summary | "Built with Next.js, React Three Fiber and custom GLSL, using Claude Code." |
+| # | Scene | What the camera does | What the forest does | What it teaches |
+| --- | --- | --- | --- | --- |
+| 1 | A sales territory | Slow push over the whole forest | | The premise: accounts and potential, grown instead of listed |
+| 2 | Tree | Sweeps down to the flagship and round it | | **Every tree is an account** |
+| 3 | Height | Rises from the treetops to above the crown | | **Height is potential** (tallest against shortest) |
+| 4 | Branches | Moves in under the crown to one limb | The engaged business unit is picked out | **Branches are business units**; a bare one is untouched |
+| 5 | Canopy | Drifts across the crown | | **The canopy is relationship health** |
+| 6 | Going cold | Pulls back to the whole tree | 75 quiet days: the leaves turn autumn colours and thin, health counts down | Risk shows before a forecast says so |
+| 7 | One meeting | Pushes in toward a branch | An executive meeting: the canopy recovers, a ground ripple, a new deal buds | Engagement grows the tree |
+| 8 | Fruit | Close on the new fruit | Two more stakeholders join: the fruit ripens and glows, pipeline counts up | **Fruit is pipeline**, ripening as the deal matures |
+| 9 | Signals | Close on the dormant limb | A buying signal lands and the bare branch buds | The forest answers outside signals too |
+| 10 | The whole territory | Lifts back out over the forest | *Needs attention* dims everything but the accounts going quiet | Read the whole book at a glance |
+| 11 | Your turn | Settles into the overview and lets go | The viewer's own territory is back | The key, complete; click any tree |
+
+**Controls.** Play or pause (**Space**), previous and next scene (**← / →**), a scrubber with one segment per scene, and **Exit** (**Esc**). Dragging the forest pauses the film so you can look around; play picks the move back up. Jumping to any scene replays the story from a clean territory, so it reads the same however it is scrubbed.
+
+**Guarantees.** The film plays on the territory's starting data. Whatever you had changed is set aside when it starts and put back when it ends, however it ends (the last scene, Exit, Esc), undo history included. With reduced motion the camera cuts between framings instead of travelling, and captions fade without sliding. On a phone the captions and player sit at the foot of the screen and the subject is framed above them.
+
+The scenes are data (`src/components/demo/script.ts`): a caption, a camera move named by its subject (`src/three/movieShots.ts` turns it into a pose), and at most one timed cue that changes the territory.
 
 Outside the demo, every account panel has **Simulate sales activity** (discovery call, executive meeting, multithread, skip 60 days) and a one-click **recommended next action**. Dormant business units can be reactivated with **Simulate trigger**.
 
@@ -119,7 +127,7 @@ Outside the demo, every account panel has **Simulate sales activity** (discovery
 ```bash
 npm install
 npm run dev        # http://localhost:3000
-npm test           # Vitest: health, pipeline, store actions, demo replay, tree generation
+npm test           # Vitest: health, pipeline, store actions, demo film replay and restore, tree generation
 npm run typecheck
 npm run build && npm start
 ```
@@ -168,7 +176,7 @@ src/
     Forest.tsx  Account state → visual targets (one-way), tree and limb labels
     CameraDirector.tsx  Intro, state-driven shots, free travel, terrain collision, idle drift
   components/   Territory panel, account intelligence panel, top bar, account rail, territory map,
-                legend, demo narrator, liquid glass (glass/)
+                legend, demo film (demo/), liquid glass (glass/)
 ```
 
 Business logic never touches Three.js. The scene reads account views from selectors and eases toward them, so the same model drives the panels and the trees.
