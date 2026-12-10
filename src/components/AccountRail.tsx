@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { isImmersive, useUiStore } from "@/store/useUiStore";
@@ -21,11 +21,20 @@ export function AccountRail() {
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const enterAccount = useTerritoryStore((s) => s.enterAccount);
   const setHovered = useTerritoryStore((s) => s.setHovered);
+  const setRailHover = useUiStore((s) => s.setRailHover);
+  const point = (id: string | null) => {
+    setHovered(id);
+    setRailHover(id);
+  };
   const railRef = useRef<HTMLDivElement>(null);
   const exploring = useExploreStore((s) => s.active);
   const immersive = useUiStore(isImmersive);
   const mapOpen = useUiStore((s) => s.map);
   const show = mode === "forest" && introDone && !demoActive && !isCompact && !exploring && !immersive;
+  // The rail folding away (immersive mode, an account opened) ends any spotlight it started.
+  useEffect(() => {
+    if (!show) useUiStore.getState().setRailHover(null);
+  }, [show]);
   useLiquidGlass(railRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: show, webgl: { frost: 4 } });
   if (!show) return null;
   return (
@@ -37,11 +46,14 @@ export function AccountRail() {
               type="button"
               data-lens
               className={`rail__item rail__item--logo ${hovered === v.account.id ? "is-active" : ""} ${matchesFilter(v, filter) ? "" : "is-quiet"}`}
-              onClick={() => enterAccount(v.account.id)}
-              onPointerEnter={() => setHovered(v.account.id)}
-              onPointerLeave={() => setHovered(null)}
-              onFocus={() => setHovered(v.account.id)}
-              onBlur={() => setHovered(null)}
+              onClick={() => {
+                setRailHover(null);
+                enterAccount(v.account.id);
+              }}
+              onPointerEnter={() => point(v.account.id)}
+              onPointerLeave={() => point(null)}
+              onFocus={() => point(v.account.id)}
+              onBlur={() => point(null)}
               aria-label={`${v.account.name}, ${HEALTH_LABEL[v.health.band].toLowerCase()}`}
               title={v.account.name}
             >

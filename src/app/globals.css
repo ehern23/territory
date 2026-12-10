@@ -1313,9 +1313,21 @@ button.glass:active {
 .rail__item--logo .company-logo {
   transition: transform 0.5s var(--ease-spring);
 }
-.rail__item--logo:hover .company-logo,
-.rail__item--logo.is-active .company-logo {
+.rail__item--logo:hover .company-logo {
   transform: scale(1.08);
+}
+/* Its tree is under the pointer in the forest (or it is): the logo rises to meet it. */
+.rail__item--logo.is-active .company-logo {
+  transform: translateY(-5px) scale(1.16);
+  box-shadow:
+    0 0 0 1.5px rgba(242, 238, 229, 0.85),
+    0 8px 18px rgba(4, 8, 6, 0.45);
+}
+.rail__item--logo .rail__health {
+  transition: translate 0.5s var(--ease-spring);
+}
+.rail__item--logo.is-active .rail__health {
+  translate: 2px -5px;
 }
 .rail__health {
   position: absolute;

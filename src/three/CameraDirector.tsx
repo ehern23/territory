@@ -7,6 +7,7 @@ import { CameraControls } from "@react-three/drei";
 import CameraControlsImpl from "camera-controls";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
+import { useUiStore } from "@/store/useUiStore";
 import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "./layout";
 import { sky } from "./sky/skyState";
 import { getAccountTree } from "./flora/accountTrees";
@@ -224,7 +225,8 @@ export function CameraDirector() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const tmp = useRef({ target: new THREE.Vector3(), fwd: new THREE.Vector3(), right: new THREE.Vector3() });
+  const tmp = useRef({ target: new THREE.Vector3(), fwd: new THREE.Vector3(), right: new THREE.Vector3(), lean: new THREE.Vector3() });
+  const leanRef = useRef({ x: 0, y: 0, applied: false });
 
   useFrame(({ camera }, rawDt) => {
     const c = controlsRef.current;
@@ -308,6 +310,36 @@ export function CameraDirector() {
     if (camera.position.y < ground) {
       c.getTarget(tmp.current.target);
       void c.setLookAt(camera.position.x, ground, camera.position.z, tmp.current.target.x, tmp.current.target.y, tmp.current.target.z, false);
+    }
+
+    // Pointing at a logo in the rail leans the view a little toward its tree, and back when the pointer moves on.
+    {
+      const id = useUiStore.getState().railHover;
+      let tx = 0;
+      let ty = 0;
+      if (id && mode === "forest" && !demoActive && !flight.current && !intro.current && !reducedMotion) {
+        const p = accountPosition(id);
+        const v = tmp.current.lean.set(p.x, p.y + 40, p.z).project(camera);
+        if (v.z < 1) {
+          const d = c.distance;
+          tx = THREE.MathUtils.clamp(v.x, -1, 1) * d * 0.045;
+          ty = THREE.MathUtils.clamp(v.y, -1, 1) * d * 0.025;
+        }
+      }
+      const k = 1 - Math.exp(-dt * 2.2);
+      const l = leanRef.current;
+      l.x += (tx - l.x) * k;
+      l.y += (ty - l.y) * k;
+      if (Math.abs(l.x) < 0.01 && Math.abs(l.y) < 0.01 && tx === 0 && ty === 0) {
+        if (l.applied) {
+          l.x = l.y = 0;
+          l.applied = false;
+          void c.setFocalOffset(0, 0, 0, false);
+        }
+      } else {
+        l.applied = true;
+        void c.setFocalOffset(l.x, l.y, 0, false);
+      }
     }
 
     // Idle drift in the overview.

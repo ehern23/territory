@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useUiStore } from "@/store/useUiStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { matchesFilter, useAccountViews, type AccountView } from "@/store/selectors";
@@ -34,6 +35,8 @@ function ForestTree({ view }: { view: AccountView }) {
   const setHovered = useTerritoryStore((s) => s.setHovered);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
   const demoActive = useTerritoryStore((s) => s.demo.active);
+  // Pointing at a logo in the rail spotlights its tree: the others step back a little.
+  const railHover = useUiStore((s) => s.railHover);
 
   const position = useMemo(() => accountPosition(accountId), [accountId]);
   const active = mode === "account" && activeAccountId === accountId;
@@ -61,7 +64,7 @@ function ForestTree({ view }: { view: AccountView }) {
     st.spring[i] = u.unit.status === "reactivating" ? 1 : 0;
     if (active && focusBusinessUnitId) st.focus[i] = u.unit.id === focusBusinessUnitId ? 1 : 0.25;
   });
-  st.dim = mode === "account" ? (active ? 0 : 0.55) : matches ? 0 : 0.82;
+  st.dim = mode === "account" ? (active ? 0 : 0.55) : matches ? (railHover && railHover !== accountId ? 0.32 : 0) : 0.82;
 
   // Brief lift when something good happens to this account.
   const pulseRef = useRef(0);
@@ -76,7 +79,7 @@ function ForestTree({ view }: { view: AccountView }) {
   }, [pulses, accountId]);
   useFrame((_, dt) => {
     pulseRef.current = Math.max(0, pulseRef.current - dt * 0.6);
-    stateRef.current.glow = (hovered && mode === "forest" ? 0.05 : 0) + pulseRef.current * 0.12;
+    stateRef.current.glow = (hovered && mode === "forest" ? (railHover === accountId ? 0.09 : 0.05) : 0) + pulseRef.current * 0.12;
   });
 
   const fruit: FruitSpec[] = useMemo(

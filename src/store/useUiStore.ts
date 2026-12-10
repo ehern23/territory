@@ -52,11 +52,16 @@ interface UiStore extends Panels {
   togglePanel: (panel: keyof Panels) => void;
   /** Fold everything away, or bring it all back. */
   toggleImmersive: () => void;
+  /** The account whose logo is under the pointer in the rail: its tree is spotlit and the camera leans toward it. */
+  railHover: string | null;
+  setRailHover: (id: string | null) => void;
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
   ...load(),
   perf: loadPerf(),
+  railHover: null,
+  setRailHover: (railHover) => set({ railHover }),
   setPerf: (perf) => {
     set({ perf });
     try {
