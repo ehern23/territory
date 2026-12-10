@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createGlassFilter, supportsRefraction, type GlassFilter, type GlassOptions } from "./liquid";
+import { glassLayerReady, registerGlass, subscribeGlassLayer, type GlassEntry, type GlassMaterial } from "./glassRegistry";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -22,10 +23,15 @@ export function useRefraction() {
  * down mid-animation. Without Chromium support it is a no-op and the CSS
  * frosted fallback applies.
  */
-export function useLiquidGlass(ref: RefObject<HTMLElement | null>, opts: GlassOptions & { enabled?: boolean }) {
+export function useLiquidGlass(ref: RefObject<HTMLElement | null>, opts: GlassOptions & { enabled?: boolean; webgl?: WebGLGlass }) {
   const refraction = useRefraction();
-  const enabled = opts.enabled !== false && refraction;
+  const layer = useSyncExternalStore(subscribeGlassLayer, glassLayerReady, () => false);
+  const lessTransparency = useMediaQuery("(prefers-reduced-transparency: reduce)");
+  // Hand the glass to the renderer when it is running; otherwise the SVG filter (Chromium) or CSS frost.
+  const webgl = !!opts.webgl && layer && !lessTransparency && opts.enabled !== false;
+  const enabled = opts.enabled !== false && refraction && !webgl;
   const { radius, strength, blur, saturate, bevel, magnify } = opts;
+  useWebGLGlass(ref, webgl, opts);
   const latest = useRef<GlassOptions>({ radius, strength, blur, saturate, bevel, magnify });
   latest.current = { radius, strength, blur, saturate, bevel, magnify };
   const filterRef = useRef<GlassFilter | null>(null);
@@ -61,6 +67,54 @@ export function useLiquidGlass(ref: RefObject<HTMLElement | null>, opts: GlassOp
   }, [radius, strength, blur, saturate, bevel, magnify]);
 
   return enabled;
+}
+
+/** What the renderer's glass needs beyond the shared options (see glassRegistry.ts). */
+export type WebGLGlass = true | Partial<Pick<GlassMaterial, "frost" | "dispersion" | "shape">>;
+
+function useMediaQuery(query: string) {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(query);
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+/** Register an element with the glass layer while `on`, keeping its material current. */
+function useWebGLGlass(ref: RefObject<HTMLElement | null>, on: boolean, opts: GlassOptions & { webgl?: WebGLGlass }) {
+  const extra = opts.webgl === true || !opts.webgl ? {} : opts.webgl;
+  const material: GlassMaterial = {
+    radius: opts.radius,
+    strength: opts.strength ?? 40,
+    bevel: opts.bevel ?? Math.min(28, opts.radius * 1.4),
+    frost: extra.frost ?? opts.blur ?? 6,
+    saturate: opts.saturate ?? 1.4,
+    dispersion: extra.dispersion ?? 0.06,
+    shape: extra.shape,
+  };
+  const entry = useRef<GlassEntry | null>(null);
+  useIsoLayoutEffect(() => {
+    if (entry.current) Object.assign(entry.current, material);
+  });
+  useIsoLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !on) return;
+    const e: GlassEntry = { el, ...material };
+    entry.current = e;
+    const unregister = registerGlass(e);
+    el.classList.add("lg-refract", "lg-webgl");
+    return () => {
+      unregister();
+      entry.current = null;
+      el.classList.remove("lg-refract", "lg-webgl");
+    };
+    // The material is kept current above; only (re)register when the element or mode changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref, on]);
 }
 
 /**

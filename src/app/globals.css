@@ -1169,3 +1169,28 @@ button.glass:active {
     transform: none;
   }
 }
+
+/*
+ * Glass drawn by the renderer (see GlassLayer): the element keeps its tint,
+ * rim and text, and the canvas beneath supplies the bent, frosted view.
+ * A backdrop filter here would blur that glass a second time.
+ */
+.glass.lg-webgl {
+  --glass-tint: rgba(16, 20, 17, 0.4);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* The rendered glass is frosted already: a lighter tint keeps it clear, as on iOS. */
+.glass-pill.lg-webgl {
+  --glass-tint: rgba(16, 20, 17, 0.3);
+}
+.glass-strong.lg-webgl {
+  --glass-tint: rgba(12, 16, 13, 0.56);
+}
+/* Labels over the trees sit between the canvas and the glass, so the glass can't blur them: they step aside. */
+.tree-label[data-under-glass],
+.limb-label[data-under-glass] {
+  opacity: 0 !important;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}

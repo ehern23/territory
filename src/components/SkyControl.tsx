@@ -24,6 +24,20 @@ const PANEL_OPEN = { type: "spring" as const, visualDuration: 0.42, bounce: 0.2 
 const PANEL_CLOSE = { type: "spring" as const, visualDuration: 0.26, bounce: 0 };
 const PANEL_GAP = 8;
 
+/**
+ * The panel's glass, drawn by the renderer, follows the same pill-to-panel
+ * clip as the panel (see .sky-panel in globals.css).
+ */
+function panelGlassShape(r: DOMRect, el: HTMLElement) {
+  if (el.hasAttribute("data-grown")) return { x: r.left, y: r.top, w: r.width, h: r.height, r: 22 };
+  const g = parseFloat(el.style.getPropertyValue("--g") || "1");
+  const pw = parseFloat(el.style.getPropertyValue("--pill-w")) || 140;
+  const ph = parseFloat(el.style.getPropertyValue("--pill-h")) || 36;
+  const side = ((r.width - pw) / 2) * (1 - g);
+  const bottom = (r.height - ph) * (1 - g);
+  return { x: r.left + side, y: r.top, w: r.width - side * 2, h: r.height - bottom, r: (ph / 2) * (1 - g) + 22 * g };
+}
+
 function formatTime(hours: number) {
   const h = Math.floor(hours) % 24;
   const m = Math.floor((hours - Math.floor(hours)) * 60);
@@ -108,8 +122,8 @@ export function SkyControl() {
   const pillRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const visible = introDone && !demoActive && !(isCompact && onboarding);
-  useLiquidGlass(pillRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: visible });
-  useLiquidGlass(panelRef, { radius: 22, strength: 48, blur: 9, saturate: 1.5, enabled: visible && (open || panelLive) });
+  useLiquidGlass(pillRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: visible, webgl: { frost: 4 } });
+  useLiquidGlass(panelRef, { radius: 22, strength: 48, blur: 9, saturate: 1.5, enabled: visible && (open || panelLive), webgl: { frost: 16, shape: panelGlassShape } });
 
   // Only refs and state setters inside, so it is stable.
   const show = useCallback((next: boolean) => {

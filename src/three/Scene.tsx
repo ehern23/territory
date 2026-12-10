@@ -17,6 +17,7 @@ import { Rocks } from "./world/Rocks";
 import { WildForest } from "./world/WildForest";
 import { Wildlife } from "./wildlife/Wildlife";
 import { Effects } from "./world/Effects";
+import { GlassLayer } from "./world/GlassLayer";
 import { Forest } from "./Forest";
 import { CameraDirector } from "./CameraDirector";
 import { OptionalScenePart } from "./SceneBoundary";
@@ -172,6 +173,11 @@ export function Scene() {
         <ExploreController />
       </Suspense>
       {!OFF.has("fx") && <Effects />}
+      {!OFF.has("glass") && (
+        <OptionalScenePart>
+          <GlassLayer renderScene={OFF.has("fx")} />
+        </OptionalScenePart>
+      )}
     </Canvas>
   );
 }
