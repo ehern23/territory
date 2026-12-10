@@ -15,7 +15,7 @@ import { floraGlobals } from "../flora/floraMaterials";
 import type { BiomeId } from "../biomes/biomes";
 import { cone, creatureMaterial, ellipsoid, glow, glowCreatureMaterial, limb, merge } from "./creatureParts";
 import { Visitors, Walker, roamer, useWildlifeDebug, type Species } from "./rig";
-import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, MOOSE, RAPTOR, STRIDER, TREX, TRICERATOPS, WOLF } from "./species";
+import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, GRIZZLY, MOOSE, MOUNTAIN_LION, RAPTOR, STRIDER, TREX, TRICERATOPS, WOLF } from "./species";
 import { Flock } from "./flyers";
 import { Jellyfish, Octopi, type FloaterHome } from "./floaters";
 import { Salmon } from "./salmon";
@@ -443,7 +443,9 @@ const VISITOR_SPECIES: Record<VisitorKey, { species: Species; scale: number }> =
   moose: { species: MOOSE, scale: 1.45 },
   bison: { species: BISON, scale: 1.3 },
   "black-bear": { species: BLACK_BEAR, scale: 1.3 },
+  "grizzly-bear": { species: GRIZZLY, scale: 1.35 },
   elk: { species: ELK, scale: 1.5 },
+  "mountain-lion": { species: MOUNTAIN_LION, scale: 1.4 },
 };
 
 /** The month the scene shows: the sky is pinned to the equinox unless the calendar is followed. */

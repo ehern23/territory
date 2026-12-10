@@ -69,9 +69,11 @@ export function monthOfDay(dayOfYear: number): number {
 export const MONTH_NAME = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The walking visitors the scene can draw. */
-export type VisitorKey = "wolf" | "moose" | "bison" | "black-bear" | "elk";
-const VISITOR_KEYS: VisitorKey[] = ["wolf", "moose", "bison", "black-bear", "elk"];
+export type VisitorKey = "wolf" | "moose" | "bison" | "black-bear" | "grizzly-bear" | "elk" | "mountain-lion";
+const VISITOR_KEYS: VisitorKey[] = ["wolf", "moose", "bison", "black-bear", "grizzly-bear", "elk", "mountain-lion"];
 const WEIGHT: Record<Abundance, number> = { common: 3, uncommon: 2, rare: 1, absent: 0 };
+/** Animals that are present but seldom seen: they cross the view rarely, however common. */
+const ELUSIVE = new Set<VisitorKey>(["mountain-lion"]);
 
 export interface CastPlan {
   /** Visitors and how often each crosses (absent animals are left out). */
@@ -111,7 +113,9 @@ function abundance(p: EcologyProfile, key: AnimalKey): Abundance {
  * they happen.
  */
 export function castPlan(p: EcologyProfile, month: number): CastPlan {
-  const visitors = VISITOR_KEYS.map((key) => ({ key, weight: WEIGHT[abundance(p, key)] })).filter((v) => v.weight > 0);
+  const visitors = VISITOR_KEYS.map((key) => ({ key, weight: ELUSIVE.has(key) ? Math.min(1, WEIGHT[abundance(p, key)]) : WEIGHT[abundance(p, key)] })).filter(
+    (v) => v.weight > 0,
+  );
   const salmonRun = inSeason(p, "salmon-run", month) && abundance(p, "salmon") !== "absent";
   const bearsHere = abundance(p, "black-bear") !== "absent" || abundance(p, "grizzly-bear") !== "absent";
   const bearFishing = salmonRun && bearsHere && inSeason(p, "bear-fishing", month);
