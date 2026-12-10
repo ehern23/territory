@@ -3,11 +3,26 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
+const DESCRIPTION =
+  "Territory turns a seller's accounts into a living forest. Trees are accounts, canopy is engagement health, fruit is pipeline. An illustrative enterprise GTM demo.";
+
+// Link previews (LinkedIn, iMessage, Slack): the image is app/opengraph-image.jpg; on Vercel,
+// Next resolves its absolute URL from the deployment, so no metadataBase is needed there.
 export const metadata: Metadata = {
   title: "Territory — a living map of your book of business",
-  description:
-    "Territory turns a seller's accounts into a living forest. Trees are accounts, canopy is engagement health, fruit is pipeline. An illustrative enterprise GTM demo.",
+  description: DESCRIPTION,
   applicationName: "Territory",
+  openGraph: {
+    title: "Territory — every account is alive",
+    description: DESCRIPTION,
+    siteName: "Territory",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Territory — every account is alive",
+    description: DESCRIPTION,
+  },
 };
 
 export const viewport: Viewport = {
