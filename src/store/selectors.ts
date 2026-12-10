@@ -1,7 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Account, Activity, BusinessUnit, Prospect, Team } from "@/domain/types";
+import type { Account, Activity, BusinessUnit, Prospect, Signal, Team } from "@/domain/types";
+import { forestCues, type ForestCues } from "@/domain/forestCues";
+import { liveSignalsByAccount, useIntelStore } from "./useIntelStore";
+import { useRevenueStore } from "./useRevenueStore";
+import { daysSinceDate, type AccountContext } from "@/domain/revenueContext";
 import { coverageOf, type CoverageStats } from "@/domain/penetration";
 import type { OpportunityState } from "@/domain/opportunity";
 import { computeStrategicScore } from "@/domain/score";
@@ -28,6 +32,8 @@ export interface NextAction {
   reason: string;
   activity: SampleActivity;
   cta: string;
+  /** The live signal behind this recommendation, when there is one (shown with its source). */
+  trigger?: Signal;
 }
 
 export interface AccountView {
@@ -42,6 +48,12 @@ export interface AccountView {
   daysSince: number;
   lastActivity: Activity | null;
   keyPeople: Prospect[];
+  /** Every signal on the account: the territory's own plus today's live ones. */
+  signals: Signal[];
+  /** How the outside world shows in this account's corner of the forest. */
+  cues: ForestCues;
+  /** What the seller's own tools (CRM, call recorder) know about the account, when connected. */
+  crm?: AccountContext;
   next: NextAction;
 }
 
@@ -57,7 +69,12 @@ const FALLBACK_COMMERCIAL: AccountCommercial = {
 type Slice = Pick<
   ReturnType<typeof useTerritoryStore.getState>,
   "accountsById" | "businessUnitsById" | "prospectsById" | "opportunitiesById" | "signals" | "activities" | "daysSince" | "commercial"
->;
+> & {
+  /** Live (Exa) signals per account. Left out during the guided demo, which tells a fixed story. */
+  live?: Record<string, Signal[]>;
+  /** Context from the seller's CRM and call recorder, per account. Also left out during the demo. */
+  crm?: Record<string, AccountContext>;
+};
 
 function isRich(p: Prospect) {
   return !/\.[pl]\d+$/.test(p.id);
@@ -77,9 +94,13 @@ export function buildAccountView(s: Slice, accountId: string): AccountView | nul
   });
   const allProspects = units.flatMap((u) => u.prospects);
   const opportunities = evaluateVisibleOpportunities(s, accountId);
-  const signals = s.signals.filter((x) => x.accountId === accountId);
-  const daysSince = s.daysSince[accountId] ?? commercial.lastActivityDaysAgo;
+  const signals = [...s.signals.filter((x) => x.accountId === accountId), ...(s.live?.[accountId] ?? [])];
+  const crm = s.crm?.[accountId];
+  // A connected CRM or call recorder knows the real last touch; a newer touch in the app still counts.
+  const demoDays = s.daysSince[accountId] ?? commercial.lastActivityDaysAgo;
+  const daysSince = crm?.lastTouch ? Math.min(demoDays, daysSinceDate(crm.lastTouch, Date.now())) : demoDays;
   const health = computeHealth({ prospects: allProspects, opportunities, daysSinceActivity: daysSince, signals });
+  const cues = forestCues({ signals, daysSince, health: health.score, now: Date.now() });
   const pipeline = pipelineOf(opportunities, commercial.dealValues);
 
   let lastActivity: Activity | null = null;
@@ -102,18 +123,58 @@ export function buildAccountView(s: Slice, accountId: string): AccountView | nul
     daysSince,
     lastActivity,
     keyPeople,
+    signals,
+    cues,
+    crm,
   };
   return { ...view, next: nextActionFor(view, s) };
 }
 
+const DAY = 86_400_000;
+const STRENGTH_RANK = { strong: 3, moderate: 2, weak: 1 } as const;
+
+/** The freshest, strongest live signal of one sentiment within `days`, if any. */
+function liveTrigger(signals: Signal[], sentiment: "positive" | "negative", days: number, min: keyof typeof STRENGTH_RANK): Signal | undefined {
+  const now = Date.now();
+  return signals
+    .filter((x) => x.evidenceType === "live" && (x.sentiment ?? "positive") === sentiment && STRENGTH_RANK[x.strength] >= STRENGTH_RANK[min])
+    .filter((x) => now - Date.parse(x.date) <= days * DAY)
+    .sort((a, b) => STRENGTH_RANK[b.strength] - STRENGTH_RANK[a.strength] || b.date.localeCompare(a.date))[0];
+}
+
 function nextActionFor(v: Omit<AccountView, "next">, s: Slice): NextAction {
   const engaged = v.keyPeople.find((p) => p.relationshipStatus === "engaged" || p.relationshipStatus === "meeting");
+  // Live intelligence: a fresh trigger is the best reason to call, and a headwind the best reason to check in.
+  const opening = liveTrigger(v.signals, "positive", 21, "strong");
+  const headwind = liveTrigger(v.signals, "negative", 30, "moderate");
   if (v.daysSince > 30) {
     return {
       title: `Re-engage · ${v.daysSince} days without a touch`,
-      reason: `${v.daysSince} days without activity${engaged ? `; ${engaged.name} was the last live thread` : ""}. Recency is the largest drag on health.`,
+      reason: opening
+        ? `${v.daysSince} days without activity, and there's a fresh reason to call: ${opening.title}.`
+        : `${v.daysSince} days without activity${engaged ? `; ${engaged.name} was the last live thread` : ""}. Recency is the largest drag on health.`,
       activity: "exec-meeting",
       cta: "Book executive meeting",
+      trigger: opening,
+    };
+  }
+  if (headwind && engaged) {
+    return {
+      title: "Check in on the news",
+      reason: `${headwind.title}. Ask ${engaged.name} what it changes for their plans before priorities move.`,
+      activity: "follow-up",
+      cta: "Send follow-up",
+      trigger: headwind,
+    };
+  }
+  if (opening && v.daysSince > 3) {
+    const unit = opening.businessUnitId ? v.units.find((u) => u.unit.id === opening.businessUnitId)?.unit : undefined;
+    return {
+      title: `Act on a fresh signal${unit ? ` in ${unit.shortName ?? unit.name}` : ""}`,
+      reason: `${opening.title}. New initiatives and new roles open budget; reach the owner while it is being decided.`,
+      activity: "discovery-call",
+      cta: "Run discovery call",
+      trigger: opening,
     };
   }
   const result = deterministicStrategyEngine.analyze({
@@ -121,7 +182,7 @@ function nextActionFor(v: Omit<AccountView, "next">, s: Slice): NextAction {
     businessUnits: v.units.map((u) => u.unit),
     prospectsById: s.prospectsById,
     opportunities: v.opportunities,
-    signals: s.signals.filter((x) => x.accountId === v.account.id),
+    signals: v.signals,
   });
   const move = result.primary;
   if (!v.health.execEngaged && v.health.engagedStakeholders > 0) {
@@ -157,9 +218,15 @@ function useSlice(): Slice {
   const activities = useTerritoryStore((s) => s.activities);
   const daysSince = useTerritoryStore((s) => s.daysSince);
   const commercial = useTerritoryStore((s) => s.commercial);
+  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const byAccount = useIntelStore((s) => s.byAccount);
+  const live = useMemo(() => (demoActive ? undefined : liveSignalsByAccount(byAccount)), [demoActive, byAccount]);
+  const profileId = useTerritoryStore((s) => s.profile.id);
+  const crmAll = useRevenueStore((s) => s.byProfile[profileId]?.accounts);
+  const crm = demoActive ? undefined : crmAll;
   return useMemo(
-    () => ({ accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial }),
-    [accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial],
+    () => ({ accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live, crm }),
+    [accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live, crm],
   );
 }
 
@@ -258,6 +325,8 @@ export function matchesFilter(v: AccountView, filter: TerritoryFilter): boolean 
       return v.pipeline.count > 0 && v.pipeline.open >= 1_000_000;
     case "tier1":
       return v.commercial.tier === 1;
+    case "growth":
+      return v.cues.flush >= 0.15;
     default:
       return true;
   }
@@ -268,6 +337,7 @@ export const FILTER_LABEL: Record<TerritoryFilter, string> = {
   attention: "Needs attention",
   pipeline: "$1M+ pipeline",
   tier1: "Tier 1",
+  growth: "New growth",
 };
 
 export { formatMoney };
@@ -275,5 +345,12 @@ export { formatMoney };
 // Development-only handle for runtime inspection.
 if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
   (window as unknown as { __accountView?: unknown }).__accountView = (id: string) =>
-    buildAccountView(useTerritoryStore.getState(), id);
+    buildAccountView(
+      {
+        ...useTerritoryStore.getState(),
+        live: liveSignalsByAccount(useIntelStore.getState().byAccount),
+        crm: useRevenueStore.getState().byProfile[useTerritoryStore.getState().profile.id]?.accounts,
+      },
+      id,
+    );
 }

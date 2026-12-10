@@ -6,6 +6,7 @@ import { useUiStore } from "@/store/useUiStore";
 import { LensGroup } from "./glass/Lens";
 import { useTerritoryStore, type TerritoryFilter } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
+import { IntelStatus } from "./IntelStatus";
 import { FILTER_LABEL, matchesFilter, summarize, useAccountViews } from "@/store/selectors";
 import { formatMoney } from "@/domain/commercial";
 import { HEALTH_HEX, healthBand } from "@/domain/health";
@@ -16,7 +17,7 @@ import { CountUp } from "./CountUp";
  * that re-light the forest, and a ranked list of where to go next.
  */
 
-const FILTERS: TerritoryFilter[] = ["all", "attention", "pipeline", "tier1"];
+const FILTERS: TerritoryFilter[] = ["all", "attention", "growth", "pipeline", "tier1"];
 
 export function TerritoryPanel() {
   const mode = useTerritoryStore((s) => s.mode);
@@ -127,6 +128,7 @@ export function TerritoryPanel() {
                 <FoldButton onClick={() => setPanel("overview", false)} label="Hide the territory overview (H hides everything)" />
               </span>
               <Summary />
+              <IntelStatus />
               <Filters />
               {!demoActive && <Priorities />}
             </div>

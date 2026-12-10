@@ -4,6 +4,8 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useAccountViews } from "@/store/selectors";
+import { gladeLife, perchedBirds } from "@/domain/forestCues";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { abundanceFactor, useWildlifeStore, type FaunaId } from "@/store/useWildlifeStore";
 import { createRng, seededRng } from "@/lib/random";
@@ -17,6 +19,9 @@ import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, MOOSE, RAPTOR, STRIDER
 import { Flock } from "./flyers";
 import { Jellyfish, Octopi, type FloaterHome } from "./floaters";
 import { Salmon } from "./salmon";
+import { BearFishing, EagleNest } from "./ecologyBehaviours";
+import { castPlan, ecologyFor, monthOfDay, type CastPlan, type VisitorKey } from "@/data/ecology";
+import { SEASON_DAY, dayOfYear } from "../sky/celestial";
 
 /**
  * Life in the forest. Three casts share the same glades and sky, chosen in
@@ -365,6 +370,14 @@ interface Glade {
   i: number;
 }
 
+/** How lively each account's glade is, from its signals (see domain/forestCues). */
+interface Mood {
+  /** 0-1: a cold account's glade empties out. */
+  life: number;
+  /** Songbirds perched in the account's crown. */
+  birds: number;
+}
+
 /** A walker that lives in one glade. */
 function Roamer({ species, glade, seed, scale = 1, darting, grazeChance }: { species: Species; glade: Glade; seed: number; scale?: number; darting?: boolean; grazeChance?: number }) {
   const drive = useMemo(
@@ -424,39 +437,86 @@ function times(n: number) {
   return Array.from({ length: Math.max(0, n) }, (_, c) => c);
 }
 
-function ModernCast({ glades, biome, isTouch, flagship, third, m }: CastProps & { biome: BiomeId }) {
+/** Today's visitors by ecology key, sized as the original cast. */
+const VISITOR_SPECIES: Record<VisitorKey, { species: Species; scale: number }> = {
+  wolf: { species: WOLF, scale: 1.45 },
+  moose: { species: MOOSE, scale: 1.45 },
+  bison: { species: BISON, scale: 1.3 },
+  "black-bear": { species: BLACK_BEAR, scale: 1.3 },
+  elk: { species: ELK, scale: 1.5 },
+};
+
+/** The month the scene shows: the sky is pinned to the equinox unless the calendar is followed. */
+function sceneMonth() {
+  return monthOfDay(SEASON_DAY ?? dayOfYear(new Date()));
+}
+
+/**
+ * Who appears, from the biome's researched ecology profile (data/ecology):
+ * animals the research found absent stay away, and seasonal behaviours
+ * appear in their months. Biomes without a profile keep the designed cast.
+ */
+function usePlan(biome: BiomeId): CastPlan | null {
+  return useMemo(() => {
+    const profile = ecologyFor(biome);
+    return profile ? castPlan(profile, sceneMonth()) : null;
+  }, [biome]);
+}
+
+function ModernCast({ glades, biome, isTouch, m, moods }: CastProps & { biome: BiomeId }) {
   const redwood = biome === "redwood";
+  const plan = usePlan(biome);
+  const visitors = useMemo(
+    () =>
+      plan
+        ? plan.visitors.map((v) => ({ species: VISITOR_SPECIES[v.key].species, weight: v.weight, scale: VISITOR_SPECIES[v.key].scale }))
+        : redwood
+          ? VISITORS.redwood
+          : VISITORS.mountain,
+    [plan, redwood],
+  );
   const near = useMemo(() => glades.map((g) => g.home), [glades]);
-  const songA = scaled(isTouch ? 10 : 18, m);
-  const songB = scaled(isTouch ? 7 : 12, m);
+  const passage = plan?.songbirdPassage ? 1.35 : 1;
+  const songA = scaled((isTouch ? 10 : 18) * passage, m);
+  const songB = scaled((isTouch ? 7 : 12) * passage, m);
+  const salmon = !plan || plan.salmonRun ? scaled(isTouch ? 2 : 4, m) : 0;
+  const treesKey = `${biome}:${glades.map((g) => g.id).join(",")}`;
   return (
     <group>
-      {glades.map((g) => (
-        <group key={g.id}>
-          {times(perGlade(isTouch ? 1 : 2, m, g.i)).map((c) => (
-            <Rabbit key={`r${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 1, c, g.i * 13 + 7)} />
-          ))}
-          {times(perGlade(1, m, g.i, 0.3)).map((c) => (
-            <Squirrel key={`s${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 3, c, g.i * 13 + 11)} />
-          ))}
-          {times(perGlade(isTouch ? 0.5 : 1, m, g.i, 0.6)).map((c) => (
-            <Roamer key={`d${c}`} species={(g.i + c) % 3 === 1 ? BUCK : DEER} glade={g} seed={seedFor(g.i * 13 + 5, c, g.i * 13 + 17)} scale={1.15} />
-          ))}
-          {redwood &&
-            g.i % 3 === 0 &&
-            times(perGlade(isTouch ? 0 : 1, m, g.i, 0.9)).map((c) => <Roamer key={`e${c}`} species={ELK} glade={g} seed={seedFor(g.i * 13 + 9, c, g.i * 13 + 23)} scale={1.45} />)}
-        </group>
-      ))}
-      {flagship && scaled(5, m) > 0 && <PerchedBirds key={`${flagship}-${scaled(5, m)}`} accountId={flagship} count={Math.min(8, scaled(5, m))} />}
-      {third && scaled(3, m) > 0 && <PerchedBirds key={`${third}-${scaled(3, m)}`} accountId={third} count={Math.min(6, scaled(3, m))} />}
-      <Visitors key={biome} list={redwood ? VISITORS.redwood : VISITORS.mountain} seed={4242} />
-      {m >= 2 && <Visitors key={`${biome}-2`} list={redwood ? VISITORS.redwood : VISITORS.mountain} seed={4343} />}
+      {glades.map((g) => {
+        // Each glade's life follows its account: a cold account's glade empties out.
+        const mood = moods[g.id] ?? { life: 1, birds: 0 };
+        const gm = m * mood.life;
+        const birds = Math.min(8, scaled(mood.birds, m));
+        return (
+          <group key={g.id}>
+            {times(perGlade(isTouch ? 1 : 2, gm, g.i)).map((c) => (
+              <Rabbit key={`r${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 1, c, g.i * 13 + 7)} />
+            ))}
+            {times(perGlade(1, gm, g.i, 0.3)).map((c) => (
+              <Squirrel key={`s${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 3, c, g.i * 13 + 11)} />
+            ))}
+            {times(perGlade(isTouch ? 0.5 : 1, gm, g.i, 0.6)).map((c) => (
+              <Roamer key={`d${c}`} species={(g.i + c) % 3 === 1 ? BUCK : DEER} glade={g} seed={seedFor(g.i * 13 + 5, c, g.i * 13 + 17)} scale={1.15} />
+            ))}
+            {redwood &&
+              g.i % 3 === 0 &&
+              times(perGlade(isTouch ? 0 : 1, gm, g.i, 0.9)).map((c) => <Roamer key={`e${c}`} species={ELK} glade={g} seed={seedFor(g.i * 13 + 9, c, g.i * 13 + 23)} scale={1.45} />)}
+            {/* Songbirds gather in the crowns of accounts with fresh news. */}
+            {birds > 0 && <PerchedBirds key={`${g.id}-${birds}`} accountId={g.id} count={birds} />}
+          </group>
+        );
+      })}
+      {visitors.length > 0 && <Visitors key={biome} list={visitors} seed={4242} />}
+      {m >= 2 && visitors.length > 0 && <Visitors key={`${biome}-2`} list={visitors} seed={4343} />}
       {songA > 0 && <Flock key={`s1-${songA}`} kind="songbird" seed={1} center={V(-80, 0, -120)} radius={260} height={190} count={songA} />}
       {songB > 0 && <Flock key={`s2-${songB}`} kind="songbird" seed={2} center={V(180, 0, 120)} radius={160} height={150} count={songB} />}
       {m >= 0.3 && <Flock kind="eagle" seed={3} center={V(40, 0, -200)} radius={230} height={230} count={1} scale={2.4} speed={0.035} spread={0} />}
       {!isTouch && m >= 0.7 && <Flock kind="eagle" seed={4} center={V(-220, 0, 60)} radius={150} height={200} count={1} scale={2.4} speed={0.045} spread={0} />}
       {m >= 1.8 && <Flock kind="eagle" seed={5} center={V(260, 0, -320)} radius={180} height={240} count={1} scale={2.4} speed={0.04} spread={0} />}
-      {scaled(isTouch ? 2 : 4, m) > 0 && <Salmon key={`salmon-${scaled(isTouch ? 2 : 4, m)}`} near={near} max={scaled(isTouch ? 2 : 4, m)} />}
+      {salmon > 0 && <Salmon key={`salmon-${salmon}`} near={near} max={salmon} />}
+      {plan?.bearFishing && m > 0 && <BearFishing key={`bear-${treesKey}`} near={near} />}
+      {plan?.eagleNest && m > 0 && <EagleNest key={`nest-${treesKey}`} nesting={plan.eaglesNesting} />}
     </group>
   );
 }
@@ -515,8 +575,7 @@ interface CastProps {
   isTouch: boolean;
   /** Abundance factor: 0 none, 1 the cast as designed, more for a busier forest. */
   m: number;
-  flagship?: string;
-  third?: string;
+  moods: Record<string, Mood>;
 }
 
 export function Wildlife() {
@@ -534,12 +593,18 @@ export function Wildlife() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- accountIds() reads the same accounts
     [accounts],
   );
+  const views = useAccountViews();
+  // Rounded, and keyed by value, so the cast only changes when an account's mood really does.
+  const moodKey = JSON.stringify(
+    Object.fromEntries(views.map((v) => [v.account.id, { life: Math.round(gladeLife(v.cues.hush) * 4) / 4, birds: perchedBirds(v.cues.chorus) }])),
+  );
+  const moods = useMemo<Record<string, Mood>>(() => JSON.parse(moodKey) as Record<string, Mood>, [moodKey]);
   const abundance = useWildlifeStore((s) => s.abundance);
   const lowPower = useTerritoryStore((s) => s.lowPower);
   // Phones and struggling devices top out lower: an abundant forest is many animated creatures.
   const m = abundanceFactor(abundance, isTouch || lowPower ? 1.8 : 2.5);
   if (m <= 0) return null;
-  const props: CastProps = { glades, isTouch, m, flagship: accounts[0]?.id, third: accounts[2]?.id };
+  const props: CastProps = { glades, isTouch, m, moods };
   if (fauna === "cretaceous") return <CretaceousCast {...props} />;
   if (fauna === "alien") return <AlienCast {...props} />;
   return <ModernCast {...props} biome={biome} />;

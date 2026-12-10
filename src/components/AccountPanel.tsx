@@ -14,6 +14,9 @@ import { formatPercent } from "@/domain/penetration";
 import { computeStrategicScore, scoreContribution } from "@/domain/score";
 import { FRUIT_HEX, SEASON_HEX } from "@/three/palette";
 import { EvidenceTag, Meter, StatusDot } from "./ui";
+import { IntelStatus } from "./IntelStatus";
+import { PeopleFinder } from "./PeopleFinder";
+import type { Signal } from "@/domain/types";
 import { BranchPanel } from "./panels/BranchPanel";
 import { CountUp } from "./CountUp";
 import { ProspectPanel } from "./panels/ProspectPanel";
@@ -193,6 +196,12 @@ function Overview({ view }: { view: AccountView }) {
       <div className="meter -mt-3" aria-hidden>
         <span style={{ width: `${health.score}%`, background: HEALTH_HEX[health.band] }} />
       </div>
+      {view.cues.reasons.length > 0 && (
+        <p className="-mt-3 text-[11.5px] text-paper-40 leading-relaxed">
+          <span className="text-paper-60">In the forest · </span>
+          {view.cues.reasons.join(" · ")}
+        </p>
+      )}
 
       {/* Commercial */}
       <section className="grid grid-cols-3 gap-3">
@@ -203,7 +212,7 @@ function Overview({ view }: { view: AccountView }) {
         <Figure
           label="Last touch"
           value={view.daysSince <= 1 ? (view.daysSince === 0 ? "Today" : "1 day") : `${view.daysSince} days`}
-          sub={view.daysSince > 30 ? "Going cold" : view.daysSince > 14 ? "Cooling" : "Recent"}
+          sub={`${view.daysSince > 30 ? "Going cold" : view.daysSince > 14 ? "Cooling" : "Recent"}${view.crm?.lastTouch ? " · from your tools" : ""}`}
           warn={view.daysSince > 14}
         />
       </section>
@@ -217,12 +226,15 @@ function Overview({ view }: { view: AccountView }) {
         </div>
         <h3 className="text-[15px] font-semibold leading-snug">{next.title}</h3>
         <p className="text-[12.5px] text-paper-60 leading-relaxed">{next.reason}</p>
+        {next.trigger && <SourceLine signal={next.trigger} />}
         {!demoActive && (
           <button type="button" className="btn btn-accent self-start mt-1" onClick={() => runActivity(account.id, next.activity)}>
             {next.cta}
           </button>
         )}
       </section>
+
+      {view.crm && <FromYourTools view={view} />}
 
       {/* Opportunities */}
       <section className="flex flex-col gap-2">
@@ -296,7 +308,8 @@ function Overview({ view }: { view: AccountView }) {
       )}
 
       <p className="text-[11px] text-paper-40 leading-relaxed">
-        {commercial.motion}. Illustrative account: people are fictional, CRM activity and dollar values are demo data.
+        {commercial.motion}. Illustrative account: the mapped people are fictional and CRM activity and dollar values are demo data, except what is
+        tagged Live (found on the web today) or comes from your connected tools.
       </p>
     </div>
   );
@@ -352,6 +365,7 @@ function Organization({ view }: { view: AccountView }) {
           );
         })}
       </LensGroup>
+      <PeopleFinder view={view} />
     </div>
   );
 }
@@ -359,9 +373,25 @@ function Organization({ view }: { view: AccountView }) {
 function Intelligence({ view }: { view: AccountView }) {
   const { account } = view;
   const score = computeStrategicScore(account.strategicScore);
-  const signals = useTerritoryStore((s) => s.signals).filter((x) => x.accountId === account.id);
+  const signals = view.signals.filter((x) => x.evidenceType !== "live");
+  const live = view.signals.filter((x) => x.evidenceType === "live");
   return (
     <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="eyebrow">Live signals · the web today</span>
+          {live.length > 0 && <span className="text-[11px] text-paper-40">{live.length} found</span>}
+        </div>
+        <IntelStatus accountId={account.id} />
+        {live.length > 0 && (
+          <ul className="flex flex-col gap-2 mt-1">
+            {live.map((s) => (
+              <SignalCard key={s.id} signal={s} />
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section className="flex flex-col gap-2">
         <span className="eyebrow">Thesis</span>
         <p className="text-[12.5px] text-paper-80 leading-relaxed">{account.thesis}</p>
@@ -386,27 +416,10 @@ function Intelligence({ view }: { view: AccountView }) {
       </section>
 
       <section className="flex flex-col gap-2">
-        <span className="eyebrow">Signals</span>
+        <span className="eyebrow">Territory signals</span>
         <ul className="flex flex-col gap-2">
           {[...signals].reverse().map((s) => (
-            <li key={s.id} className="surface-quiet p-3 flex flex-col gap-1.5">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[12.5px] font-medium leading-snug">{s.title}</span>
-                <EvidenceTag type={s.evidenceType} />
-              </div>
-              <p className="text-[12px] text-paper-60 leading-relaxed">{s.description}</p>
-              <span className="text-[11px] text-paper-40">
-                {s.date}
-                {s.sourceUrl && (
-                  <>
-                    {" · "}
-                    <a href={s.sourceUrl} target="_blank" rel="noreferrer" className="underline decoration-paper-20 hover:text-paper">
-                      {s.sourceLabel ?? "Source"}
-                    </a>
-                  </>
-                )}
-              </span>
-            </li>
+            <SignalCard key={s.id} signal={s} />
           ))}
         </ul>
       </section>
@@ -438,7 +451,16 @@ function Intelligence({ view }: { view: AccountView }) {
 }
 
 function ActivityTimeline({ view }: { view: AccountView }) {
-  const activities = useTerritoryStore((s) => s.activities).filter((a) => a.accountId === view.account.id);
+  const own = useTerritoryStore((s) => s.activities).filter((a) => a.accountId === view.account.id);
+  // Calls from a connected call recorder join the timeline at their real dates.
+  const calls = (view.crm?.calls ?? []).slice(0, 12).map((c, i) => ({
+    id: `call-${i}-${c.date}`,
+    accountId: view.account.id,
+    kind: "meeting" as const,
+    message: `Call: ${c.title}${c.participants ? ` · ${c.participants}` : ""}`,
+    timestamp: Date.parse(`${c.date}T12:00:00Z`),
+  }));
+  const activities = [...own, ...calls].sort((a, b) => a.timestamp - b.timestamp);
   const now = Date.now();
   return (
     <ol className="flex flex-col">
@@ -458,5 +480,111 @@ function ActivityTimeline({ view }: { view: AccountView }) {
         );
       })}
     </ol>
+  );
+}
+
+const LANE_LABEL = { buying: "Buying signal", hiring: "Hiring", leaders: "Leader post" } as const;
+const SENTIMENT_HEX = { positive: "var(--color-thriving)", negative: "var(--color-risk)", neutral: "var(--color-paper-40)" } as const;
+
+/** One signal with its evidence, and every source behind it as a link. */
+function SignalCard({ signal: s }: { signal: Signal }) {
+  const sources = s.sources?.length ? s.sources : s.sourceUrl ? [{ url: s.sourceUrl, label: s.sourceLabel ?? "Source" }] : [];
+  return (
+    <li className="surface-quiet p-3 flex flex-col gap-1.5">
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[12.5px] font-medium leading-snug">{s.title}</span>
+        <EvidenceTag type={s.evidenceType} />
+      </div>
+      {s.description && s.description !== s.title && <p className="text-[12px] text-paper-60 leading-relaxed line-clamp-3">{s.description}</p>}
+      <span className="text-[11px] text-paper-40 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        {s.lane && (
+          <>
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden className="dot" style={{ width: 5, height: 5, background: SENTIMENT_HEX[s.sentiment ?? "positive"] }} />
+              {LANE_LABEL[s.lane]}
+              {s.sentiment === "negative" ? " · headwind" : ""}
+            </span>
+            <span aria-hidden>·</span>
+          </>
+        )}
+        <span>{s.date}</span>
+        {sources.slice(0, 3).map((x) => (
+          <span key={x.url} className="inline-flex items-center gap-1.5 min-w-0">
+            <span aria-hidden>·</span>
+            <a href={x.url} target="_blank" rel="noreferrer" className="underline decoration-paper-20 hover:text-paper truncate max-w-[180px]">
+              {x.label}
+            </a>
+          </span>
+        ))}
+        {sources.length > 3 && <span>+{sources.length - 3} more</span>}
+      </span>
+    </li>
+  );
+}
+
+/** The source behind a recommendation, so the seller can check it before acting. */
+function SourceLine({ signal: s }: { signal: Signal }) {
+  if (!s.sourceUrl) return null;
+  return (
+    <p className="text-[11px] text-paper-40 flex items-center gap-1.5 -mt-1">
+      <EvidenceTag type={s.evidenceType} />
+      <span>{s.date} ·</span>
+      <a href={s.sourceUrl} target="_blank" rel="noreferrer" className="underline decoration-paper-20 hover:text-paper truncate">
+        {s.sourceLabel ?? "Source"}
+      </a>
+    </p>
+  );
+}
+
+/** What the seller's own tools know: owner, last touch, open opportunities, contacts, recent calls. */
+function FromYourTools({ view }: { view: AccountView }) {
+  const c = view.crm!;
+  const NAMES = { salesforce: "Salesforce", hubspot: "HubSpot", gong: "Gong", csv: "imported report" } as const;
+  const open = c.opportunities.slice(0, 4);
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="eyebrow">From your tools</span>
+        <span className="text-[11px] text-paper-40 truncate">{c.sources.map((x) => NAMES[x]).join(" · ")}</span>
+      </div>
+      <ul className="flex flex-col gap-1 text-[12px] text-paper-80">
+        {c.lastTouch && (
+          <li>
+            Last touch {c.lastTouch}
+            {c.owner ? ` · owner ${c.owner}` : ""}
+          </li>
+        )}
+        {open.map((o) => (
+          <li key={o.name} className="flex justify-between gap-2">
+            <span className="truncate">
+              {o.name}
+              {o.stage ? <span className="text-paper-40"> · {o.stage}</span> : null}
+            </span>
+            {o.amount ? <span className="num shrink-0">{formatMoney(o.amount)}</span> : null}
+          </li>
+        ))}
+        {c.contacts.length > 0 && (
+          <li className="text-paper-60">
+            {c.contacts.length} contact{c.contacts.length === 1 ? "" : "s"}:{" "}
+            {c.contacts
+              .slice(0, 3)
+              .map((p) => (p.title ? `${p.name} (${p.title})` : p.name))
+              .join(", ")}
+            {c.contacts.length > 3 ? "…" : ""}
+          </li>
+        )}
+        {c.calls[0] && (
+          <li className="text-paper-60">
+            Last call {c.calls[0].date}: {c.calls[0].url ? (
+              <a href={c.calls[0].url} target="_blank" rel="noreferrer" className="underline decoration-paper-20 hover:text-paper">
+                {c.calls[0].title}
+              </a>
+            ) : (
+              c.calls[0].title
+            )}
+          </li>
+        )}
+      </ul>
+    </section>
   );
 }
