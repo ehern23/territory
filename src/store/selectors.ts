@@ -332,5 +332,5 @@ export { formatMoney };
 // Development-only handle for runtime inspection.
 if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
   (window as unknown as { __accountView?: unknown }).__accountView = (id: string) =>
-    buildAccountView(useTerritoryStore.getState(), id);
+    buildAccountView({ ...useTerritoryStore.getState(), live: liveSignalsByAccount(useIntelStore.getState().byAccount) }, id);
 }

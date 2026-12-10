@@ -5,6 +5,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { LensGroup } from "./glass/Lens";
 import { FaunaIcon } from "./FaunaIcon";
 import { FAUNA, FAUNA_ORDER, abundanceLabel, useWildlifeStore, type FaunaId } from "@/store/useWildlifeStore";
+import { useBiomeStore } from "@/store/useBiomeStore";
+import { absentAnimals, castPlan, ecologyFor, monthOfDay, profileSources } from "@/data/ecology";
+import { SEASON_DAY, dayOfYear } from "@/three/sky/celestial";
 
 /** On touch screens the slider stays this long after the last touch. */
 const TOUCH_LINGER_MS = 4000;
@@ -34,8 +37,81 @@ export function WildlifePicker() {
           <FaunaCell key={id} id={id} active={fauna === id} onChoose={() => setFauna(id)} />
         ))}
       </LensGroup>
+      {fauna === "modern" && <EcologyNote />}
     </div>
   );
+}
+
+const ANIMAL_NAME: Record<string, string> = {
+  deer: "deer",
+  elk: "elk",
+  moose: "moose",
+  bison: "bison",
+  "black-bear": "black bears",
+  "grizzly-bear": "grizzlies",
+  wolf: "wolves",
+  "mountain-lion": "mountain lions",
+  rabbit: "rabbits",
+  squirrel: "squirrels",
+  "bald-eagle": "bald eagles",
+  osprey: "ospreys",
+  songbirds: "songbirds",
+  owl: "owls",
+  salmon: "salmon",
+};
+
+/** What the researched ecology of this biome puts in the scene, with its sources. */
+function EcologyNote() {
+  const biome = useBiomeStore((s) => s.biome);
+  const profile = ecologyFor(biome);
+  if (!profile) return null;
+  const plan = castPlan(profile, monthOfDay(SEASON_DAY ?? dayOfYear(new Date())));
+  const absent = absentAnimals(profile).map((k) => ANIMAL_NAME[k] ?? k);
+  const sources = profileSources(profile);
+  const canopy = profile.plants.items.filter((p) => p.layer === "canopy").map((p) => p.name.replace(/\s*\(.*?\)/g, ""));
+  return (
+    <details className="group text-[11.5px] text-paper-60 leading-relaxed">
+      <summary className="cursor-pointer list-none flex items-baseline justify-between gap-2 text-paper-40 hover:text-paper-80">
+        <span className="truncate">Modelled on the {profile.place}</span>
+        <span className="shrink-0 text-[10.5px]">
+          <span className="group-open:hidden">Who lives here ▾</span>
+          <span className="hidden group-open:inline">Hide ▴</span>
+        </span>
+      </summary>
+      <div className="flex flex-col gap-1.5 pt-2">
+        {plan.happening.length > 0 && (
+          <ul className="flex flex-col gap-0.5">
+            {plan.happening.map((h) => (
+              <li key={h}>· {h}</li>
+            ))}
+          </ul>
+        )}
+        {absent.length > 0 && <p>Not found here, so not shown: {absent.join(", ")}.</p>}
+        {canopy.length > 0 && <p>Canopy: {canopy.slice(0, 5).join(", ")}.</p>}
+        <p className="text-paper-40">
+          Researched with Exa on {profile.researchedAt} from {sources.length} sources
+          {profile.corrections.length > 0 ? `; ${profile.corrections.length} answers checked and corrected` : ""}:{" "}
+          {sources.slice(0, 4).map((s, i) => (
+            <span key={s.url}>
+              {i > 0 && ", "}
+              <a href={s.url} target="_blank" rel="noreferrer" className="underline decoration-paper-20 hover:text-paper">
+                {hostOf(s.url)}
+              </a>
+            </span>
+          ))}
+          {sources.length > 4 && ` and ${sources.length - 4} more`}.
+        </p>
+      </div>
+    </details>
+  );
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "source";
+  }
 }
 
 function FaunaCell({ id, active, onChoose }: { id: FaunaId; active: boolean; onChoose: () => void }) {

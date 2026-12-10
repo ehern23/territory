@@ -1,4 +1,4 @@
-import type { Signal } from "./types";
+import type { Signal, SignalType } from "./types";
 import { recencyFactor } from "./intel";
 
 /**
@@ -8,9 +8,11 @@ import { recencyFactor } from "./intel";
  * one meaning each, so the forest stays legible:
  *
  * - `flush`: fresh light-green growth at the crown tips. Recent buying intent
- *   or hiring (positive signals in the last few weeks).
+ *   (funding, a vendor evaluation, a new executive, an acquisition, an AI or
+ *   platform initiative, a hiring push) in the last few weeks. Hiring alone
+ *   is not enough: large companies always have open roles.
  * - `chorus`: songbirds perched in the crown and birdsong near it. Follows
- *   flush, plus a little for any healthy, active account.
+ *   flush, plus a little for other good news and for any healthy, active account.
  * - `hush`: the glade goes quiet: fewer animals and no birds. The account is
  *   going cold (a month or more without a touch and nothing new outside).
  *
@@ -34,7 +36,31 @@ export interface CueInput {
 }
 
 const DAY = 86_400_000;
-const STRENGTH = { strong: 1, moderate: 0.6, weak: 0.3 } as const;
+const STRENGTH = { strong: 1, moderate: 0.45, weak: 0.1 } as const;
+
+/**
+ * Kinds of news that mean someone may be about to buy. Everything else that is
+ * good news (launches, partnerships, results, leaders' posts) is momentum: it
+ * adds a little birdsong but no new growth, because large companies publish
+ * it every week.
+ */
+export const BUYING_INTENT: ReadonlySet<SignalType> = new Set<SignalType>([
+  "funding",
+  "vendor-evaluation",
+  "executive-change",
+  "acquisition",
+  "ai-initiative",
+  "platform-migration",
+  "finance-transformation",
+  "developer-productivity",
+  "hiring-surge",
+  "engineering-hub",
+  "competitive-displacement",
+]);
+
+/** Fresh buying intent below this raises no new growth; at FLUSH_FULL the crown is in full flush. */
+export const FLUSH_FROM = 0.5;
+export const FLUSH_FULL = 1.8;
 
 /** Signals newer than this can raise new growth. */
 export const FLUSH_WINDOW_DAYS = 45;
@@ -57,30 +83,32 @@ function age(s: Signal, now: number): number {
 
 export function forestCues({ signals, daysSince, health, now }: CueInput): ForestCues {
   let intent = 0;
+  let momentum = 0;
   let headwind = 0;
   let best: Signal | null = null;
   let bestV = 0;
   for (const s of signals) {
     const a = age(s, now);
     if (a > FLUSH_WINDOW_DAYS) continue;
-    const v = STRENGTH[s.strength] * recencyFactor(a, 18);
+    const v = STRENGTH[s.strength] * recencyFactor(a, 14);
     if (s.sentiment === "negative") headwind += v;
-    else if (s.sentiment !== "neutral") {
+    else if (s.sentiment === "neutral") continue;
+    else if (BUYING_INTENT.has(s.type)) {
       intent += v;
       if (v > bestV) {
         bestV = v;
         best = s;
       }
-    }
+    } else momentum += v;
   }
-  // Two strong, fresh positives saturate; a headwind takes the shine off.
-  const flush = clamp01(intent / 1.6 - headwind * 0.35);
+  // One strong, fresh buying signal starts new growth; two or three bring a full flush. A headwind takes the shine off.
+  const flush = clamp01(smoothstep(FLUSH_FROM, FLUSH_FULL, intent) - headwind * 0.35);
 
   const cold = smoothstep(COLD_AFTER_DAYS - 6, COLD_AFTER_DAYS + 30, daysSince);
   const hush = clamp01(cold * (1 - flush * 1.2) + (health < 30 ? 0.25 : 0));
 
   const lively = clamp01((health - 40) / 50);
-  const chorus = clamp01((0.15 + 0.85 * flush) * (0.5 + 0.5 * lively) * (1 - hush));
+  const chorus = clamp01((0.15 + 0.7 * flush + 0.15 * clamp01(momentum)) * (0.5 + 0.5 * lively) * (1 - hush));
 
   const reasons: string[] = [];
   if (flush >= 0.15 && best) reasons.push(`New growth: ${best.title}`);

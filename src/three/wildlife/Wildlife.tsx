@@ -19,6 +19,9 @@ import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, MOOSE, RAPTOR, STRIDER
 import { Flock } from "./flyers";
 import { Jellyfish, Octopi, type FloaterHome } from "./floaters";
 import { Salmon } from "./salmon";
+import { BearFishing, EagleNest } from "./ecologyBehaviours";
+import { castPlan, ecologyFor, monthOfDay, type CastPlan, type VisitorKey } from "@/data/ecology";
+import { SEASON_DAY, dayOfYear } from "../sky/celestial";
 
 /**
  * Life in the forest. Three casts share the same glades and sky, chosen in
@@ -434,11 +437,50 @@ function times(n: number) {
   return Array.from({ length: Math.max(0, n) }, (_, c) => c);
 }
 
+/** Today's visitors by ecology key, sized as the original cast. */
+const VISITOR_SPECIES: Record<VisitorKey, { species: Species; scale: number }> = {
+  wolf: { species: WOLF, scale: 1.45 },
+  moose: { species: MOOSE, scale: 1.45 },
+  bison: { species: BISON, scale: 1.3 },
+  "black-bear": { species: BLACK_BEAR, scale: 1.3 },
+  elk: { species: ELK, scale: 1.5 },
+};
+
+/** The month the scene shows: the sky is pinned to the equinox unless the calendar is followed. */
+function sceneMonth() {
+  return monthOfDay(SEASON_DAY ?? dayOfYear(new Date()));
+}
+
+/**
+ * Who appears, from the biome's researched ecology profile (data/ecology):
+ * animals the research found absent stay away, and seasonal behaviours
+ * appear in their months. Biomes without a profile keep the designed cast.
+ */
+function usePlan(biome: BiomeId): CastPlan | null {
+  return useMemo(() => {
+    const profile = ecologyFor(biome);
+    return profile ? castPlan(profile, sceneMonth()) : null;
+  }, [biome]);
+}
+
 function ModernCast({ glades, biome, isTouch, m, moods }: CastProps & { biome: BiomeId }) {
   const redwood = biome === "redwood";
+  const plan = usePlan(biome);
+  const visitors = useMemo(
+    () =>
+      plan
+        ? plan.visitors.map((v) => ({ species: VISITOR_SPECIES[v.key].species, weight: v.weight, scale: VISITOR_SPECIES[v.key].scale }))
+        : redwood
+          ? VISITORS.redwood
+          : VISITORS.mountain,
+    [plan, redwood],
+  );
   const near = useMemo(() => glades.map((g) => g.home), [glades]);
-  const songA = scaled(isTouch ? 10 : 18, m);
-  const songB = scaled(isTouch ? 7 : 12, m);
+  const passage = plan?.songbirdPassage ? 1.35 : 1;
+  const songA = scaled((isTouch ? 10 : 18) * passage, m);
+  const songB = scaled((isTouch ? 7 : 12) * passage, m);
+  const salmon = !plan || plan.salmonRun ? scaled(isTouch ? 2 : 4, m) : 0;
+  const treesKey = `${biome}:${glades.map((g) => g.id).join(",")}`;
   return (
     <group>
       {glades.map((g) => {
@@ -465,14 +507,16 @@ function ModernCast({ glades, biome, isTouch, m, moods }: CastProps & { biome: B
           </group>
         );
       })}
-      <Visitors key={biome} list={redwood ? VISITORS.redwood : VISITORS.mountain} seed={4242} />
-      {m >= 2 && <Visitors key={`${biome}-2`} list={redwood ? VISITORS.redwood : VISITORS.mountain} seed={4343} />}
+      {visitors.length > 0 && <Visitors key={biome} list={visitors} seed={4242} />}
+      {m >= 2 && visitors.length > 0 && <Visitors key={`${biome}-2`} list={visitors} seed={4343} />}
       {songA > 0 && <Flock key={`s1-${songA}`} kind="songbird" seed={1} center={V(-80, 0, -120)} radius={260} height={190} count={songA} />}
       {songB > 0 && <Flock key={`s2-${songB}`} kind="songbird" seed={2} center={V(180, 0, 120)} radius={160} height={150} count={songB} />}
       {m >= 0.3 && <Flock kind="eagle" seed={3} center={V(40, 0, -200)} radius={230} height={230} count={1} scale={2.4} speed={0.035} spread={0} />}
       {!isTouch && m >= 0.7 && <Flock kind="eagle" seed={4} center={V(-220, 0, 60)} radius={150} height={200} count={1} scale={2.4} speed={0.045} spread={0} />}
       {m >= 1.8 && <Flock kind="eagle" seed={5} center={V(260, 0, -320)} radius={180} height={240} count={1} scale={2.4} speed={0.04} spread={0} />}
-      {scaled(isTouch ? 2 : 4, m) > 0 && <Salmon key={`salmon-${scaled(isTouch ? 2 : 4, m)}`} near={near} max={scaled(isTouch ? 2 : 4, m)} />}
+      {salmon > 0 && <Salmon key={`salmon-${salmon}`} near={near} max={salmon} />}
+      {plan?.bearFishing && m > 0 && <BearFishing key={`bear-${treesKey}`} near={near} />}
+      {plan?.eagleNest && m > 0 && <EagleNest key={`nest-${treesKey}`} nesting={plan.eaglesNesting} />}
     </group>
   );
 }

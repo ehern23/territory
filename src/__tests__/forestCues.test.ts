@@ -40,9 +40,18 @@ describe("signal → forest mapping", () => {
   });
 
   it("decays with age: last week's news outweighs last month's", () => {
-    const week = forestCues({ ...base, signals: [sig({ date: day(7), strength: "moderate" })] });
-    const month = forestCues({ ...base, signals: [sig({ date: day(35), strength: "moderate" })] });
+    const week = forestCues({ ...base, signals: [sig({ type: "funding", date: day(3) }), sig({ type: "ai-initiative", date: day(7) })] });
+    const month = forestCues({ ...base, signals: [sig({ type: "funding", date: day(30) }), sig({ type: "ai-initiative", date: day(35) })] });
     expect(week.flush).toBeGreaterThan(month.flush);
+  });
+
+  it("routine hiring or good press alone is not new growth (big companies always have both)", () => {
+    const hiring = forestCues({ ...base, signals: [sig({ strength: "moderate" })] });
+    const press = forestCues({ ...base, signals: [sig({ type: "product-launch" }), sig({ type: "market-expansion" })] });
+    expect(hiring.flush).toBe(0);
+    expect(press.flush).toBe(0);
+    // …but good press still brings a few more birds.
+    expect(press.chorus).toBeGreaterThan(forestCues({ ...base, signals: [] }).chorus);
   });
 
   it("headwinds take the shine off and do not create growth", () => {

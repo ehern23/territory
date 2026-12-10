@@ -60,7 +60,7 @@ export function liveSignalsByAccount(byAccount: Record<string, AccountIntel>): R
 /* Today's browser cache                                                     */
 /* ------------------------------------------------------------------------ */
 
-const CACHE_KEY = "territory.intel.v1";
+const CACHE_KEY = "territory.intel.v2";
 
 interface CacheFile {
   day: string;

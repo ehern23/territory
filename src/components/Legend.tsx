@@ -59,7 +59,7 @@ export function Legend({ onClose }: { onClose: () => void }) {
       </Row>
       <Row
         title="New growth = fresh intent"
-        body="Light-green tips across the crown: buying signals or new roles in the last few weeks. Brightest on the limb the news is about."
+        body="Light-green tips across the crown: fresh buying intent in the last few weeks (funding, a vendor evaluation, a new executive, an acquisition, an AI or platform push, a hiring push). Brightest on the limb the news is about."
       >
         <span className="dot" style={{ background: "#b5dc6e", boxShadow: "0 0 6px #b5dc6e" }} />
       </Row>

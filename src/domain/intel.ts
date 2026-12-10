@@ -364,7 +364,9 @@ function hiringSignal(account: IntelAccount, hits: WebHit[], now: number): Signa
   const roles = [...new Set(postings.map((h) => roleTitle(h.title ?? "", account.name)).filter(Boolean))];
   const n = postings.length;
   const newest = postings.map((h) => ageInDays(h.publishedDate, now)).filter((a): a is number => a !== null).sort((a, b) => a - b)[0] ?? 30;
-  const weight = n >= 6 ? 0.85 : n >= 3 ? 0.7 : 0.5;
+  // Large companies always have open roles, so postings alone are at most a
+  // moderate signal; the hiring lane's query already leans to the seller's field.
+  const weight = n >= 6 ? 0.6 : n >= 3 ? 0.5 : 0.35;
   const shown = roles.slice(0, 3).join(" · ");
   return [
     {

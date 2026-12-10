@@ -20,6 +20,8 @@ export interface Ambience {
   life: number;
   /** Birdsong from the accounts in view, 0-1 (see domain/forestCues); 0.5 is neutral. */
   chorus: number;
+  /** The elk rut is on in this forest (from its ecology profile): now and then a bull bugles. */
+  rut: boolean;
 }
 
 let ctx: AudioContext | null = null;
@@ -29,7 +31,7 @@ let windFilter: BiquadFilterNode | null = null;
 let rainGain: GainNode | null = null;
 let gustTimer = 0;
 let callTimer = 0;
-let ambience: Ambience = { night: false, wind: 0.2, rain: 0, life: 0.5, chorus: 0.5 };
+let ambience: Ambience = { night: false, wind: 0.2, rain: 0, life: 0.5, chorus: 0.5, rut: false };
 
 const MASTER = 0.9;
 
@@ -160,6 +162,17 @@ function bird() {
   }
 }
 
+/** A bull elk's bugle from across the valley: a low grunt that climbs to a long, high whistle and falls away. */
+function bugle() {
+  if (!ctx) return;
+  const t = ctx.currentTime + 0.02;
+  const pan = Math.random() * 1.4 - 0.7;
+  const loud = 0.008 + Math.random() * 0.004;
+  envTone(220, t, 0.35, loud * 0.6, { to: 520, pan });
+  envTone(900, t + 0.3, 1.1, loud, { to: 1650, pan });
+  envTone(1650, t + 1.35, 0.7, loud * 0.7, { to: 700, pan });
+}
+
 /** Two low notes from far off. */
 function owl() {
   if (!ctx) return;
@@ -174,7 +187,8 @@ function call() {
   if (ctx && life > 0) {
     if (ambience.night) {
       if (Math.random() < 0.5) owl();
-    } else if (ambience.rain < 0.6 && Math.random() < 0.3 + 1.4 * ambience.chorus) bird();
+    } else if (ambience.rut && ambience.rain < 0.6 && Math.random() < 0.08) bugle();
+    else if (ambience.rain < 0.6 && Math.random() < 0.3 + 1.4 * ambience.chorus) bird();
   }
   // More life, more voices; nothing at all when the slider is empty.
   // Accounts with fresh news sing more; a cold account's glade is nearly silent.
