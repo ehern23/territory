@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { buildAccountView, summarize } from "@/store/selectors";
 import { DEMO_BEATS, applyDemoStep, beatTitle, demoPlan, lastMeetingAt } from "@/components/demo/script";
-import { DEFAULT_PROFILE, archetypeProfile, archetypeSeeds, presetById } from "@/data/profiles";
+import { DEFAULT_PROFILE, STARTER_PROFILE, archetypeProfile, archetypeSeeds, presetById, resolveTerritory } from "@/data/profiles";
 import { accountIds, accountPosition, accountSlotIndex } from "@/three/layout";
 import { researchToTerritory, type ResearchOutput } from "@/data/profiles/research";
 import { POST } from "@/app/api/territory/route";
@@ -11,12 +11,28 @@ const S = () => useTerritoryStore.getState();
 const view = (id: string) => buildAccountView(S(), id)!;
 const total = () => summarize(S().accounts.map((a) => view(a.id)));
 const stripe = presetById("stripe")!;
+const VERCEL = presetById("vercel")!.profile;
 
 beforeEach(() => {
-  S().loadProfile(DEFAULT_PROFILE, null, { persist: false, announce: false });
+  S().loadProfile(VERCEL, null, { persist: false, announce: false });
 });
 afterAll(() => {
   S().loadProfile(DEFAULT_PROFILE, null, { persist: false, announce: false });
+});
+
+describe("starter territory", () => {
+  it("is the neutral default: no seller, household-name targets", () => {
+    expect(DEFAULT_PROFILE).toBe(STARTER_PROFILE);
+    const t = resolveTerritory(STARTER_PROFILE);
+    expect(t.territory.accounts.map((a) => a.name)).toEqual(["Nike", "Delta Air Lines", "Disney", "Marriott", "Target", "Spotify", "FedEx", "Starbucks"]);
+    expect(JSON.stringify(t.territory).toLowerCase()).not.toContain("vercel");
+  });
+
+  it("restores from a saved profile without seeds", () => {
+    S().loadProfile({ ...STARTER_PROFILE, role: "SDR" }, null, { persist: false });
+    expect(S().accounts[0].name).toBe("Nike");
+    expect(S().profile.role).toBe("SDR");
+  });
 });
 
 describe("loadProfile", () => {
@@ -67,7 +83,7 @@ describe("loadProfile", () => {
   it("returns to the untouched Vercel territory", () => {
     const before = JSON.stringify(total());
     S().loadProfile(stripe.profile, null, { persist: false });
-    S().loadProfile(DEFAULT_PROFILE, null, { persist: false });
+    S().loadProfile(VERCEL, null, { persist: false });
     expect(S().accounts.map((a) => a.id)).toEqual(["jpmc", "walmart", "disney", "amex", "nike", "starbucks", "marriott", "ford"]);
     expect(JSON.stringify(total())).toBe(before);
   });
@@ -87,6 +103,7 @@ describe("loadProfile", () => {
 
 describe("guided demo for any seller", () => {
   const sellers = [
+    ["starter", () => S().loadProfile(STARTER_PROFILE, null, { persist: false })],
     ["stripe", () => S().loadProfile(stripe.profile, null, { persist: false })],
     ["ramp", () => S().loadProfile(presetById("ramp")!.profile, null, { persist: false })],
     ["archetype", () => S().loadProfile(archetypeProfile("Northwind Security", "AE"), archetypeSeeds("security"), { persist: false })],

@@ -18,7 +18,9 @@ Territory turns a seller's accounts into a forest you can read at a glance. Ever
 
 It is a working, data-driven 3D product rather than a mock-up. Every visual state is derived from a consistent account / stakeholder / opportunity model, and every sample sales action changes that model.
 
-> Illustrative Vercel Majors territory. Company research is public and labelled **verified** or **inference**. People, CRM activity and dollar values are fictional **demo** data.
+A first visit greets you, opens on a neutral example territory and asks where you sell; name any company (or pick one of the example sellers, such as Stripe, Anthropic or Vercel) and the forest regrows around that seller's ideal customers.
+
+> Every territory is illustrative. Target companies are real; their organisations are researched and labelled, or generated and labelled as such. People, CRM activity and dollar values are fictional **demo** data.
 
 ---
 
@@ -100,7 +102,7 @@ Press **Guided demo**. Use **→ / Space** to advance, **←** to go back, **Esc
 | --- | --- | --- | --- |
 | 1 · The territory | Grown, not listed | Establishing view of eight accounts | "CRM data turned into an ecosystem: height is potential, canopy is health, fruit is pipeline." |
 | | Health is visible | Overview with mixed health | "You can see which accounts are going quiet before anyone opens a report." |
-| 2 · Account intelligence | JPMorganChase | Camera flies to the tree; the intelligence panel opens | "Tier 1, $6.5M potential, health and its drivers, stakeholders, pipeline, and a recommended next action, all from the same model that grows the tree." |
+| 2 · Account intelligence | The flagship account | Camera flies to the tree; the intelligence panel opens | "Tier 1, its potential, health and its drivers, stakeholders, pipeline, and a recommended next action, all from the same model that grows the tree." |
 | | Org as branches | Focus on Enterprise Technology | "Limbs are business units. The bare limb is dormant on purpose: not all whitespace is worth seller time." |
 | 3 · Changing health | 75 quiet days | Neglect simulated; the crown yellows and thins | "Recency collapses, relationships cool, health drops from 89 to 30." |
 | 4 · Opportunity creation | One executive meeting | Meeting with the VP of Engineer's Platform | "Health recovers and a $3.2M expansion buds on the limb." |

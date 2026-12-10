@@ -4,7 +4,7 @@ import type { Territory } from "@/domain/types";
 import { territory as vercelTerritory } from "../index";
 import { COMMERCIAL as VERCEL_COMMERCIAL } from "../commercial";
 import { buildTerritoryFromProfile } from "./build";
-import { archetypeProfile, archetypeSeeds, classifySeller } from "./archetypes";
+import { STARTER_ID, STARTER_PROFILE, archetypeProfile, archetypeSeeds, classifySeller, starterSeeds } from "./archetypes";
 import { vercel } from "./presets/vercel";
 import { stripe } from "./presets/stripe";
 import { ramp } from "./presets/ramp";
@@ -16,19 +16,20 @@ import { datadog } from "./presets/datadog";
 import { snowflake } from "./presets/snowflake";
 
 export { buildTerritoryFromProfile } from "./build";
-export { ARCHETYPE_LABEL, archetypeProfile, archetypeSeeds, classifySeller } from "./archetypes";
+export { ARCHETYPE_LABEL, STARTER_ID, STARTER_PROFILE, archetypeProfile, archetypeSeeds, classifySeller, starterSeeds } from "./archetypes";
 
 /** Curated sellers, in the order the onboarding card suggests them. */
 export const PRESETS: SellerPreset[] = [vercel, stripe, ramp, anthropic, openai, cursor, cognition, datadog, snowflake];
 
-export const DEFAULT_PROFILE: SellerProfile = vercel.profile;
+/** A first visit opens on a neutral starter territory until the viewer names their company. */
+export const DEFAULT_PROFILE: SellerProfile = STARTER_PROFILE;
 
 /** Everything the store needs for one seller. */
 export interface ActiveTerritory {
   profile: SellerProfile;
   territory: Territory;
   commercial: Record<string, AccountCommercial>;
-  /** Seeds behind a generated territory (absent for the hand-built default). */
+  /** Seeds behind a generated territory (absent for the hand-built Vercel territory). */
   seeds?: AccountSeed[];
 }
 
@@ -62,7 +63,11 @@ export function resolveTerritory(profile: SellerProfile, seeds?: AccountSeed[]):
   if (profile.id === vercel.profile.id && !seeds?.length) {
     return { profile, territory: vercelTerritory, commercial: VERCEL_COMMERCIAL };
   }
-  const resolved = seeds?.length ? seeds : (presetById(profile.id)?.seeds ?? archetypeSeeds(profile.archetype));
+  const resolved = seeds?.length
+    ? seeds
+    : profile.id === STARTER_ID
+      ? starterSeeds()
+      : (presetById(profile.id)?.seeds ?? archetypeSeeds(profile.archetype));
   const built = buildTerritoryFromProfile(profile, resolved);
   return { profile, territory: built.territory, commercial: built.commercial, seeds: resolved };
 }

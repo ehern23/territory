@@ -390,6 +390,39 @@ function templateSeeds(t: Template, archetype: SellerArchetype): AccountSeed[] {
 }
 
 /** Eight target seeds for an archetype. Deterministic. */
+/**
+ * The starter territory a first visit opens on, before the viewer names their
+ * company: no seller at all, eight household names, and the general B2B
+ * archetype's organisations. Choosing a company replaces it.
+ */
+export const STARTER_ID = "starter";
+
+export const STARTER_PROFILE: SellerProfile = {
+  id: STARTER_ID,
+  company: "Your company",
+  productName: "Your platform",
+  product: "Your company's platform",
+  category: COPY.generic.category,
+  role: "AE",
+  territoryLabel: "example",
+  motion: COPY.generic.motion,
+  icp: COPY.generic.icp,
+  valueProps: COPY.generic.valueProps,
+  personas: COPY.generic.personas,
+  archetype: "generic",
+  source: "archetype",
+};
+
+const STARTER_TEMPLATE: Template = {
+  ...TEMPLATES.generic!,
+  plays: ["Pilot in operations", "Enterprise-wide rollout"],
+  targets: [["Nike", "Apparel & footwear"], ["Delta Air Lines", "Airlines"], ["Disney", "Media & entertainment"], ["Marriott", "Hospitality"], ["Target", "Retail"], ["Spotify", "Audio streaming"], ["FedEx", "Logistics"], ["Starbucks", "Restaurants"]],
+};
+
+export function starterSeeds(): AccountSeed[] {
+  return templateSeeds(STARTER_TEMPLATE, "generic");
+}
+
 export function archetypeSeeds(archetype: SellerArchetype): AccountSeed[] {
   const borrowed = BORROW[archetype];
   if (borrowed) return debrand(borrowed);

@@ -9,6 +9,7 @@ import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { useAccountView } from "@/store/selectors";
 import { applyDemoStep } from "./demo/script";
 import { Legend } from "./Legend";
+import { STARTER_ID } from "@/data/profiles";
 
 export function TopBar() {
   const mode = useTerritoryStore((s) => s.mode);
@@ -139,12 +140,14 @@ export function TopBar() {
   );
 }
 
-/** "Selling for Vercel ▾": who the territory is for; reopens onboarding. */
+/** "Selling for Stripe ▾" (or "Choose your company ▾" on the starter territory); reopens onboarding. */
 function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?: "chip" | "subtitle" }) {
   const profile = useTerritoryStore((s) => s.profile);
   const research = useTerritoryStore((s) => s.research);
   const open = useTerritoryStore((s) => s.onboardingOpen);
   const researching = research.status === "researching" && research.company === profile.company;
+  const starter = profile.id === STARTER_ID;
+  const label = researching ? `Researching ${profile.company}'s ICP. Change seller` : starter ? "Choose your company" : `Selling for ${profile.company}. Change seller`;
   const toggle = () => {
     const s = useTerritoryStore.getState();
     if (s.mode === "account") s.returnToForest();
@@ -152,7 +155,7 @@ function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?:
     if (!s.introDone) s.setIntroDone();
   };
   if (variant === "subtitle") {
-    // Under the wordmark on a phone: "Selling for Vercel ▾", or just "Vercel ▾" when narrow.
+    // Under the wordmark on a phone: "Selling for Stripe ▾", or just "Stripe ▾" when narrow.
     return (
       <button
         type="button"
@@ -160,13 +163,19 @@ function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?:
         onClick={toggle}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={researching ? `Researching ${profile.company}'s ICP. Change seller` : `Selling for ${profile.company}. Change seller`}
+        aria-label={label}
         title={`${profile.product} · ${profile.role}`}
       >
         {researching && <span className="research-dot" aria-hidden />}
         <span className="truncate">
-          <span className="text-paper-60 max-[379px]:hidden">{researching ? "Researching " : "Selling for "}</span>
-          {profile.company}
+          {starter && !researching ? (
+            "Choose your company"
+          ) : (
+            <>
+              <span className="text-paper-60 max-[379px]:hidden">{researching ? "Researching " : "Selling for "}</span>
+              {profile.company}
+            </>
+          )}
         </span>
         <span aria-hidden className="text-paper-40 text-[9px]">▾</span>
       </button>
@@ -180,7 +189,7 @@ function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?:
       onClick={toggle}
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label={researching ? `Researching ${profile.company}'s ICP. Change seller` : `Selling for ${profile.company}. Change seller`}
+      aria-label={label}
       title={`${profile.product} · ${profile.role}`}
     >
       {researching && <span className="research-dot" aria-hidden />}
@@ -193,7 +202,9 @@ function SellerChip({ compact, variant = "chip" }: { compact: boolean; variant?:
           transition={{ duration: 0.2 }}
           className="truncate leading-[1.4] max-w-[150px] sm:max-w-[260px]"
         >
-          {compact ? (
+          {starter && !researching ? (
+            compact ? "Your company" : "Choose your company"
+          ) : compact ? (
             profile.company
           ) : researching ? (
             <>Researching {profile.company}&rsquo;s ICP…</>

@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { buildAccountView, summarize } from "@/store/selectors";
 import { DEMO_BEATS, applyDemoStep } from "@/components/demo/script";
+import { presetById } from "@/data/profiles";
 
 const S = () => useTerritoryStore.getState();
 const view = (id: string) => buildAccountView(S(), id)!;
 
+// These cases use the hand-built Vercel territory's flagship, JPMorganChase.
 beforeEach(() => {
+  if (S().profile.id !== "vercel") S().loadProfile(presetById("vercel")!.profile, null, { persist: false, announce: false });
   S().resetDemo();
 });
 
