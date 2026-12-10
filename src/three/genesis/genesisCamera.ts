@@ -43,8 +43,8 @@ export function genesisKeys({ overview, hero, flagship }: GenesisShots): CameraK
   const glade = flagship.clone().add(off);
   glade.y = terrainHeight(glade.x, glade.z) + 1.0;
   return [
-    { t: 0, target: centre, distance: 2550, polar: 0.4, azimuth: end + 0.3 },
-    { t: 5.6, target: centre, distance: 2320, polar: 0.62, azimuth: end + 0.16 },
+    { t: 0, target: centre, distance: 4300, polar: 0.32, azimuth: end + 0.3 },
+    { t: 5.6, target: centre, distance: 3000, polar: 0.6, azimuth: end + 0.16 },
     { t: 10.2, target: new THREE.Vector3(centre.x, 150, centre.z - 330), distance: 1740, polar: 1.13, azimuth: end - 0.08 },
     { t: 14.5, target: glade, distance: 15, polar: 1.37, azimuth: gladeAz },
     { t: 17.3, target: flagship.clone().add(new THREE.Vector3(0, 14, 0)), distance: 86, polar: 1.12, azimuth: hero.azimuth + 0.22 },

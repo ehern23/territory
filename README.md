@@ -67,7 +67,11 @@ Every animal is procedural (`src/three/wildlife`): walkers share a small rig who
 
 The territory keeps the seller's own clock. The sun rises in the east as their morning starts and sets in the west, the moon follows with its real phase, and at night the sky fills with stars and the Milky Way while fireflies drift over the clearings. The season is fixed at the equinox (twelve hours of daylight, golden hour around 5:30 pm all year), so an evening visit is golden in November and in June alike. The intro greets them for the sky they are looking at: open it at dawn and the territory is waking up with you.
 
-The establishing shot follows the light too. It opens level with the treetops, looking at the flagship account from the far side of the sun (or moon), so the giant stands rim-lit against a glowing sky, then cranes up and round to the overview.
+### The opening: genesis
+
+A first visit watches the territory build itself, in about 28 seconds. The page starts white. Tectonic plates slide in and lock together, and the ranges heave up along their seams, glowing with molten rock. Three peaks erupt, and the ash darkens the bare crust into soil. The first flowers open around the camera, a meadow follows, then grass and ferns, while rivers and the lake fill. Saplings spread out from the valley floor into a forest. Last come the account trees, the flagship first and then the rest across the valley, each shooting up and coming into leaf. The camera follows one unbroken path, from high over the white page down into the first glade and out again. Its last leg is the establishing shot: level with the treetops, looking at the flagship from the far side of the sun (or moon) so the giant stands rim-lit against a glowing sky, then craning up and round to the overview, where the app rests. The world is built in daylight and the sky turns to the visitor's own hour as the forest grows. The greeting arrives with the accounts.
+
+Any click, key, scroll or **Skip intro** finishes the film in about a second. Returning visitors get a seven-second version (the forest and accounts growing in), and with reduced motion the finished territory simply clears from white while the greeting reads. Everything runs from one clock through shared shader uniforms (`src/three/genesis`), so nothing extra is built and the end state is exactly the normal scene.
 
 Weather comes from a deterministic forecast in three-hour blocks: clear, fair, cloudy, overcast, rain, thunderstorms with lightning and storm wind, and morning mist. Everyone opening the territory at the same hour shares the same sky.
 
@@ -139,6 +143,8 @@ QA URL flags (development):
 | `?weather=storm` | Pin the weather (`clear`, `fair`, `cloudy`, `overcast`, `rain`, `storm`, `mist`) |
 | `?biome=redwood` | Start in a given forest |
 | `?fauna=cretaceous` | Start with a given wildlife cast (`modern`, `cretaceous`, `alien`) |
+| `?genesis=full` | Which opening plays: `full` (the first-visit film), `short` (the returning-visitor version) or `off`. Without it, a first visit gets `full` and later visits `short` |
+| `?genesisAt=12.5` | Hold the film at that second (with `?genesis=full`), for screenshots in slow browsers |
 | `?abundance=1` | How much wildlife, `0` (none) to `1` (abundant); `0.5` is the cast as designed. Also the slider under the chosen wildlife icon |
 | `?aurora=always` | Northern lights mode (`rare`, `always`, `off`) |
 | `?glass=frosted` / `?glass=clear` | Heavier frosted glass instead of the default clear glass; remembered on the device until switched back |

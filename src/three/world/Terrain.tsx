@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { WATERFALLS, terrainHeight } from "../layout";
@@ -10,7 +11,7 @@ import { getRockTextures } from "./rockTexture";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
 import { floraGlobals } from "../flora/floraMaterials";
 import { GEN_PLATE_GLSL, genesisUniforms } from "../genesis/genesisState";
-import { useGenesisStore } from "@/store/useGenesisStore";
+import { genesis } from "../genesis/genesisState";
 
 /**
  * One terrain mesh from the forest floor to the far ranges.
@@ -367,14 +368,20 @@ export function Terrain() {
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => () => geometry.forEach((g) => g.dispose()), [geometry]);
 
-  // While plates travel, a tile is nowhere near its bounds.
-  const building = useGenesisStore((s) => s.running);
+  // While the genesis plates travel a tile is nowhere near its bounds, so it
+  // is drawn regardless; once they lock, the ground is inside them again.
+  const group = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const cull = !genesis.running || genesis.frame.plates >= 1;
+    const g = group.current;
+    if (g && g.children[0] && g.children[0].frustumCulled !== cull) for (const m of g.children) m.frustumCulled = cull;
+  });
   return (
-    <>
+    <group ref={group}>
       {geometry.map((g, i) => (
-        <mesh key={i} geometry={g} material={material} receiveShadow frustumCulled={!building} raycast={() => undefined} />
+        <mesh key={i} geometry={g} material={material} receiveShadow raycast={() => undefined} />
       ))}
-    </>
+    </group>
   );
 }
 

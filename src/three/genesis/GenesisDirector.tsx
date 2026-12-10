@@ -73,7 +73,8 @@ export function GenesisDirector() {
       c.rate = Math.max(c.rate, (c.end - c.t) / SKIP_SECONDS);
       if (mode === "full") markGenesisSeen();
     }
-    if (!waiting || c.skipping) c.t = Math.min(c.end, c.t + Math.min(rawDt, 0.05) * c.rate);
+    // Playback never jumps a beat on a slow frame; a skip keeps to the wall clock however slow the device is.
+    if (!waiting || c.skipping) c.t = Math.min(c.end, c.t + Math.min(rawDt, c.skipping ? 0.25 : 0.05) * c.rate);
     if (HOLD_AT !== null && !c.skipping) c.t = Math.min(c.end - 0.01, Math.max(c.start, HOLD_AT));
 
     genesis.t = c.t;
