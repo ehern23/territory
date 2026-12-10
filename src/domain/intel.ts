@@ -275,6 +275,7 @@ export function roleTitle(title: string, company = ""): string {
   const at = company ? new RegExp(`\\s+(?:at|@|-)\\s+${company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.*$`, "i") : null;
   return clean(
     (at ? title.replace(at, "") : title)
+      .replace(/\s+at\s+[A-Z][\w&.' -]{1,40}$/, "")
       .replace(/\(.*?\)/g, " ")
       .replace(/\s[|–—-]\s.*$/, "")
       .replace(/,/g, " "),

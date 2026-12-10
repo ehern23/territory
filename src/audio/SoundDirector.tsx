@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useSkyStore } from "@/store/useSkyStore";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useAccountViews } from "@/store/selectors";
 import type { WeatherKind } from "@/three/sky/weather";
 import { playChime, playTap, restoreSound, setAmbience } from "./sound";
 
@@ -12,6 +13,17 @@ const RAIN: Partial<Record<WeatherKind, number>> = { rain: 0.6, storm: 1 };
 
 /** Keeps the soundscape in step with the sky, the wildlife and the accounts. Renders nothing. */
 export function SoundDirector() {
+  // Birdsong follows the account in view, or the whole territory from above.
+  const views = useAccountViews();
+  const mode = useTerritoryStore((s) => s.mode);
+  const activeAccountId = useTerritoryStore((s) => s.activeAccountId);
+  const inView = mode === "account" ? views.filter((v) => v.account.id === activeAccountId) : views;
+  // About 0.4 for an ordinary account (birdsong as before), up to 1 for fresh news, near 0 when it has gone cold.
+  const level = (v: (typeof views)[number]) => (0.35 + 0.65 * v.cues.chorus) * (1 - 0.9 * v.cues.hush);
+  const chorus = inView.length ? inView.reduce((a, v) => a + level(v), 0) / inView.length : 0.5;
+  const rounded = Math.round(chorus * 20) / 20;
+  useEffect(() => setAmbience({ chorus: rounded }), [rounded]);
+
   useEffect(() => {
     restoreSound();
 

@@ -18,7 +18,7 @@ import { cleanName, saveSeller, saveViewerName } from "./persistence";
 
 export type Mode = "forest" | "account";
 export type PanelTab = "overview" | "organization" | "intelligence" | "activity";
-export type TerritoryFilter = "all" | "attention" | "pipeline" | "tier1";
+export type TerritoryFilter = "all" | "attention" | "pipeline" | "tier1" | "growth";
 
 /** A sample seller action the demo (or the user) can run against an account. */
 export type SampleActivity = "follow-up" | "discovery-call" | "exec-meeting" | "multithread";
@@ -153,6 +153,8 @@ interface TerritoryState {
   completeReactivation: (businessUnitId: string) => void;
   dismissNotice: (id: string) => void;
   notify: (n: Omit<Notice, "id">) => void;
+  /** A ripple and chime at an account's tree (live intelligence arriving, for one). */
+  pulseAccount: (accountId: string, kind: Pulse["kind"]) => void;
   resetDemo: () => void;
 
   // guided demo
@@ -659,6 +661,8 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
 
   dismissNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
   notify: (n) => set((s) => ({ notices: [...s.notices, { ...n, id: `notice-${++noticeCounter}` }] })),
+  pulseAccount: (accountId, kind) =>
+    set((s) => ({ pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId, kind, startedAt: performance.now() }] })),
 
   resetDemo: () =>
     set((s) => ({

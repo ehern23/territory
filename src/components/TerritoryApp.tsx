@@ -22,6 +22,7 @@ import { applySellerDeepLink, flushPendingResearch, openedFromDeepLink, restoreS
 import { hasOnboarded, loadViewerName } from "@/store/persistence";
 import { glassLook } from "./glass/glassLook";
 import { SoundDirector } from "@/audio/SoundDirector";
+import { IntelDirector } from "@/intel/IntelDirector";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -81,6 +82,7 @@ export function TerritoryApp() {
       <DemoNarrator />
       <Notices />
       <SoundDirector />
+      <IntelDirector />
       <Loader />
     </div>
   );

@@ -58,10 +58,17 @@ function ForestTree({ view }: { view: AccountView }) {
   st.dormant = new Array(MAX_LIMBS).fill(0);
   st.spring = new Array(MAX_LIMBS).fill(0);
   st.focus = new Array(MAX_LIMBS).fill(1);
+  // New growth: a reactivated limb flushes fully; fresh buying intent or hiring
+  // flushes the living limbs partway, most on the limb the news is about.
+  const flush = view.cues.flush;
+  const flushUnits = new Set(
+    view.signals.filter((x) => x.evidenceType === "live" && x.sentiment === "positive" && x.businessUnitId).map((x) => x.businessUnitId!),
+  );
   view.units.forEach((u, i) => {
     if (i >= MAX_LIMBS) return;
     st.dormant[i] = u.unit.status === "dormant" ? 1 : 0;
-    st.spring[i] = u.unit.status === "reactivating" ? 1 : 0;
+    const grow = u.unit.status === "dormant" ? 0 : flush * (flushUnits.has(u.unit.id) ? 0.85 : 0.5);
+    st.spring[i] = u.unit.status === "reactivating" ? 1 : grow;
     if (active && focusBusinessUnitId) st.focus[i] = u.unit.id === focusBusinessUnitId ? 1 : 0.25;
   });
   st.dim = mode === "account" ? (active ? 0 : 0.55) : matches ? (railHover && railHover !== accountId ? 0.32 : 0) : 0.82;

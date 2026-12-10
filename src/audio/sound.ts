@@ -18,6 +18,8 @@ export interface Ambience {
   rain: number;
   /** Wildlife slider, 0-1. */
   life: number;
+  /** Birdsong from the accounts in view, 0-1 (see domain/forestCues); 0.5 is neutral. */
+  chorus: number;
 }
 
 let ctx: AudioContext | null = null;
@@ -27,7 +29,7 @@ let windFilter: BiquadFilterNode | null = null;
 let rainGain: GainNode | null = null;
 let gustTimer = 0;
 let callTimer = 0;
-let ambience: Ambience = { night: false, wind: 0.2, rain: 0, life: 0.5 };
+let ambience: Ambience = { night: false, wind: 0.2, rain: 0, life: 0.5, chorus: 0.5 };
 
 const MASTER = 0.9;
 
@@ -172,10 +174,11 @@ function call() {
   if (ctx && life > 0) {
     if (ambience.night) {
       if (Math.random() < 0.5) owl();
-    } else if (ambience.rain < 0.6) bird();
+    } else if (ambience.rain < 0.6 && Math.random() < 0.3 + 1.4 * ambience.chorus) bird();
   }
   // More life, more voices; nothing at all when the slider is empty.
-  const rate = ambience.night ? 0.08 : 0.1 + 0.6 * life;
+  // Accounts with fresh news sing more; a cold account's glade is nearly silent.
+  const rate = ambience.night ? 0.08 : (0.1 + 0.6 * life) * (0.25 + 1.5 * ambience.chorus);
   const wait = life > 0 ? (2000 + Math.random() * 6000) / Math.max(0.15, rate * 2) : 4000;
   callTimer = window.setTimeout(call, wait);
 }
