@@ -9,6 +9,7 @@ import type { AccountSeed, SellerProfile } from "@/domain/profile";
 
 const SELLER_KEY = "territory.seller.v1";
 const ONBOARDED_KEY = "territory.onboarded.v1";
+const NAME_KEY = "territory.name.v1";
 
 export interface SavedSeller {
   profile: SellerProfile;
@@ -59,4 +60,30 @@ export function markOnboarded() {
   } catch {
     // ignore
   }
+}
+
+/** The viewer's first name, for the greeting. Empty when never given. */
+export function loadViewerName(): string {
+  try {
+    return cleanName(storage()?.getItem(NAME_KEY) ?? "");
+  } catch {
+    return "";
+  }
+}
+
+export function saveViewerName(name: string) {
+  try {
+    const clean = cleanName(name);
+    if (clean) storage()?.setItem(NAME_KEY, clean);
+    else storage()?.removeItem(NAME_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** First word only, trimmed and capped: "erik hernandez" greets as "Erik". */
+export function cleanName(raw: string): string {
+  const first = raw.trim().split(/\s+/)[0] ?? "";
+  const capped = first.slice(0, 24);
+  return capped ? capped[0].toLocaleUpperCase() + capped.slice(1) : "";
 }

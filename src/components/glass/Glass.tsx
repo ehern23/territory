@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createGlassFilter, supportsRefraction, type GlassFilter, type GlassOptions } from "./liquid";
+import { lookBlur } from "./glassLook";
 import { glassLayerReady, registerGlass, subscribeGlassLayer, type GlassEntry, type GlassMaterial } from "./glassRegistry";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -30,7 +31,8 @@ export function useLiquidGlass(ref: RefObject<HTMLElement | null>, opts: GlassOp
   // Hand the glass to the renderer when it is running; otherwise the SVG filter (Chromium) or CSS frost.
   const webgl = !!opts.webgl && layer && !lessTransparency && opts.enabled !== false;
   const enabled = opts.enabled !== false && refraction && !webgl;
-  const { radius, strength, blur, saturate, bevel, magnify } = opts;
+  const { radius, strength, saturate, bevel, magnify } = opts;
+  const blur = opts.blur === undefined ? undefined : lookBlur(opts.blur);
   useWebGLGlass(ref, webgl, opts);
   const latest = useRef<GlassOptions>({ radius, strength, blur, saturate, bevel, magnify });
   latest.current = { radius, strength, blur, saturate, bevel, magnify };
@@ -91,7 +93,7 @@ function useWebGLGlass(ref: RefObject<HTMLElement | null>, on: boolean, opts: Gl
     radius: opts.radius,
     strength: opts.strength ?? 40,
     bevel: opts.bevel ?? Math.min(28, opts.radius * 1.4),
-    frost: extra.frost ?? opts.blur ?? 6,
+    frost: lookBlur(extra.frost ?? opts.blur ?? 6),
     saturate: opts.saturate ?? 1.4,
     dispersion: extra.dispersion ?? 0.06,
     shape: extra.shape,

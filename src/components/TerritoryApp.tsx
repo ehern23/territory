@@ -19,7 +19,8 @@ import { useUiStore } from "@/store/useUiStore";
 import { useGlassGlare } from "./glass/Glass";
 import { SellerOnboarding } from "./onboarding/SellerOnboarding";
 import { applySellerDeepLink, flushPendingResearch, openedFromDeepLink, restoreSeller } from "./onboarding/seller";
-import { hasOnboarded } from "@/store/persistence";
+import { hasOnboarded, loadViewerName } from "@/store/persistence";
+import { glassLook } from "./glass/glassLook";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -92,6 +93,8 @@ function useSellerLifecycle() {
   const introDone = useTerritoryStore((s) => s.introDone);
 
   useEffect(() => {
+    glassLook();
+    useTerritoryStore.getState().setViewerName(loadViewerName(), { persist: false });
     // A `?seller=` link wins over the remembered seller for this visit.
     if (!applySellerDeepLink()) restoreSeller();
     return useTerritoryStore.subscribe((s, prev) => {

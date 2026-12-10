@@ -1,5 +1,5 @@
 import type { AccountSeed, SellerPreset, SellerProfile, SellerRole } from "@/domain/profile";
-import { DEFAULT_PROFILE, findPreset, presetById, profileForCompany } from "@/data/profiles";
+import { findPreset, presetById, profileForCompany } from "@/data/profiles";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { loadSavedSeller, markOnboarded } from "@/store/persistence";
 
@@ -19,9 +19,10 @@ const RESEARCH_TIMEOUT_MS = 150_000;
 let inflight: AbortController | null = null;
 let pending: { profile: SellerProfile; seeds: AccountSeed[] } | null = null;
 
-function finishOnboarding() {
+function finishOnboarding(greet = false) {
   markOnboarded();
   S().setOnboardingOpen(false);
+  if (greet) S().welcome();
 }
 
 function cancelResearch() {
@@ -38,7 +39,7 @@ export function chooseCompany(company: string, role: SellerRole) {
   cancelResearch();
   const { profile, seeds, preset } = profileForCompany(name, role);
   S().loadProfile(profile, seeds);
-  finishOnboarding();
+  finishOnboarding(true);
   if (!preset) void research(name, role, profile.id);
 }
 
@@ -47,15 +48,12 @@ export function choosePreset(id: string, role: SellerRole) {
   if (!preset) return;
   cancelResearch();
   S().loadProfile({ ...preset.profile, role });
-  finishOnboarding();
+  finishOnboarding(true);
 }
 
-/** "Skip — explore the Vercel demo". */
-export function chooseDefault() {
-  cancelResearch();
-  const s = S();
-  if (s.profile.id !== DEFAULT_PROFILE.id) s.loadProfile({ ...DEFAULT_PROFILE, role: s.profile.role });
-  finishOnboarding();
+/** "Skip for now": keep the territory on screen, and say hello. */
+export function skipOnboarding() {
+  finishOnboarding(true);
 }
 
 export function closeOnboarding() {

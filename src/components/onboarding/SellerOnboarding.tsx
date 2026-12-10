@@ -7,10 +7,11 @@ import { LensGroup } from "../glass/Lens";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { ARCHETYPE_LABEL, DEFAULT_PROFILE, PRESETS, classifySeller, findPreset } from "@/data/profiles";
 import { ROLE_LABEL, type SellerRole } from "@/domain/profile";
-import { chooseCompany, chooseDefault, choosePreset, closeOnboarding } from "./seller";
+import { chooseCompany, choosePreset, closeOnboarding, skipOnboarding } from "./seller";
+import { CompanyPicker } from "./CompanyPicker";
 
 const ROLES: SellerRole[] = ["AE", "SDR", "AM"];
-const SUGGESTIONS = PRESETS.filter((p) => p.profile.id !== DEFAULT_PROFILE.id);
+const SUGGESTIONS = PRESETS.map((p) => ({ id: p.profile.id, name: p.profile.company, title: p.profile.product }));
 const STATIC_BUILD = process.env.NEXT_PUBLIC_TERRITORY_STATIC === "1";
 
 /**
@@ -33,27 +34,40 @@ export function SellerOnboarding() {
   const cardRef = useRef<HTMLElement>(null);
   useLiquidGlass(cardRef, { radius: 22, strength: 56, blur: 9, saturate: 1.5, enabled: visible });
   const inputRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [role, setRole] = useState<SellerRole>(profile.role);
 
   // Fresh form each time the card opens.
   useEffect(() => {
     if (!visible) return;
+    const s = useTerritoryStore.getState();
+    setName(s.viewerName);
     setCompany("");
-    setRole(useTerritoryStore.getState().profile.role);
+    setRole(s.profile.role);
     if (isTouch) return;
-    const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 380);
+    const t = setTimeout(() => (s.viewerName ? inputRef : nameRef).current?.focus({ preventScroll: true }), 380);
     return () => clearTimeout(t);
   }, [visible, isTouch]);
 
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeOnboarding();
+      if (e.key === "Escape") {
+        keepName();
+        closeOnboarding();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [visible]);
+    // Re-bound as the name changes, so Escape keeps what was typed.
+  }, [visible, name]);
+
+  /** Keep whatever name is typed, however the card is left. */
+  const keepName = () => {
+    if (name.trim() !== useTerritoryStore.getState().viewerName) useTerritoryStore.getState().setViewerName(name);
+  };
 
   const hint = useMemo(() => {
     const q = company.trim();
@@ -101,13 +115,21 @@ export function SellerOnboarding() {
                 Where do you sell?
               </h2>
             </div>
-            <button type="button" className="btn btn-ghost btn-sm -mr-2 -mt-1" onClick={closeOnboarding} aria-label="Close">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm -mr-2 -mt-1"
+              onClick={() => {
+                keepName();
+                closeOnboarding();
+              }}
+              aria-label="Close"
+            >
               ✕
             </button>
           </div>
           <p className="text-[13px] text-paper-60 leading-relaxed mt-2">
             {isDefault
-              ? "Name your company and role. The forest regrows around your ICP: eight target accounts, their organizations and a believable pipeline."
+              ? "Tell me who you are and where you sell. The forest regrows around your ICP: eight target accounts, their organizations and a believable pipeline."
               : profile.icp}
           </p>
 
@@ -115,9 +137,22 @@ export function SellerOnboarding() {
             className="mt-4 flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault();
+              keepName();
               chooseCompany(company, role);
             }}
           >
+            <input
+              ref={nameRef}
+              className="field flex-none"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={keepName}
+              placeholder="Your first name"
+              aria-label="Your first name"
+              autoComplete="given-name"
+              spellCheck={false}
+              maxLength={40}
+            />
             <div className="flex items-center gap-2">
               <input
                 ref={inputRef}
@@ -172,28 +207,34 @@ export function SellerOnboarding() {
 
           <div className="flex flex-col gap-2">
             <span className="eyebrow">Or try</span>
-            <LensGroup className="flex flex-wrap gap-1.5" aria-label="Example sellers">
-              {SUGGESTIONS.map((p) => (
-                <button
-                  key={p.profile.id}
-                  type="button"
-                  data-lens
-                  className={`chip ${profile.id === p.profile.id ? "is-active" : ""}`}
-                  onClick={() => choosePreset(p.profile.id, role)}
-                  title={p.profile.product}
-                >
-                  {p.profile.company}
-                </button>
-              ))}
-            </LensGroup>
+            <CompanyPicker
+              companies={SUGGESTIONS}
+              activeId={isDefault ? null : profile.id}
+              size={isCompact ? 34 : 40}
+              onPick={(id) => {
+                keepName();
+                choosePreset(id, role);
+              }}
+            />
           </div>
 
           {researchNote && <p className="text-[11.5px] text-paper-40 leading-relaxed mt-3">{researchNote}</p>}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-4">
-            <button type="button" className="btn btn-ghost btn-sm -ml-2" onClick={chooseDefault}>
-              {isDefault ? "Skip — explore the Vercel demo" : "Back to the Vercel demo"}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-4 min-h-[30px]">
+            {isDefault ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm -ml-2"
+                onClick={() => {
+                  keepName();
+                  skipOnboarding();
+                }}
+              >
+                Skip for now
+              </button>
+            ) : (
+              <span />
+            )}
             <span className="text-[11px] text-paper-40">Real companies · fictional people and dollars</span>
           </div>
         </motion.section>

@@ -7,9 +7,10 @@ import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { LensGroup } from "./glass/Lens";
 import { useLiquidGlass } from "./glass/Glass";
 import { matchesFilter, useAccountViews } from "@/store/selectors";
-import { HEALTH_HEX } from "@/domain/health";
+import { HEALTH_HEX, HEALTH_LABEL } from "@/domain/health";
+import { CompanyLogo } from "./logo/CompanyLogo";
 
-/** Keyboard-reachable list of accounts; mirrors the trees. */
+/** Keyboard-reachable list of accounts, as their logos; mirrors the trees. */
 export function AccountRail() {
   const views = useAccountViews();
   const mode = useTerritoryStore((s) => s.mode);
@@ -25,7 +26,7 @@ export function AccountRail() {
   const immersive = useUiStore(isImmersive);
   const mapOpen = useUiStore((s) => s.map);
   const show = mode === "forest" && introDone && !demoActive && !isCompact && !exploring && !immersive;
-  useLiquidGlass(railRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: show });
+  useLiquidGlass(railRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: show, webgl: { frost: 4 } });
   if (!show) return null;
   return (
     <nav aria-label="Accounts" className={`absolute bottom-5 left-[372px] z-30 flex justify-center pointer-events-none transition-[right] duration-500 ${mapOpen ? "right-[236px]" : "right-[120px]"}`}>
@@ -35,15 +36,18 @@ export function AccountRail() {
             <button
               type="button"
               data-lens
-              className={`rail__item ${hovered === v.account.id ? "is-active" : ""} ${matchesFilter(v, filter) ? "" : "is-quiet"}`}
+              className={`rail__item rail__item--logo ${hovered === v.account.id ? "is-active" : ""} ${matchesFilter(v, filter) ? "" : "is-quiet"}`}
               onClick={() => enterAccount(v.account.id)}
               onPointerEnter={() => setHovered(v.account.id)}
               onPointerLeave={() => setHovered(null)}
               onFocus={() => setHovered(v.account.id)}
               onBlur={() => setHovered(null)}
+              aria-label={`${v.account.name}, ${HEALTH_LABEL[v.health.band].toLowerCase()}`}
+              title={v.account.name}
             >
-              <span className="dot" style={{ width: 6, height: 6, background: HEALTH_HEX[v.health.band] }} aria-hidden />
-              {v.account.name}
+              <CompanyLogo name={v.account.name} size={28} />
+              {/* Health stays readable at a glance: a small badge on the logo's corner. */}
+              <span className="rail__health" style={{ background: HEALTH_HEX[v.health.band] }} aria-hidden />
             </button>
           </li>
         ))}

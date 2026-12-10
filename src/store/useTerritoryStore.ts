@@ -14,7 +14,7 @@ import { evaluateOpportunity, type OpportunityState } from "@/domain/opportunity
 import { STAGE_BY_MATURITY, formatMoney, type AccountCommercial } from "@/domain/commercial";
 import type { AccountSeed, SellerProfile } from "@/domain/profile";
 import { ARCHETYPE_LABEL, DEFAULT_TERRITORY, resolveTerritory, type ActiveTerritory } from "@/data/profiles";
-import { saveSeller } from "./persistence";
+import { cleanName, saveSeller, saveViewerName } from "./persistence";
 
 export type Mode = "forest" | "account";
 export type PanelTab = "overview" | "organization" | "intelligence" | "activity";
@@ -70,6 +70,10 @@ interface TerritoryState {
   baseline: Snapshot;
   /** Onboarding card ("Where do you sell?") visible. */
   onboardingOpen: boolean;
+  /** The viewer's first name, for greetings ("" until given). */
+  viewerName: string;
+  /** Bumped when onboarding finishes, to greet the viewer in their new territory. */
+  welcomeNonce: number;
   /** Optional Claude research of an unknown seller's ICP. */
   research: { status: ResearchStatus; company: string | null };
 
@@ -114,6 +118,8 @@ interface TerritoryState {
   // seller profile
   loadProfile: (profile: SellerProfile, seeds?: AccountSeed[] | null, opts?: { persist?: boolean; announce?: boolean }) => void;
   setOnboardingOpen: (open: boolean) => void;
+  setViewerName: (name: string, opts?: { persist?: boolean }) => void;
+  welcome: () => void;
   setResearch: (research: { status: ResearchStatus; company: string | null }) => void;
 
   // navigation
@@ -259,6 +265,8 @@ const FRESH_VIEW = {
 export const useTerritoryStore = create<TerritoryState>((set, get) => ({
   ...INITIAL,
   onboardingOpen: false,
+  viewerName: "",
+  welcomeNonce: 0,
   research: { status: "idle", company: null },
 
   mode: "forest",
@@ -310,6 +318,12 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
   },
 
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
+  setViewerName: (name, opts = {}) => {
+    const viewerName = cleanName(name);
+    set({ viewerName });
+    if (opts.persist !== false) saveViewerName(viewerName);
+  },
+  welcome: () => set((s) => ({ welcomeNonce: s.welcomeNonce + 1 })),
   setResearch: (research) => set({ research }),
 
   enterAccount: (id) =>

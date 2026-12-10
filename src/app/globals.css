@@ -1194,3 +1194,214 @@ button.glass:active {
   pointer-events: none;
   transition: opacity 120ms ease;
 }
+
+/* Company logos: small rounded tiles, as beside a role on LinkedIn. */
+.company-logo {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+}
+.company-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.company-logo--mono {
+  color: #fff;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+
+/* The account rail: logos only, with a health badge on each corner. */
+.rail__item--logo {
+  position: relative;
+  padding: 4px;
+  min-height: 0;
+  border-radius: 11px;
+}
+.rail__item--logo .company-logo {
+  transition: transform 0.5s var(--ease-spring);
+}
+.rail__item--logo:hover .company-logo,
+.rail__item--logo.is-active .company-logo {
+  transform: scale(1.08);
+}
+.rail__health {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px rgba(18, 22, 19, 0.92);
+}
+
+/*
+ * Onboarding company picker: logos turning slowly over their names. The coin
+ * turns in 3D (both faces carry the logo); the stage floats on its own beat,
+ * and a soft shadow underneath breathes with it.
+ */
+.logo-picker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 2px;
+  perspective: 520px;
+}
+.logo-coin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 76px;
+  padding: 8px 2px 6px;
+  border-radius: 14px;
+  color: var(--color-paper-60, rgba(240, 236, 226, 0.6));
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.logo-coin:hover,
+.logo-coin:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-paper);
+}
+.logo-coin:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.logo-coin__stage {
+  display: block;
+  transform-style: preserve-3d;
+  animation: logo-float 4s ease-in-out infinite;
+  transition: scale 0.45s var(--ease-spring, ease);
+}
+.logo-coin:hover .logo-coin__stage,
+.logo-coin:focus-visible .logo-coin__stage {
+  scale: 1.14;
+  animation-play-state: paused;
+}
+.logo-coin:active .logo-coin__stage {
+  scale: 1.04;
+  transition-duration: 0.12s;
+}
+.logo-coin__body {
+  position: relative;
+  display: block;
+  transform-style: preserve-3d;
+}
+.logo-coin__face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.logo-coin__face--back {
+  transform: rotateY(180deg);
+}
+.logo-coin__shadow {
+  display: block;
+  width: 30px;
+  height: 5px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), transparent);
+  animation: logo-shadow 4s ease-in-out infinite;
+}
+.logo-coin__name {
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.logo-coin.is-active {
+  color: var(--color-paper);
+}
+.logo-coin.is-active .logo-coin__name {
+  color: var(--color-accent);
+}
+@keyframes logo-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -4px;
+  }
+}
+@keyframes logo-shadow {
+  0%,
+  100% {
+    scale: 1;
+    opacity: 0.9;
+  }
+  50% {
+    scale: 0.8;
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-coin__stage,
+  .logo-coin__shadow {
+    animation: none;
+  }
+}
+
+/*
+ * Clear glass (a trial: `?glass=clear`, see glass/glassLook.ts). Much less
+ * tint and blur, so the forest shows through the way it does through iOS
+ * clear glass; the rim, sheen and shadows stay to hold the edge. Blur in the
+ * refraction filters and the renderer is scaled down in code. Skipped for
+ * anyone who asks for less transparency, and where there is no backdrop blur.
+ */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    html[data-glass="clear"] .glass {
+      --glass-tint: rgba(16, 20, 17, 0.2);
+    }
+    html[data-glass="clear"] .glass-pill {
+      --glass-tint: rgba(16, 20, 17, 0.14);
+    }
+    html[data-glass="clear"] .glass-strong {
+      --glass-tint: rgba(12, 16, 13, 0.36);
+    }
+    html[data-glass="clear"] .glass.lg-webgl {
+      --glass-tint: rgba(16, 20, 17, 0.12);
+    }
+    html[data-glass="clear"] .glass-pill.lg-webgl {
+      --glass-tint: rgba(16, 20, 17, 0.08);
+    }
+    html[data-glass="clear"] .glass-strong.lg-webgl {
+      --glass-tint: rgba(12, 16, 13, 0.3);
+    }
+    html[data-glass="clear"] .glass:not(.lg-refract) {
+      -webkit-backdrop-filter: blur(7px) saturate(1.7) brightness(1.04);
+      backdrop-filter: blur(7px) saturate(1.7) brightness(1.04);
+    }
+    html[data-glass="clear"] .glass-strong:not(.lg-refract) {
+      -webkit-backdrop-filter: blur(11px) saturate(1.6) brightness(0.98);
+      backdrop-filter: blur(11px) saturate(1.6) brightness(0.98);
+    }
+    /* Text on clear glass needs a little help from a shadow. */
+    html[data-glass="clear"] .glass {
+      text-shadow: 0 1px 8px rgba(6, 10, 8, 0.45);
+    }
+  }
+}
+@media (max-width: 767px) {
+  .logo-coin {
+    width: 66px;
+  }
+}
