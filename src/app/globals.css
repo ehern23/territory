@@ -1573,3 +1573,207 @@ button.glass:active {
     }
   }
 }
+
+/* ------------------------------------------------------------------------ */
+/* Demo film                                                                 */
+/* ------------------------------------------------------------------------ */
+
+/* The forest keeps the middle of the frame; the words get a dark foot to stand on. */
+.movie-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgba(6, 9, 7, 0.5), rgba(6, 9, 7, 0) 17%),
+    linear-gradient(to top, rgba(6, 9, 7, 0.9), rgba(6, 9, 7, 0.62) 22%, rgba(6, 9, 7, 0) 58%);
+}
+
+.movie-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--color-accent);
+  text-shadow: 0 1px 10px rgba(6, 10, 8, 0.7);
+}
+.movie-kicker__rule {
+  width: 28px;
+  height: 1px;
+  background: currentColor;
+  transform-origin: left;
+  animation: movie-rule 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes movie-rule {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The key: five signs, lit one by one. */
+.movie-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.movie-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 238, 229, 0.14);
+  background: rgba(13, 16, 14, 0.42);
+  color: rgba(242, 238, 229, 0.3);
+  font-size: 12px;
+  white-space: nowrap;
+  transition:
+    color 500ms ease,
+    border-color 500ms ease,
+    background 500ms ease;
+}
+.movie-key li.is-known {
+  padding: 0 11px 0 9px;
+  color: var(--color-paper-80);
+  border-color: rgba(242, 238, 229, 0.2);
+  background: rgba(13, 16, 14, 0.62);
+}
+.movie-key li.is-known b {
+  font-weight: 600;
+  color: var(--color-paper);
+}
+.movie-key li.is-now {
+  color: var(--color-paper);
+  border-color: color-mix(in srgb, var(--color-accent), transparent 30%);
+  background: color-mix(in srgb, var(--color-accent), rgba(13, 16, 14, 0.7) 82%);
+}
+.movie-key li.is-now svg {
+  color: var(--color-accent);
+}
+.movie-key.is-compact {
+  margin-bottom: 12px;
+}
+.movie-key.is-compact li.is-known:not(:has(span)) {
+  padding: 0 6px;
+}
+/* The recap under the last caption: every sign spelled out. */
+.movie-key.is-full li {
+  height: 30px;
+  font-size: 12.5px;
+}
+
+/* The player bar. */
+.movie-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+}
+.movie-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  color: var(--color-paper);
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    opacity 160ms ease,
+    transform 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.movie-btn:hover {
+  background: rgba(242, 238, 229, 0.13);
+}
+.movie-btn:active {
+  transform: scale(0.94);
+}
+.movie-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.movie-btn:focus-visible,
+.movie-track button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.movie-btn--main {
+  background: var(--color-paper);
+  color: #101410;
+}
+.movie-btn--main:hover {
+  background: #fffaf0;
+}
+.movie-btn--text {
+  width: auto;
+  min-width: 40px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-paper-80);
+}
+.movie-track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 10px;
+}
+.movie-track li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* A thin rail with a generous place to press. */
+.movie-track button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.movie-track__rail {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(242, 238, 229, 0.22);
+  transition: height 160ms ease;
+}
+.movie-track button:hover .movie-track__rail {
+  height: 7px;
+}
+.movie-track__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-paper);
+  transform-origin: left;
+}
+.movie-track button[aria-current] .movie-track__fill {
+  background: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .movie-kicker__rule {
+    animation: none;
+  }
+  .movie-key li,
+  .movie-btn,
+  .movie-track__rail {
+    transition: none;
+  }
+}

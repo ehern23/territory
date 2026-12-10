@@ -57,6 +57,22 @@ interface Snapshot {
   daysSince: Record<string, number>;
 }
 
+/** The viewer's own data, set aside while the demo film plays on a clean territory. */
+interface DemoRestore extends Snapshot {
+  undoStack: UndoEntry[];
+}
+
+function capture(s: Snapshot & { undoStack: UndoEntry[] }): DemoRestore {
+  return {
+    prospectsById: s.prospectsById,
+    businessUnitsById: s.businessUnitsById,
+    signals: s.signals,
+    activities: s.activities,
+    daysSince: s.daysSince,
+    undoStack: s.undoStack,
+  };
+}
+
 export type ResearchStatus = "idle" | "researching" | "done" | "unavailable" | "failed";
 
 interface TerritoryState {
@@ -101,6 +117,10 @@ interface TerritoryState {
   /** Establishing shot has finished (or was skipped). */
   introDone: boolean;
   demo: { active: boolean; step: number };
+  /** The demo film is held on its current frame. */
+  demoPaused: boolean;
+  /** What the territory looked like before the film started; put back when it ends. */
+  demoRestore: DemoRestore | null;
   cameraNonce: number;
   /** Minimap jump request: glide to this point of the map. */
   flyTarget: { x: number; z: number; nonce: number } | null;
@@ -157,7 +177,12 @@ interface TerritoryState {
 
   // guided demo
   startDemo: () => void;
+  /** A clean territory for the film to replay from; the demo stays on. */
+  rewindDemo: () => void;
+  /** Put the viewer's own data back (the film's last scene, and its exit). */
+  restoreDemoData: () => void;
   setDemoStep: (step: number) => void;
+  setDemoPaused: (paused: boolean) => void;
   exitDemo: () => void;
 }
 
@@ -278,6 +303,8 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
   overviewOpen: false,
   introDone: false,
   demo: { active: false, step: 0 },
+  demoPaused: false,
+  demoRestore: null,
   cameraNonce: 0,
   flyTarget: null,
   reducedMotion: false,
@@ -296,6 +323,8 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
       ...next,
       ...FRESH_VIEW,
       demo: { active: false, step: 0 },
+      demoPaused: false,
+      demoRestore: null,
       cameraNonce: s.cameraNonce + 1,
       notices:
         opts.announce === false
@@ -665,15 +694,41 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
       ...s.baseline,
       ...FRESH_VIEW,
       demo: { active: false, step: 0 },
+      demoPaused: false,
+      demoRestore: null,
       cameraNonce: s.cameraNonce + 1,
     })),
 
-  startDemo: () => {
-    get().resetDemo();
-    set({ demo: { active: true, step: 0 }, introDone: true });
-  },
+  // The film plays on the territory's starting state, so it reads the same
+  // every time. Whatever the viewer had changed is set aside first and put
+  // back when the film ends, however it ends.
+  startDemo: () =>
+    set((s) => ({
+      demoRestore: s.demo.active && s.demoRestore ? s.demoRestore : capture(s),
+      ...s.baseline,
+      ...FRESH_VIEW,
+      demo: { active: true, step: 0 },
+      demoPaused: false,
+      introDone: true,
+      onboardingOpen: false,
+    })),
+  rewindDemo: () => set((s) => ({ ...s.baseline, ...FRESH_VIEW })),
+  restoreDemoData: () =>
+    set((s) => (s.demoRestore ? { ...s.demoRestore, reactivations: [], pulses: [], notices: [] } : {})),
   setDemoStep: (step) => set({ demo: { active: true, step } }),
-  exitDemo: () => set({ demo: { active: false, step: 0 } }),
+  setDemoPaused: (demoPaused) => set({ demoPaused }),
+  exitDemo: () =>
+    set((s) => {
+      if (!s.demo.active) return {};
+      return {
+        ...FRESH_VIEW,
+        ...(s.demoRestore ?? {}),
+        demo: { active: false, step: 0 },
+        demoPaused: false,
+        demoRestore: null,
+        cameraNonce: s.cameraNonce + 1,
+      };
+    }),
 }));
 
 function demoMeetingDate(): string {

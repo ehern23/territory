@@ -18,6 +18,8 @@ export function Notices() {
   const dismiss = useTerritoryStore((s) => s.dismissNotice);
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const mode = useTerritoryStore((s) => s.mode);
+  // The demo film hides the account panel, so its notices keep to the edge.
+  const beside = useTerritoryStore((s) => s.mode === "account" && !s.demo.active);
   const reduce = useReducedMotion();
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function Notices() {
       className={`absolute z-40 flex flex-col gap-2 pointer-events-none ${
         isCompact
           ? "inset-x-2 top-[calc(max(8px,env(safe-area-inset-top))+52px)]"
-          : mode === "account"
+          : beside
             ? "right-[432px] top-[72px] w-[360px]"
             : "right-4 top-[72px] w-[360px]"
       }`}

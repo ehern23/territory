@@ -10,7 +10,7 @@ import { AccountRail } from "./AccountRail";
 import { Notices } from "./Notices";
 import { Loader } from "./Loader";
 import { IntroTitle } from "./IntroTitle";
-import { DemoNarrator } from "./demo/DemoNarrator";
+import { DemoMovie } from "./demo/DemoMovie";
 import { Minimap } from "./Minimap";
 import { SkyControl } from "./SkyControl";
 import { ExploreHud } from "./ExploreHud";
@@ -78,7 +78,7 @@ export function TerritoryApp() {
       <PerfHud />
       <PanelKeys />
       <SellerOnboarding />
-      <DemoNarrator />
+      <DemoMovie />
       <Notices />
       <SoundDirector />
       <Loader />

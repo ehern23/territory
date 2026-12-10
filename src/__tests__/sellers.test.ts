@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { buildAccountView, summarize } from "@/store/selectors";
-import { DEMO_BEATS, applyDemoStep, beatTitle, demoPlan, lastMeetingAt } from "@/components/demo/script";
+import { MOVIE_SCENES, applyDemoStep, demoPlan, lastMeetingAt, movieContext } from "@/components/demo/script";
 import { DEFAULT_PROFILE, STARTER_PROFILE, archetypeProfile, archetypeSeeds, presetById, resolveTerritory } from "@/data/profiles";
 import { accountIds, accountPosition, accountSlotIndex } from "@/three/layout";
 import { researchToTerritory, type ResearchOutput } from "@/data/profiles/research";
@@ -101,49 +101,66 @@ describe("loadProfile", () => {
   });
 });
 
-describe("guided demo for any seller", () => {
+describe("demo film for any seller", () => {
   const sellers = [
     ["starter", () => S().loadProfile(STARTER_PROFILE, null, { persist: false })],
     ["stripe", () => S().loadProfile(stripe.profile, null, { persist: false })],
     ["ramp", () => S().loadProfile(presetById("ramp")!.profile, null, { persist: false })],
     ["archetype", () => S().loadProfile(archetypeProfile("Northwind Security", "AE"), archetypeSeeds("security"), { persist: false })],
   ] as const;
+  const at = (id: string) => MOVIE_SCENES.findIndex((sc) => sc.id === id);
+  /** Jump to a scene and let its cue play. */
+  const play = (id: string) => {
+    applyDemoStep(at(id));
+    MOVIE_SCENES[at(id)].cue?.run(demoPlan());
+  };
+  const context = () => {
+    const s = S();
+    const views = s.accounts.map((a) => buildAccountView(s, a.id)!);
+    return movieContext(s, views, summarize(views));
+  };
 
-  it.each(sellers)("%s: every beat replays and the expansion grows", (_, load) => {
+  it.each(sellers)("%s: the story plays on its flagship and every caption reads", (_, load) => {
     load();
     const plan = demoPlan();
     expect(plan.focusId).toBe(S().accounts[0].id);
     expect(plan.expansionOppId).toBeTruthy();
+    expect(plan.dormantUnitId).toBeTruthy();
 
-    applyDemoStep(2);
+    applyDemoStep(at("tree"));
     expect(S().activeAccountId).toBe(plan.focusId);
-    const start = view(plan.focusId).pipeline.open;
+    const start = view(plan.focusId);
 
-    applyDemoStep(5);
-    const met = lastMeetingAt(S(), plan.focusId);
-    expect(met?.influence).toBe(5);
+    play("cold");
+    expect(view(plan.focusId).health.score).toBeLessThan(start.health.score - 30);
+
+    play("meeting");
+    expect(lastMeetingAt(S(), plan.focusId)?.influence).toBe(5);
     expect(view(plan.focusId).opportunities.find((o) => o.opportunity.id === plan.expansionOppId)?.maturity).not.toBeNull();
+    expect(view(plan.focusId).health.score).toBeGreaterThan(start.health.score - 30);
 
-    applyDemoStep(6);
-    expect(view(plan.focusId).pipeline.open).toBeGreaterThan(start);
-    expect(S().selectedOpportunityId).toBe(plan.expansionOppId);
+    play("fruit");
+    expect(view(plan.focusId).pipeline.open).toBeGreaterThan(start.pipeline.open);
 
-    for (let i = 0; i < DEMO_BEATS.length; i++) {
+    play("signal");
+    expect(S().businessUnitsById[plan.dormantUnitId!].status).toBe("reactivating");
+    expect(context().signalTitle).toBeTruthy();
+
+    for (let i = 0; i < MOVIE_SCENES.length; i++) {
+      const scene = MOVIE_SCENES[i];
       applyDemoStep(i);
-      const s = S();
-      const views = s.accounts.map((a) => buildAccountView(s, a.id)!);
-      const text = DEMO_BEATS[i].body({
-        summary: summarize(views),
-        view: (id) => views.find((v) => v.account.id === id),
-        healthBeforeNeglect: 80,
-        plan: demoPlan(),
-        lastMeeting: lastMeetingAt(s, plan.focusId),
-      });
-      expect(text.length).toBeGreaterThan(40);
-      expect(text).not.toMatch(/JPMorgan|Engineer's Platform|Thea Halloran|undefined/);
-      expect(beatTitle(DEMO_BEATS[i]).length).toBeGreaterThan(0);
+      const captions = [scene.caption(context())];
+      scene.cue?.run(demoPlan());
+      if (scene.after) captions.push(scene.after(context()));
+      for (const c of captions) {
+        expect(c.line.length).toBeGreaterThan(10);
+        expect(c.sub.length).toBeGreaterThan(20);
+        expect(`${c.line} ${c.sub}`).not.toMatch(/JPMorgan|Engineer's Platform|Thea Halloran|undefined|NaN|null|\$0\b/);
+      }
+      for (const st of scene.stats?.(context()) ?? []) expect(Number.isFinite(st.value)).toBe(true);
     }
-    expect(beatTitle(DEMO_BEATS[2])).toBe(S().accounts[0].name);
+    expect(MOVIE_SCENES[at("tree")].caption(context()).sub).toContain(S().accounts[0].name);
+    S().exitDemo();
   });
 });
 
