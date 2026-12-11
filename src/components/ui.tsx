@@ -10,8 +10,8 @@ export function Eyebrow({ children, className = "" }: { children: ReactNode; cla
 }
 
 export function EvidenceTag({ type, label }: { type: EvidenceType; label?: string }) {
-  const text = label ?? (type === "verified" ? "Verified" : type === "inference" ? "Inference" : "Demo");
-  const glyph = type === "verified" ? "●" : type === "inference" ? "◐" : "○";
+  const text = label ?? (type === "verified" ? "Verified" : type === "inference" ? "Inference" : type === "live" ? "Live" : "Demo");
+  const glyph = type === "verified" ? "●" : type === "inference" ? "◐" : type === "live" ? "◉" : "○";
   return (
     <span className={`tag tag-${type}`} title={EVIDENCE_HELP[type]}>
       <span aria-hidden style={{ fontSize: 8 }}>{glyph}</span>
@@ -24,6 +24,7 @@ export const EVIDENCE_HELP: Record<EvidenceType, string> = {
   verified: "Publicly sourced information",
   inference: "Seller hypothesis based on available evidence",
   demo: "Synthetic demonstration data",
+  live: "Found on the web today by Exa search. Sourced and linked, not reviewed by a person",
 };
 
 export function StatusDot({ status, size = 8 }: { status: RelationshipStatus; size?: number }) {

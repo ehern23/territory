@@ -18,7 +18,7 @@ import { cleanName, saveSeller, saveViewerName } from "./persistence";
 
 export type Mode = "forest" | "account";
 export type PanelTab = "overview" | "organization" | "intelligence" | "activity";
-export type TerritoryFilter = "all" | "attention" | "pipeline" | "tier1";
+export type TerritoryFilter = "all" | "attention" | "pipeline" | "tier1" | "growth";
 
 /** A sample seller action the demo (or the user) can run against an account. */
 export type SampleActivity = "follow-up" | "discovery-call" | "exec-meeting" | "multithread";
@@ -173,6 +173,10 @@ interface TerritoryState {
   completeReactivation: (businessUnitId: string) => void;
   dismissNotice: (id: string) => void;
   notify: (n: Omit<Notice, "id">) => void;
+  /** Put a newly found person on the map (people search); `silent` restores one without a notice or activity. */
+  addProspect: (p: Prospect, opts?: { silent?: boolean }) => void;
+  /** A ripple and chime at an account's tree (live intelligence arriving, for one). */
+  pulseAccount: (accountId: string, kind: Pulse["kind"]) => void;
   resetDemo: () => void;
 
   // guided demo
@@ -688,6 +692,28 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
 
   dismissNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
   notify: (n) => set((s) => ({ notices: [...s.notices, { ...n, id: `notice-${++noticeCounter}` }] })),
+  addProspect: (p, opts = {}) => {
+    const s = get();
+    const bu = s.businessUnitsById[p.businessUnitId];
+    if (!bu || s.prospectsById[p.id] || s.accountsById[p.accountId] === undefined) return;
+    const teams = bu.teams.map((t) => (t.id === p.teamId ? { ...t, prospects: [...t.prospects, p] } : t));
+    if (!teams.some((t) => t.id === p.teamId)) return;
+    set({
+      businessUnitsById: { ...s.businessUnitsById, [bu.id]: { ...bu, teams } },
+      prospectsById: { ...s.prospectsById, [p.id]: p },
+      ...(opts.silent
+        ? {}
+        : {
+            activities: [
+              ...s.activities,
+              makeActivity(p.accountId, "researched", `Added ${p.name}, ${p.title}, from people search`, { prospectId: p.id, businessUnitId: p.businessUnitId }),
+            ],
+            pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId: p.accountId, kind: "growth" as const, startedAt: performance.now() }],
+          }),
+    });
+  },
+  pulseAccount: (accountId, kind) =>
+    set((s) => ({ pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId, kind, startedAt: performance.now() }] })),
 
   resetDemo: () =>
     set((s) => ({

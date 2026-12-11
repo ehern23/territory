@@ -379,6 +379,9 @@ body {
   .tag-demo {
     color: var(--color-paper-40);
   }
+  .tag-live {
+    color: #8fd3ff;
+  }
 
   .dot {
     width: 8px;

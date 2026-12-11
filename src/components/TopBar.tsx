@@ -11,6 +11,7 @@ import { useAccountView } from "@/store/selectors";
 import { MOVIE_SECONDS, applyDemoStep } from "./demo/script";
 import { Legend } from "./Legend";
 import { STARTER_ID } from "@/data/profiles";
+import { useConnectionsUi } from "./Connections";
 
 /** "80 sec": how long the film asks of the viewer, rounded to five seconds. */
 const runtimeLabel = `${Math.round(MOVIE_SECONDS / 5) * 5} sec`;
@@ -96,6 +97,18 @@ export function TopBar() {
           )}
           {mode === "forest" && !demoActive && <ImmerseToggle className={icon} />}
           <SoundToggle className={icon} />
+          {!demoActive && (
+            <button
+              type="button"
+              data-lens
+              className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
+              onClick={() => useConnectionsUi.getState().setOpen(!useConnectionsUi.getState().open)}
+              aria-label="Connections: live data and your revenue tools"
+              title="Connections: live data and your revenue tools"
+            >
+              {isCompact ? "⌁" : "Connect"}
+            </button>
+          )}
           {!demoActive && (
             <button
               type="button"

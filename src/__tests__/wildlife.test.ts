@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { AURORA_ODDS, auroraTonight, nightIndex } from "@/three/sky/aurora";
-import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, MOOSE, RAPTOR, STRIDER, TREX, TRICERATOPS, WOLF } from "@/three/wildlife/species";
+import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, GRIZZLY, MOOSE, MOUNTAIN_LION, RAPTOR, STRIDER, TREX, TRICERATOPS, WOLF } from "@/three/wildlife/species";
 import { VisitSchedule, roamer } from "@/three/wildlife/rig";
 
 describe("northern lights", () => {
@@ -28,7 +28,7 @@ describe("northern lights", () => {
 });
 
 describe("walking animals", () => {
-  const all = [DEER, BUCK, ELK, MOOSE, BISON, BLACK_BEAR, WOLF, TREX, TRICERATOPS, ALAMOSAURUS, RAPTOR, STRIDER];
+  const all = [DEER, BUCK, ELK, MOOSE, BISON, BLACK_BEAR, GRIZZLY, MOUNTAIN_LION, WOLF, TREX, TRICERATOPS, ALAMOSAURUS, RAPTOR, STRIDER];
 
   it.each(all.map((s) => [s.id, s] as const))("%s builds clean geometry with feet on the ground", (_, species) => {
     const rig = species.build();

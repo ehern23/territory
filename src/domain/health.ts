@@ -95,11 +95,28 @@ export function computeHealth(input: HealthInput): AccountHealth {
   }
   momentum *= 0.6 + 0.4 * recency;
 
+  // Headwinds (layoffs, a miss, a sponsor's exit; live signals only carry a
+  // sentiment) count against health instead of for it.
   let signalScore = 0;
-  for (const s of input.signals) signalScore += s.strength === "strong" ? 0.35 : s.strength === "moderate" ? 0.15 : 0.05;
+  let headwind = 0;
+  let worst: Signal | null = null;
+  for (const s of input.signals) {
+    if (s.sentiment === "neutral") continue;
+    if (s.sentiment === "negative") {
+      const w = s.strength === "strong" ? 0.6 : s.strength === "moderate" ? 0.3 : 0.1;
+      headwind += w;
+      if (!worst || w > (worst.strength === "strong" ? 0.6 : worst.strength === "moderate" ? 0.3 : 0.1)) worst = s;
+      continue;
+    }
+    signalScore += s.strength === "strong" ? 0.35 : s.strength === "moderate" ? 0.15 : 0.05;
+  }
   signalScore = clamp01(signalScore);
+  headwind = clamp01(headwind);
 
-  const score = Math.round(100 * (0.38 * recency + 0.22 * engagement + 0.12 * exec + 0.2 * momentum + 0.08 * signalScore));
+  const score = Math.max(
+    0,
+    Math.round(100 * (0.38 * recency + 0.22 * engagement + 0.12 * exec + 0.2 * momentum + 0.08 * signalScore - 0.1 * headwind)),
+  );
   const band = healthBand(score);
 
   const drivers: HealthDriver[] = [];
@@ -122,6 +139,8 @@ export function computeHealth(input: HealthInput): AccountHealth {
   } else {
     drivers.push({ label: "No qualified pipeline", tone: "negative" });
   }
+
+  if (worst) drivers.push({ label: `Headwind · ${worst.title.length > 60 ? `${worst.title.slice(0, 59)}…` : worst.title}`, tone: "negative" });
 
   return {
     score,
