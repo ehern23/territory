@@ -69,6 +69,11 @@ describe("revenue context", () => {
     expect(m.contacts).toHaveLength(2);
     expect(m.sources).toEqual(["salesforce", "gong"]);
     expect(daysSinceDate("2026-12-01", Date.parse("2026-12-10T12:00:00Z"))).toBe(9);
+    // Calendar days, whatever the hour: just after and just before midnight UTC.
+    expect(daysSinceDate("2026-12-08", Date.parse("2026-12-11T00:52:00Z"))).toBe(3);
+    expect(daysSinceDate("2026-12-08", Date.parse("2026-12-11T23:59:00Z"))).toBe(3);
+    expect(daysSinceDate("2026-12-11", Date.parse("2026-12-11T00:01:00Z"))).toBe(0);
+    expect(daysSinceDate("2026-12-12", Date.parse("2026-12-11T10:00:00Z"))).toBe(0);
   });
 
   it("maps a direct Salesforce sync (query results) into the same context", () => {
