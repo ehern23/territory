@@ -313,7 +313,10 @@ export function mergeContext(a: AccountContext | undefined, b: AccountContext): 
 
 /** Whole days between an ISO date and now. */
 export function daysSinceDate(date: string, now: number): number {
-  return Math.max(0, Math.floor((now - Date.parse(`${date}T12:00:00Z`)) / 86_400_000));
+  // Whole calendar days in UTC, so "three days ago" reads as 3 at any hour.
+  const today = new Date(now);
+  const midnight = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  return Math.max(0, Math.round((midnight - Date.parse(`${date}T00:00:00Z`)) / 86_400_000));
 }
 
 /* ------------------------------------------------------------------------ */
