@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ARCHETYPE_LABEL,
+  FEATURED,
   PRESETS,
   archetypeSeeds,
   buildTerritoryFromProfile,
@@ -12,6 +14,7 @@ import {
 } from "@/data/profiles";
 import { computeHealth } from "@/domain/health";
 import { evaluateOpportunity } from "@/domain/opportunity";
+import { companyLogo } from "@/data/logos";
 import type { SellerArchetype } from "@/domain/profile";
 import type { Account } from "@/domain/types";
 
@@ -26,7 +29,31 @@ function healthOf(account: Account, days: number) {
 
 describe("curated presets", () => {
   it("cover the sellers we demo to", () => {
-    expect(PRESETS.map((p) => p.profile.id)).toEqual(["vercel", "stripe", "ramp", "anthropic", "openai", "cursor", "cognition", "datadog", "snowflake"]);
+    expect(PRESETS.map((p) => p.profile.id)).toEqual([
+      "vercel", "stripe", "ramp", "anthropic", "openai", "databricks", "baseten", "exa", "datadog", "cursor", "cognition", "snowflake",
+    ]);
+  });
+
+  it("shows nine of them as cubes, with the white ones apart", () => {
+    const ids = FEATURED.map((p) => p.profile.id);
+    expect([...ids].sort()).toEqual(["anthropic", "baseten", "databricks", "datadog", "exa", "openai", "ramp", "stripe", "vercel"]);
+    // Five cubes over four, centred: where each sits, in cube widths.
+    const at = (id: string) => {
+      const i = ids.indexOf(id);
+      return i < 5 ? { x: i, row: 0 } : { x: i - 5 + 0.5, row: 1 };
+    };
+    const a = at("anthropic");
+    const b = at("openai");
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(1);
+  });
+
+  it("has a logo for every cube and for the accounts behind the newest ones", () => {
+    const newest = ["databricks", "baseten", "exa"].flatMap((id) => presetById(id)!.seeds.map((s) => s.name));
+    for (const name of FEATURED.map((p) => p.profile.company)) expect(companyLogo(name), name).toHaveProperty("src");
+    for (const name of [...FEATURED.map((p) => p.profile.company), ...newest]) {
+      const logo = companyLogo(name);
+      if ("src" in logo) expect(existsSync(`public${logo.src}`), logo.src).toBe(true);
+    }
   });
 
   it.each(SEEDED.map((p) => [p.profile.id, p] as const))("%s has eight well-formed ICP targets", (_, preset) => {
@@ -152,6 +179,9 @@ describe("seller classifier", () => {
     expect(findPreset("Open AI")?.profile.id).toBe("openai");
     expect(findPreset("  stripe ")?.profile.id).toBe("stripe");
     expect(findPreset("Anysphere")?.profile.id).toBe("cursor");
+    expect(findPreset("Databricks")?.profile.id).toBe("databricks");
+    expect(findPreset("Baseten")?.profile.id).toBe("baseten");
+    expect(findPreset("exa.ai")?.profile.id).toBe("exa");
     const { profile, preset } = profileForCompany("Stripe", "SDR");
     expect(preset).toBe(true);
     expect(profile.role).toBe("SDR");

@@ -5,13 +5,13 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLiquidGlass } from "../glass/Glass";
 import { LensGroup } from "../glass/Lens";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
-import { ARCHETYPE_LABEL, DEFAULT_PROFILE, PRESETS, classifySeller, findPreset } from "@/data/profiles";
+import { ARCHETYPE_LABEL, DEFAULT_PROFILE, FEATURED, classifySeller, findPreset } from "@/data/profiles";
 import { ROLE_LABEL, type SellerRole } from "@/domain/profile";
 import { chooseCompany, choosePreset, closeOnboarding, skipOnboarding } from "./seller";
 import { CompanyPicker } from "./CompanyPicker";
 
 const ROLES: SellerRole[] = ["AE", "SDR", "AM"];
-const SUGGESTIONS = PRESETS.map((p) => ({ id: p.profile.id, name: p.profile.company, title: p.profile.product }));
+const SUGGESTIONS = FEATURED.map((p) => ({ id: p.profile.id, name: p.profile.company, title: p.profile.product }));
 const STATIC_BUILD = process.env.NEXT_PUBLIC_TERRITORY_STATIC === "1";
 
 /**

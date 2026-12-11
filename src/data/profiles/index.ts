@@ -14,12 +14,26 @@ import { cursor } from "./presets/cursor";
 import { cognition } from "./presets/cognition";
 import { datadog } from "./presets/datadog";
 import { snowflake } from "./presets/snowflake";
+import { databricks } from "./presets/databricks";
+import { baseten } from "./presets/baseten";
+import { exa } from "./presets/exa";
 
 export { buildTerritoryFromProfile } from "./build";
 export { ARCHETYPE_LABEL, STARTER_ID, STARTER_PROFILE, archetypeProfile, archetypeSeeds, classifySeller, starterSeeds } from "./archetypes";
 
-/** Curated sellers, in the order the onboarding card suggests them. */
-export const PRESETS: SellerPreset[] = [vercel, stripe, ramp, anthropic, openai, cursor, cognition, datadog, snowflake];
+/** Every curated seller: found by name, alias or `?seller=` link. */
+export const PRESETS: SellerPreset[] = [vercel, stripe, ramp, anthropic, openai, databricks, baseten, exa, datadog, cursor, cognition, snowflake];
+
+/**
+ * The sellers the onboarding card shows as logo cubes, laid out five over
+ * four. The order is a colour arrangement: the two white cubes (Anthropic,
+ * OpenAI) sit in different rows and never touch, and neither do two blues or
+ * two greens. The other presets still open by name or link.
+ *
+ *   black   white   indigo   lime   blue
+ *      purple   green    red    white
+ */
+export const FEATURED: SellerPreset[] = [vercel, anthropic, stripe, ramp, exa, datadog, baseten, databricks, openai];
 
 /** A first visit opens on a neutral starter territory until the viewer names their company. */
 export const DEFAULT_PROFILE: SellerProfile = STARTER_PROFILE;

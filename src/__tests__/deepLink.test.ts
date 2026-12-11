@@ -3,7 +3,7 @@ import { sellerFromSearch } from "@/components/onboarding/seller";
 
 describe("?seller= deep link", () => {
   it("opens the named preset", () => {
-    for (const id of ["anthropic", "openai", "cursor", "stripe", "vercel"]) {
+    for (const id of ["anthropic", "openai", "cursor", "stripe", "vercel", "databricks", "baseten", "exa", "cognition", "snowflake"]) {
       expect(sellerFromSearch(`?seller=${id}`)?.preset.profile.id).toBe(id);
     }
   });
