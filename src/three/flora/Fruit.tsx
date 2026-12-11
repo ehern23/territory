@@ -19,6 +19,8 @@ export interface FruitSpec {
   opportunityId: string;
   maturity: OpportunityMaturity;
   value: number;
+  /** Signed and picked: the fruit gives up its light and is gone. */
+  picked?: boolean;
 }
 
 const COLOR: Record<OpportunityMaturity, THREE.Color> = {
@@ -141,18 +143,23 @@ function OneFruit({
     lastMaturity.current = spec.maturity;
   }, [spec.maturity]);
 
+  useEffect(() => {
+    if (spec.picked) flashRef.current = 1;
+  }, [spec.picked]);
+
   useFrame((_, rawDt) => {
+    const size = spec.picked ? 0 : radius;
     const settle = floraDebug.settle;
     const dt = settle ? 10 : Math.min(rawDt, 0.1);
     const k = 1 - Math.exp(-dt * 1.8);
     if (settle) {
-      scaleRef.current = radius;
+      scaleRef.current = size;
       velRef.current = 0;
     } else {
       // Two sub-steps keep the spring stable through a slow frame.
       const h = dt / 2;
       for (let i = 0; i < 2; i++) {
-        velRef.current += ((radius - scaleRef.current) * 26 - velRef.current * 6.2) * h;
+        velRef.current += ((size - scaleRef.current) * 26 - velRef.current * 6.2) * h;
         scaleRef.current += velRef.current * h;
       }
     }

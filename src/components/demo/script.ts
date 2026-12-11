@@ -57,8 +57,10 @@ export const MOVIE_KEY: { id: KeyId; sign: string; means: string }[] = [
  * distance (below 1 is nearer).
  */
 export type MovieFrame =
-  | { on: "territory"; turn?: number; close?: number }
-  | { on: "tree"; accountId: string; part: "whole" | "rise" | "crown"; turn?: number; close?: number }
+  /** `into: "dawn"` looks toward the sunrise, so the giants are lit from behind. */
+  | { on: "territory"; turn?: number; close?: number; into?: "dawn" }
+  | { on: "lake"; turn?: number; close?: number }
+  | { on: "tree"; accountId: string; part: "whole" | "rise" | "crown"; turn?: number; close?: number; into?: "dawn" }
   | { on: "limb"; accountId: string; unitId: string | null; turn?: number; close?: number }
   | { on: "fruit"; accountId: string; opportunityId: string | null; close?: number };
 

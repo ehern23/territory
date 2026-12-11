@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
+import { useRoundStore } from "@/store/useRoundStore";
+import { lakeDrop } from "../round/lakeLevel";
 import { floraGlobals } from "../flora/floraMaterials";
 import { LAKE, RIVERS, lakeDistance, lakeRadiusAt, type River } from "../layout";
 import { skyUniforms } from "../sky/skyState";
@@ -202,6 +205,8 @@ const lakeFrag = /* glsl */ `
   uniform vec3 uLightColor;
   uniform vec3 uCenter;
   uniform float uRadius;
+  /** The morning round: x how much the firefly lights the water, y seconds since it let its light go. */
+  uniform vec2 uGold;
   varying vec3 vWorld;
   float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
   float n2(vec2 p) {
@@ -228,6 +233,26 @@ const lakeFrag = /* glsl */ `
     vec3 col = mix(base, skyCol, clamp(0.1 + fres * 0.9, 0.0, 1.0));
     vec3 R = reflect(-V, n);
     col += uLightColor * pow(max(dot(R, normalize(uSun)), 0.0), 260.0) * 3.2 * step(0.0, uSun.y);
+    if (uGold.x > 0.001) {
+      float r = length(vWorld.xz - uCenter.xz);
+      // Ripples break up everything the light touches.
+      float chop = 0.55 + 0.9 * smoothstep(0.35, 0.8, h0 - 0.35);
+      float pool = exp(-r * r / 900.0);
+      // Rings run out to the shore from where the light went in.
+      float rings = 0.0;
+      for (int i = 0; i < 3; i++) {
+        float at = (uGold.y - float(i) * 0.75) * 30.0;
+        float d = (r - at) / (3.0 + at * 0.05);
+        rings += step(0.0, at) * exp(-d * d) * exp(-at * 0.018);
+      }
+      // Deeper water, so the light on it has something to shine against, and small quick sparkles.
+      col *= mix(vec3(1.0), vec3(0.5, 0.72, 0.8), uGold.x);
+      vec2 w = vWorld.xz;
+      float spark = n2(w * 0.95 + vec2(uTime * 0.55, uTime * 0.2)) * n2(w * 1.45 - vec2(uTime * 0.3, uTime * 0.6));
+      spark = pow(spark, 8.0) * 12.0;
+      float wide = exp(-r * r / 5200.0);
+      col += vec3(1.0, 0.62, 0.22) * uGold.x * (pool * 0.6 * chop + wide * 0.16 + rings * 0.85 * chop + spark * (0.05 + wide * 0.8));
+    }
     gl_FragColor = vec4(col, mix(0.94, 0.7, shore) * uGenWater);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -235,7 +260,12 @@ const lakeFrag = /* glsl */ `
   }
 `;
 
+/** The lake's surface right now. Full, except during the morning round, when it stands for the quarter. */
+export const lakeSurface = { y: LAKE.level };
+
 function Lake() {
+  const mesh = useRef<THREE.Mesh>(null);
+  const settled = useRef(false);
   const { geometry, material } = useMemo(() => {
     // A disc a little larger than the farthest shore; the rising banks hide
     // the rest, so the shoreline is wherever the land meets the water.
@@ -258,6 +288,7 @@ function Lake() {
         uCenter: { value: new THREE.Vector3(LAKE.x, LAKE.level, LAKE.z) },
         uGenWater: genesisUniforms.uGenWater,
         uRadius: { value: maxR },
+        uGold: { value: new THREE.Vector2(0, -1) },
       },
       transparent: true,
       depthWrite: false,
@@ -272,7 +303,23 @@ function Lake() {
     },
     [geometry, material],
   );
-  return <mesh geometry={geometry} material={material} renderOrder={1} raycast={() => undefined} />;
+  useFrame((_, rawDt) => {
+    const m = mesh.current;
+    if (!m) return;
+    const { active, booked, beat, pace } = useRoundStore.getState();
+    const gold = material.uniforms.uGold.value as THREE.Vector2;
+    const lit = active && beat === "rise" ? 1 : active ? 0.35 : 0;
+    gold.x += (lit - gold.x) * (1 - Math.exp(-Math.min(rawDt, 0.1) * 1.6));
+    gold.y = active && booked >= pace && beat === "rise" ? Math.max(0, gold.y) + Math.min(rawDt, 0.1) : -1;
+    const target = active ? -lakeDrop(booked) : 0;
+    // The round opens on a low lake; from there it rises like water, quickly then slower.
+    if (active && !settled.current) m.position.y = target;
+    settled.current = active;
+    const gap = target - m.position.y;
+    if (gap !== 0) m.position.y = Math.abs(gap) < 0.004 ? target : m.position.y + gap * (1 - Math.exp(-Math.min(rawDt, 0.1) * 0.95));
+    lakeSurface.y = LAKE.level + m.position.y;
+  });
+  return <mesh ref={mesh} geometry={geometry} material={material} renderOrder={1} raycast={() => undefined} />;
 }
 
 export function Stream() {

@@ -40,7 +40,7 @@ function initialMode(): GenesisMode {
   } catch {
     // Storage can be blocked: the visitor simply sees the film again.
   }
-  return planGenesis({ flag: q.get("genesis"), settle: q.has("settle"), reducedMotion, seen });
+  return planGenesis({ flag: q.get("genesis"), settle: q.has("settle"), reducedMotion, seen, round: q.has("round") });
 }
 
 /** Remember that this visitor has watched (or skipped) the film. */

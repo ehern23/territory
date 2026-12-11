@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { MovieFrame, MovieShot } from "@/components/demo/script";
-import { WORLD_CENTER, accountApproachAzimuth, accountPosition } from "./layout";
+import { LAKE, WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition } from "./layout";
 import { getAccountTree } from "./flora/accountTrees";
 
 /**
@@ -22,6 +22,34 @@ export interface MoviePose {
 const FOV = 38;
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
+/** Standing in the west, looking east: into the light just after sunrise. */
+const DAWN = -1.28;
+
+/**
+ * Looking toward the dawn at one tree, from the angle nearest to it that no
+ * other giant stands in the way of.
+ */
+function dawnSide(accountId: string, distance: number): number {
+  const at = accountPosition(accountId);
+  const others = accountIds()
+    .filter((id) => id !== accountId)
+    .map((id) => {
+      const r = getAccountTree(id)?.shape.crownRadii;
+      return { p: accountPosition(id), r: (r ? Math.max(r.x, r.z) : 60) + 22 };
+    });
+  for (const off of [0, 0.2, -0.2, 0.4, -0.4, 0.6, 0.8, 1]) {
+    const a = DAWN + off;
+    const dx = Math.sin(a);
+    const dz = Math.cos(a);
+    const clear = others.every(({ p, r }) => {
+      const along = THREE.MathUtils.clamp((p.x - at.x) * dx + (p.z - at.z) * dz, 0, distance + 40);
+      return along === 0 || Math.hypot(p.x - at.x - dx * along, p.z - at.z - dz * along) > r;
+    });
+    if (clear) return a;
+  }
+  return DAWN + 0.4;
+}
+
 /** Distance at which a box of this size fills the frame. */
 function fit(width: number, height: number, aspect: number) {
   return Math.max(height / 2 / TAN, width / 2 / (TAN * aspect));
@@ -41,7 +69,7 @@ function territory(frame: Extract<MovieFrame, { on: "territory" }>, aspect: numb
     target: new THREE.Vector3(WORLD_CENTER.x, portrait ? 40 : 90, WORLD_CENTER.z - (portrait ? 110 : 40)),
     distance: (portrait ? 1560 : aspect < 1.3 ? 1400 : 1290) * (frame.close ?? 1),
     polar: portrait ? 1.3 : 1.44,
-    azimuth: 0.05 + (frame.turn ?? 0),
+    azimuth: (frame.into === "dawn" ? DAWN : 0.05) + (frame.turn ?? 0),
   };
 }
 
@@ -51,8 +79,9 @@ function tree(frame: Extract<MovieFrame, { on: "tree" }>, aspect: number, compac
   const base = accountPosition(frame.accountId);
   const { crownTop, crownCenter, crownRadii } = model.shape;
   const spread = Math.max(crownRadii.x, crownRadii.z);
-  const azimuth = accountApproachAzimuth(frame.accountId) + (frame.turn ?? 0);
   const close = frame.close ?? 1;
+  const facing = frame.into === "dawn" ? dawnSide(frame.accountId, fit(spread * 2.3, crownTop * 1.22, aspect)) : accountApproachAzimuth(frame.accountId);
+  const azimuth = facing + (frame.turn ?? 0);
 
   if (frame.part === "crown") {
     const distance = fit(spread * 2.5, crownRadii.y * 2.5, aspect) * close;
@@ -96,10 +125,30 @@ function fruit(frame: Extract<MovieFrame, { on: "fruit" }>, aspect: number, comp
   return clearCaption({ target: base.clone().add(hang).add(new THREE.Vector3(0, -4, 0)), distance, polar: 1.42, azimuth }, compact);
 }
 
+/** The lake from the east, where the trees stand back, high enough to see its whole shore. */
+function lake(frame: Extract<MovieFrame, { on: "lake" }>, aspect: number, compact: boolean): MoviePose {
+  const distance = fit(LAKE.radius * 2.9, LAKE.radius * 1.9, aspect) * (frame.close ?? 1);
+  return clearCaption({ target: new THREE.Vector3(LAKE.x, LAKE.level, LAKE.z), distance, polar: 0.9, azimuth: 1.6 + (frame.turn ?? 0) }, compact, 0.5);
+}
+
+/**
+ * Set the subject to the right of the words (wide screens only, where they
+ * sit in a column on the left). On a phone the words are underneath.
+ */
+export function besideWords(pose: MoviePose, aspect: number): MoviePose {
+  if (aspect < 1.1) return pose;
+  const shift = TAN * pose.distance * aspect * 0.3;
+  pose.target.x -= Math.cos(pose.azimuth) * shift;
+  pose.target.z += Math.sin(pose.azimuth) * shift;
+  return pose;
+}
+
 export function moviePose(frame: MovieFrame, aspect: number, compact: boolean): MoviePose | null {
   switch (frame.on) {
     case "territory":
       return territory(frame, aspect);
+    case "lake":
+      return lake(frame, aspect, compact);
     case "tree":
       return tree(frame, aspect, compact);
     case "limb":

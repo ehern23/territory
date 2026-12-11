@@ -55,8 +55,9 @@ export function overshoot(x: number, amount = 1.4) {
 }
 
 /** What plays, given what is known about the visitor before the first frame. */
-export function planGenesis(input: { flag: string | null; settle: boolean; reducedMotion: boolean; seen: boolean }): GenesisMode {
-  if (input.flag === "off" || input.settle) return "off";
+export function planGenesis(input: { flag: string | null; settle: boolean; reducedMotion: boolean; seen: boolean; round?: boolean }): GenesisMode {
+  // The morning round has an opening of its own.
+  if (input.flag === "off" || input.settle || input.round) return "off";
   if (input.reducedMotion) return "calm";
   if (input.flag === "full") return "full";
   if (input.flag === "short" || input.seen) return "short";
@@ -67,7 +68,7 @@ export function planGenesis(input: { flag: string | null; settle: boolean; reduc
  * The same decision as a script for the document head, so the loading veil is
  * the right colour from the first paint (white space for a first visit).
  */
-export const GENESIS_BOOT_SCRIPT = `(function(){var m="full";try{var q=new URLSearchParams(location.search),f=q.get("genesis");if(f==="off"||q.has("settle"))m="off";else if(matchMedia("(prefers-reduced-motion: reduce)").matches)m="calm";else if(f==="full")m="full";else if(f==="short"||localStorage.getItem("${STORAGE_KEY}")==="1")m="short"}catch(e){}document.documentElement.dataset.genesis=m})()`;
+export const GENESIS_BOOT_SCRIPT = `(function(){var m="full";try{var q=new URLSearchParams(location.search),f=q.get("genesis");if(f==="off"||q.has("settle")||q.has("round"))m="off";else if(matchMedia("(prefers-reduced-motion: reduce)").matches)m="calm";else if(f==="full")m="full";else if(f==="short"||localStorage.getItem("${STORAGE_KEY}")==="1")m="short"}catch(e){}document.documentElement.dataset.genesis=m})()`;
 
 /** Where the clock starts and how fast it runs. */
 export function genesisClock(mode: GenesisMode): { start: number; rate: number; end: number } {

@@ -14,7 +14,9 @@ import { getAccountTree } from "./flora/accountTrees";
 import { floraDebug } from "./flora/floraMaterials";
 import { cameraPose } from "./cameraPose";
 import { LAST_SCENE, MOVIE_SCENES, demoPlan } from "@/components/demo/script";
-import { mixPose, resolveMovieShot, type MoviePose } from "./movieShots";
+import { besideWords, mixPose, resolveMovieShot, type MoviePose } from "./movieShots";
+import { useRoundStore } from "@/store/useRoundStore";
+import { ROUND_BEATS } from "@/components/round/script";
 import { useSkyStore } from "@/store/useSkyStore";
 import { celestial, clockFromDate } from "./sky/celestial";
 import { genesis } from "./genesis/genesisState";
@@ -171,6 +173,9 @@ export function CameraDirector() {
   const demoActive = useTerritoryStore((s) => s.demo.active);
   const demoStep = useTerritoryStore((s) => s.demo.step);
   const demoPaused = useTerritoryStore((s) => s.demoPaused);
+  const tour = useTerritoryStore((s) => s.tour);
+  const roundBeat = useRoundStore((s) => s.beat);
+  const roundPlan = useRoundStore((s) => s.plan);
   const accounts = useTerritoryStore((s) => s.accounts);
 
   const movie = useRef<MovieMove | null>(null);
@@ -316,6 +321,8 @@ export function CameraDirector() {
       mixPose(m.from, m.to, Math.sin((m.t / m.seconds) * (Math.PI / 2)), m.along);
       // Its first moments are blended in from wherever the camera was.
       mixPose(m.here, m.along, easeInOut(m.blend), m.pose);
+      // The round goes from tree to tree: up over the canopy on the way, never through it.
+      if (m.arc) m.pose.polar -= m.arc * Math.sin(Math.PI * easeInOut(m.blend));
       const t = tmp.current;
       t.fwd.setFromSphericalCoords(m.pose.distance, m.pose.polar, m.pose.azimuth).add(m.pose.target);
       void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, m.pose.target.x, m.pose.target.y, m.pose.target.z, false);
@@ -453,6 +460,7 @@ export function CameraDirector() {
       movie.current = null;
       return;
     }
+    if (tour !== "film") return;
     const scene = MOVIE_SCENES[demoStep];
     const shot = scene && resolveMovieShot(scene.shot(demoPlan({ accounts })), aspect, isCompact);
     if (!shot) return;
@@ -466,13 +474,42 @@ export function CameraDirector() {
       return;
     }
     movie.current = startMove(c, shot.from, shot.to, scene.seconds, demoStep >= LAST_SCENE);
-  }, [demoActive, demoStep, aspect, isCompact, reducedMotion, accounts]);
+  }, [demoActive, demoStep, aspect, isCompact, reducedMotion, accounts, tour]);
+
+  // The morning round: one slow move per place, held across the beats that happen there.
+  const shotKey = demoActive && tour === "round" && roundPlan ? ROUND_BEATS[roundBeat].shotKey : null;
+  useEffect(() => {
+    const c = controlsRef.current;
+    if (!c || !shotKey || !roundPlan) return;
+    const beat = ROUND_BEATS[useRoundStore.getState().beat];
+    const shot = resolveMovieShot(beat.shot(roundPlan), aspect, isCompact);
+    if (!shot) return;
+    for (const p of [shot.from, shot.to]) besideWords(p, aspect);
+    flight.current = null;
+    lastInput.current = performance.now();
+    if (reducedMotion || floraDebug.settle) {
+      movie.current = null;
+      applyShot(c, { ...shot.to, minDistance: 14, maxDistance: 2600 }, false, true);
+      return;
+    }
+    const move = startMove(c, shot.from, shot.to, beat.shotSeconds, false);
+    const far = move.here.target.distanceTo(shot.from.target);
+    move.arc = THREE.MathUtils.clamp(far / 900, 0.12, 0.42);
+    move.blendSeconds = Math.min(4, move.blendSeconds * 1.2);
+    if (beat.id === "monday") {
+      // The first frame is composed, not travelled to: it is there when the veil lifts.
+      move.arc = 0;
+      move.blend = 1;
+    }
+    movie.current = move;
+  }, [shotKey, roundPlan, aspect, isCompact, reducedMotion]);
 
   // Playing again after a pause: pick the move up from wherever the viewer left the camera.
   useEffect(() => {
     const c = controlsRef.current;
     const m = movie.current;
-    if (!c || !m || demoPaused) return;
+    // A move that has not started has nothing to resume (this also runs once on load).
+    if (!c || !m || demoPaused || m.t === 0) return;
     readPose(c, m.here);
     m.here.azimuth = m.along.azimuth + Math.atan2(Math.sin(m.here.azimuth - m.along.azimuth), Math.cos(m.here.azimuth - m.along.azimuth));
     m.blend = 0;
@@ -513,6 +550,8 @@ interface MovieMove {
   /** 0 → 1 as the camera joins the move. */
   blend: number;
   blendSeconds: number;
+  /** How far the camera lifts over the middle of its journey, radians. */
+  arc: number;
   /** Hand the camera back when the move ends (the film's last scene). */
   release: boolean;
   along: MoviePose;
@@ -551,6 +590,7 @@ function startMove(c: CameraControlsImpl, from: MoviePose, to: MoviePose, second
     blend: 0,
     blendSeconds: THREE.MathUtils.clamp(1.2 + travel / 700, 1.4, Math.min(3.4, seconds * 0.5)),
     release,
+    arc: 0,
     along: blankPose(),
     pose: blankPose(),
   };

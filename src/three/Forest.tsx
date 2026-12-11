@@ -17,6 +17,7 @@ import { MAX_LIMBS } from "./flora/floraMaterials";
 import { pruneAccountTrees, type AccountTreeModel } from "./flora/accountTrees";
 import { LAST_SCENE, MOVIE_SCENES } from "@/components/demo/script";
 import { accountPosition } from "./layout";
+import { useRoundStore } from "@/store/useRoundStore";
 
 /**
  * While the demo film plays, the forest is for watching: trees, limbs and
@@ -50,6 +51,9 @@ function ForestTree({ view }: { view: AccountView }) {
   const focusBusinessUnitId = useTerritoryStore((s) => s.focusBusinessUnitId);
   const selectedOpportunityId = useTerritoryStore((s) => s.selectedOpportunityId);
   const pulses = useTerritoryStore((s) => s.pulses);
+  // The morning round keeps the sky clear of labels, and picks the fruit of a signed deal.
+  const inRound = useRoundStore((s) => s.active);
+  const harvested = useRoundStore((s) => s.harvested);
   const enterAccount = useTerritoryStore((s) => s.enterAccount);
   const setHovered = useTerritoryStore((s) => s.setHovered);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
@@ -121,8 +125,9 @@ function ForestTree({ view }: { view: AccountView }) {
           opportunityId: o.opportunity.id,
           maturity: o.maturity!,
           value: view.commercial.dealValues[o.opportunity.id] ?? 500_000,
+          picked: o.opportunity.id === harvested,
         })),
-    [view],
+    [view, harvested],
   );
 
   return (
@@ -143,7 +148,7 @@ function ForestTree({ view }: { view: AccountView }) {
           />
           <GroundHalo model={model} visible={hovered || active} />
           <GroundRipple model={model} state={ripple} />
-          {mode === "forest" && <TreeLabel view={view} model={model} hovered={hovered} quiet={!matches} />}
+          {mode === "forest" && !inRound && <TreeLabel view={view} model={model} hovered={hovered} quiet={!matches} />}
           {active && <LimbLabels view={view} model={model} />}
         </>
       )}

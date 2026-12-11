@@ -1906,3 +1906,443 @@ html[data-genesis="calm"] .loader-veil .loader-bar > span {
     padding: 0 20px;
   }
 }
+
+/*
+ * The morning round (components/round): the forest, one line in Territory's
+ * own voice, and at most one thing to answer. Words sit in a column on the
+ * left of a wide screen and along the foot of a phone.
+ */
+.round {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  color: var(--color-paper);
+}
+.round button {
+  pointer-events: auto;
+}
+.round__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(10, 12, 8, 0.66) 0%, rgba(10, 12, 8, 0.42) 28%, rgba(10, 12, 8, 0) 56%);
+}
+.round__top {
+  position: absolute;
+  inset: max(18px, env(safe-area-inset-top)) 28px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.round__mark {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.round__tools {
+  display: flex;
+  gap: 4px;
+}
+.round__words {
+  position: absolute;
+  left: clamp(28px, 6vw, 96px);
+  bottom: clamp(64px, 11vh, 120px);
+  width: min(440px, calc(100% - 56px));
+  /* Never taller than the screen: the letter gives way first (.round-plate), then the rest scrolls. */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-height: calc(100dvh - clamp(64px, 11vh, 120px) - 66px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* Room for the letter's shadow and the focus rings, which scrolling would clip. */
+  margin: 0 -40px;
+  padding: 6px 40px 8px;
+  box-sizing: content-box;
+}
+.round__words > *,
+.round__said > div > * {
+  flex: none;
+}
+.round__said,
+.round__said > div {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.round__said:has(.round-plate),
+.round__said > div:has(.round-plate) {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.round__said > div > .round-plate {
+  flex: 0 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: auto;
+  /* Room for the letter's shadow; its foot also softens the edge a long letter scrolls under. */
+  margin: 22px -40px -26px;
+  padding: 0 40px 26px;
+  mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+}
+.round__day {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--color-paper-80);
+  font-variant-numeric: tabular-nums;
+}
+.round__day b {
+  color: var(--color-accent);
+  font-weight: 500;
+}
+.round__line {
+  margin: 0;
+  font-family: var(--font-voice), Georgia, serif;
+  font-optical-sizing: auto;
+  font-size: clamp(38px, 3.6vw, 54px);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+  text-shadow: 0 1px 24px rgba(6, 10, 8, 0.45);
+}
+.round__sub {
+  margin: 16px 0 0;
+  max-width: 400px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: rgba(242, 238, 229, 0.9);
+  text-wrap: pretty;
+  text-shadow: 0 1px 12px rgba(6, 10, 8, 0.5);
+}
+.round__answers {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 22px;
+}
+.round__yes {
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: #1a1508;
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    background 160ms ease,
+    transform 160ms var(--ease);
+}
+.round__yes:hover {
+  background: #f3d593;
+}
+.round__yes:active {
+  transform: scale(0.97);
+}
+.round__quiet {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: rgba(242, 238, 229, 0.86);
+  transition: background 160ms ease;
+}
+.round__quiet:hover {
+  background: rgba(242, 238, 229, 0.1);
+}
+.round button:focus-visible {
+  outline: 2px solid var(--color-paper);
+  outline-offset: 3px;
+}
+.round__always {
+  margin: 14px 0 0;
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-paper-80);
+}
+/* A beat that is only talking: a thread that fills, and a way to hurry it. */
+.round__on {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 14px;
+  padding-left: 62px;
+  font-size: 13px;
+  color: var(--color-paper-80);
+}
+.round__on::before,
+.round__on span {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 48px;
+  height: 1px;
+  background: rgba(242, 238, 229, 0.28);
+}
+.round__on span {
+  background: var(--color-accent);
+  transform-origin: left;
+  animation: round-fill linear both;
+}
+.round__on span[data-still] {
+  animation: none;
+  transform: scaleX(0);
+}
+@keyframes round-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.round__note {
+  position: absolute;
+  left: clamp(28px, 6vw, 96px);
+  bottom: max(22px, env(safe-area-inset-bottom));
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-paper-60);
+}
+
+/* The letter: paper, not glass. It is the one solid thing on screen, because it is the thing to read. */
+.round-letter {
+  padding: 20px 22px 16px;
+  border-radius: 6px;
+  background: #f6f2e9;
+  color: #23261f;
+  font-size: 15px;
+  line-height: 1.55;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.6) inset,
+    0 10px 30px rgba(4, 8, 6, 0.4);
+}
+.round-letter header {
+  display: flex;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(35, 38, 31, 0.12);
+  font-size: 13px;
+  color: #6a6b5f;
+}
+.round-letter header b {
+  color: #23261f;
+  font-weight: 600;
+}
+.round-letter small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: #6a6b5f;
+}
+.round-letter h3 {
+  margin: 12px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.round-letter p {
+  margin: 0 0 10px;
+  text-wrap: pretty;
+}
+.round-letter mark {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: #c99732;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+.round-letter footer {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #6a6b5f;
+}
+.round-why {
+  overflow: hidden;
+  /* Stop clear of the soft edge at the foot of .round-plate. */
+  scroll-margin-bottom: 30px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(242, 238, 229, 0.9);
+}
+.round-why ul {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.round-why dl {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(242, 238, 229, 0.16);
+  display: grid;
+  gap: 6px;
+}
+.round-why dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+.round-why dt {
+  text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-underline-offset: 3px;
+}
+.round-why dd {
+  margin: 0;
+  flex: none;
+  max-width: 52%;
+  text-align: right;
+  color: var(--color-paper-80);
+}
+
+.round-receipts {
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.round-receipts li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(242, 238, 229, 0.14);
+}
+.round-receipts span {
+  flex: 1;
+  min-width: 0;
+}
+.round-receipts .company-logo {
+  flex: none;
+}
+.round-receipts b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.round-receipts small {
+  font-size: 12.5px;
+  color: var(--color-paper-80);
+}
+.round-receipts em {
+  font-style: normal;
+  font-size: 13px;
+  color: var(--color-paper-80);
+}
+.round-receipts em[data-replied] {
+  color: #b5dc6e;
+}
+.round-quarter {
+  margin: 20px 0 0;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.round-quarter span + span {
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--color-paper-80);
+}
+.round-brief {
+  margin: 20px 0 0;
+  display: grid;
+  gap: 12px;
+}
+.round-brief dt {
+  font-size: 13px;
+  color: var(--color-accent);
+}
+.round-brief dd {
+  margin: 2px 0 0;
+  font-size: 15.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+@media (max-width: 767px) {
+  .round__shade {
+    background: linear-gradient(0deg, rgba(8, 11, 9, 0.86) 0%, rgba(8, 11, 9, 0.62) 34%, rgba(8, 11, 9, 0) 68%);
+  }
+  .round__top {
+    inset-inline: 16px 6px;
+  }
+  .round__words {
+    left: 16px;
+    right: 16px;
+    width: auto;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 38px);
+    max-height: calc(100dvh - 124px);
+    margin: 0 -16px;
+    padding-inline: 16px;
+  }
+  .round__day {
+    margin-bottom: 8px;
+  }
+  .round__line {
+    font-size: 32px;
+  }
+  .round__sub {
+    margin-top: 8px;
+    font-size: 15.5px;
+    line-height: 1.45;
+  }
+  .round__answers {
+    justify-content: center;
+    margin-top: 14px;
+  }
+  .round__yes {
+    flex: 1 1 100%;
+    min-height: 50px;
+  }
+  .round__always {
+    margin-top: 8px;
+  }
+  .round__on {
+    margin-top: 4px;
+  }
+  .round__note {
+    left: 16px;
+    right: 16px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    font-size: 11px;
+  }
+  .round__said > div > .round-plate {
+    margin: 14px -16px -18px;
+    padding: 0 16px 18px;
+    mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+  }
+  .round-letter {
+    padding: 14px 16px 12px;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .round-letter p {
+    margin-bottom: 8px;
+  }
+  .round-letter header {
+    padding-bottom: 8px;
+  }
+  .round-letter h3 {
+    margin: 8px 0 6px;
+  }
+  .round-receipts,
+  .round-brief,
+  .round-quarter {
+    margin-top: 12px;
+  }
+  .round-receipts li {
+    padding: 7px 0;
+  }
+  .round-brief {
+    gap: 8px;
+  }
+}

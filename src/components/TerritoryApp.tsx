@@ -25,6 +25,9 @@ import { SoundDirector } from "@/audio/SoundDirector";
 import { useGenesisStore } from "@/store/useGenesisStore";
 import { IntelDirector } from "@/intel/IntelDirector";
 import { Connections } from "./Connections";
+import { RoundScreen } from "./round/RoundScreen";
+import { roundRequested, startRound } from "./round/script";
+import { useRoundStore } from "@/store/useRoundStore";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -68,23 +71,30 @@ export function TerritoryApp() {
 
   // While the genesis is still white space, the chrome (drawn for a dark forest) waits.
   const onPaper = useGenesisStore((s) => s.running && s.paper);
+  // The morning round has the forest to itself: no panels, no bar, one line of text.
+  const inRound = useRoundStore((s) => s.active);
   return (
     <div id="territory-root" className={onPaper ? "on-paper" : undefined}>
       <Scene />
-      <div className="scrim" />
-      <IntroTitle />
-      <TopBar />
-      <TerritoryPanel />
-      <AccountRail />
-      <AccountPanel />
-      <Minimap />
-      <SkyControl />
-      <ExploreHud />
+      {!inRound && <div className="scrim" />}
+      {!inRound && (
+        <>
+          <IntroTitle />
+          <TopBar />
+          <TerritoryPanel />
+          <AccountRail />
+          <AccountPanel />
+          <Minimap />
+          <SkyControl />
+          <ExploreHud />
+          <PanelKeys />
+          <SellerOnboarding />
+          <DemoMovie />
+          <Notices />
+        </>
+      )}
+      <RoundScreen />
       <PerfHud />
-      <PanelKeys />
-      <SellerOnboarding />
-      <DemoMovie />
-      <Notices />
       <SoundDirector />
       <IntelDirector />
       <Connections />
@@ -107,6 +117,7 @@ function useSellerLifecycle() {
     useTerritoryStore.getState().setViewerName(loadViewerName(), { persist: false });
     // A `?seller=` link wins over the remembered seller for this visit.
     if (!applySellerDeepLink()) restoreSeller();
+    if (roundRequested()) startRound();
     return useTerritoryStore.subscribe((s, prev) => {
       if (s.mode === "forest" && prev.mode !== "forest") flushPendingResearch();
     });

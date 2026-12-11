@@ -38,6 +38,16 @@ A first visit greets you, opens on a neutral example territory and asks where yo
 | Fruit | Opportunity. Cluster size follows deal value; colour and glow ripen with stage (discovery → qualified → validation → commercial) |
 | Glow at the base | The account you are hovering or inside |
 
+### The morning round (`?round`)
+
+A prototype of how a seller would use Territory every day, in a little over a minute and three Mondays across one month. Open `?round`, optionally with a seller: `?round&seller=anthropic`.
+
+- **Day 1.** A firefly leads to the account that most needs the seller and serves the one thing to do: a follow-up, already written, to the last person they spoke to. Approve, *Not today*, or *Why this one?*, which shows the reasons and the fact behind every underlined phrase.
+- **Day 8.** Having had ten approved unchanged, it asks to handle follow-ups itself. *Keep asking me* is respected for the rest of the story.
+- **Day 29.** The work is already done, with a receipt for each message. A deal has closed: its fruit is picked and carried to the lake, which stands for the quarter. The gold line on the shore is where the seller should be today. What is left is a meeting, with a briefing, because that is the part only a person can do.
+
+The story is worked out from the active territory (`src/domain/round.ts`), so it reads true for any seller. The beats are data in `src/components/round/script.ts`. Like the demo film, it sets the viewer's own data aside and puts it back. With `ANTHROPIC_API_KEY` set, Claude writes the letter (`POST /api/followup`): the route accepts only a built-in seller's id, works out the recipient and facts itself, checks the answer, and keeps one letter per seller. Without a key, or if Claude is slow, the page shows its built-in example and says so. Nothing is ever sent to anyone. With reduced motion, no camera or sky moves and each beat waits for *Continue*.
+
 ### Exploring the territory
 
 The accounts are spread across a valley and up into the mountains, the way a real patch is spread across a region. Each is a giant that rises over the surrounding forest.
@@ -169,6 +179,7 @@ QA URL flags (development):
 
 | Flag | Effect |
 | --- | --- |
+| `?round` | Open on the morning round (see above); combine with `?seller=` |
 | `?seller=anthropic` | Open straight into a seller preset and skip onboarding (`&role=AE\|SDR\|AM` optional; not saved) |
 | `?settle=1` | Snap eased visuals and camera moves to their targets (for screenshots in software-rendered browsers) |
 | `?lite` | Touch-device budget on desktop: less ground cover and forest, no alpha-to-coverage |
@@ -234,6 +245,8 @@ Business logic never touches Three.js. The scene reads account views from select
 The trees, conifers, leaves, grass, ferns, flowers, rocks, wildlife, sky and fruit are all generated at runtime. Bark and ground detail textures and the fill-light HDRI are CC0 from Poly Haven. See [`public/assets/CREDITS.md`](public/assets/CREDITS.md).
 
 Sound is off by default. The speaker button in the top bar turns it on and the device remembers the choice: a wind bed, rain in wet weather, birdsong by day and an owl at night (both follow the wildlife slider), soft taps on controls and a chime when an account grows, sets fruit or sends a signal. It is all synthesised with Web Audio in `src/audio/sound.ts`, so there are no audio files.
+
+The serif used where Territory speaks in the morning round is [Newsreader](https://github.com/productiontype/Newsreader) (SIL Open Font License, `src/app/fonts`).
 
 Company logos in `public/logos` (the onboarding picker and the account rail) are trademarks of their owners, shown only to identify each company. They are the companies' own site icons, a few marks from [Simple Icons](https://simpleicons.org) (CC0) on a white tile (Databricks' is white on its brand red), and plain initials where neither was clean enough. `src/data/logos.ts` maps names to files; unknown companies get initials.
 

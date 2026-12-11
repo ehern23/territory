@@ -117,6 +117,11 @@ interface TerritoryState {
   /** Establishing shot has finished (or was skipped). */
   introDone: boolean;
   demo: { active: boolean; step: number };
+  /**
+   * What is playing while `demo.active`: the demo film, or the morning round
+   * (components/round). Both set the viewer's data aside and lock the trees.
+   */
+  tour: "film" | "round";
   /** The demo film is held on its current frame. */
   demoPaused: boolean;
   /** What the territory looked like before the film started; put back when it ends. */
@@ -180,7 +185,7 @@ interface TerritoryState {
   resetDemo: () => void;
 
   // guided demo
-  startDemo: () => void;
+  startDemo: (tour?: "film" | "round") => void;
   /** A clean territory for the film to replay from; the demo stays on. */
   rewindDemo: () => void;
   /** Put the viewer's own data back (the film's last scene, and its exit). */
@@ -307,6 +312,7 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
   overviewOpen: false,
   introDone: false,
   demo: { active: false, step: 0 },
+  tour: "film",
   demoPaused: false,
   demoRestore: null,
   cameraNonce: 0,
@@ -728,8 +734,9 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
   // The film plays on the territory's starting state, so it reads the same
   // every time. Whatever the viewer had changed is set aside first and put
   // back when the film ends, however it ends.
-  startDemo: () =>
+  startDemo: (tour = "film") =>
     set((s) => ({
+      tour,
       demoRestore: s.demo.active && s.demoRestore ? s.demoRestore : capture(s),
       ...s.baseline,
       ...FRESH_VIEW,

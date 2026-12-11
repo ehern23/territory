@@ -60,7 +60,8 @@ export function DemoMovie() {
   const fill = useRef<HTMLSpanElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
 
-  const scene = demo.active ? MOVIE_SCENES[demo.step] : undefined;
+  const film = useTerritoryStore((s) => s.tour === "film");
+  const scene = demo.active && film ? MOVIE_SCENES[demo.step] : undefined;
   const last = demo.step >= LAST_SCENE;
 
   const go = useCallback((step: number) => {
