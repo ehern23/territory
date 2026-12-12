@@ -9,13 +9,14 @@ import { gladeLife, perchedBirds } from "@/domain/forestCues";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { abundanceFactor, useWildlifeStore, type FaunaId } from "@/store/useWildlifeStore";
 import { createRng, seededRng } from "@/lib/random";
-import { GLADE_RADIUS, accountIds, accountPosition, terrainHeight } from "../layout";
+import { feedingDoe } from "./doe";
+import { GLADE_RADIUS, accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "../layout";
 import { getAccountTree } from "../flora/accountTrees";
 import { floraGlobals } from "../flora/floraMaterials";
 import type { BiomeId } from "../biomes/biomes";
 import { cone, creatureMaterial, ellipsoid, glow, glowCreatureMaterial, limb, merge } from "./creatureParts";
 import { Visitors, Walker, roamer, useWildlifeDebug, type Species } from "./rig";
-import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, ELK, GRIZZLY, MOOSE, MOUNTAIN_LION, RAPTOR, STRIDER, TREX, TRICERATOPS, WOLF } from "./species";
+import { ALAMOSAURUS, BISON, BLACK_BEAR, BUCK, DEER, DOE, ELK, GRIZZLY, MOOSE, MOUNTAIN_LION, RAPTOR, STRIDER, TREX, TRICERATOPS, WOLF } from "./species";
 import { Flock } from "./flyers";
 import { Jellyfish, Octopi, type FloaterHome } from "./floaters";
 import { Salmon } from "./salmon";
@@ -382,7 +383,7 @@ interface Mood {
 function Roamer({ species, glade, seed, scale = 1, darting, grazeChance }: { species: Species; glade: Glade; seed: number; scale?: number; darting?: boolean; grazeChance?: number }) {
   const drive = useMemo(
     () =>
-      roamer({
+      species === DOE ? feedingDoe(glade.home, accountApproachAzimuth(glade.id), glade.trunk) : roamer({
         home: glade.home,
         inner: glade.trunk + 6 * scale,
         outer: GLADE_RADIUS * 0.85,
@@ -499,7 +500,7 @@ function ModernCast({ glades, biome, isTouch, m, moods }: CastProps & { biome: B
               <Squirrel key={`s${c}`} home={g.home} trunk={g.trunk} seed={seedFor(g.i * 13 + 3, c, g.i * 13 + 11)} />
             ))}
             {times(perGlade(isTouch ? 0.5 : 1, gm, g.i, 0.6)).map((c) => (
-              <Roamer key={`d${c}`} species={(g.i + c) % 3 === 1 ? BUCK : DEER} glade={g} seed={seedFor(g.i * 13 + 5, c, g.i * 13 + 17)} scale={1.15} />
+              <Roamer key={`d${c}`} species={biome === "mountain" && g.i === 0 && c === 0 ? DOE : (g.i + c) % 3 === 1 ? BUCK : DEER} glade={g} seed={seedFor(g.i * 13 + 5, c, g.i * 13 + 17)} scale={1.15} />
             ))}
             {redwood &&
               g.i % 3 === 0 &&

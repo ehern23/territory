@@ -29,6 +29,10 @@ let master: GainNode | null = null;
 let windGain: GainNode | null = null;
 let windFilter: BiquadFilterNode | null = null;
 let rainGain: GainNode | null = null;
+let windShelter: GainNode | null = null;
+let waterGain: GainNode | null = null;
+let waterPan: StereoPannerNode | null = null;
+let noise: AudioBuffer | null = null;
 let gustTimer = 0;
 let callTimer = 0;
 let ambience: Ambience = { night: false, wind: 0.2, rain: 0, life: 0.5, chorus: 0.5, rut: false };
@@ -88,11 +92,12 @@ function build(): AudioContext | null {
   windFilter.Q.value = 0.7;
   windGain = c.createGain();
   windGain.gain.value = 0;
-  wind.connect(windFilter).connect(windGain).connect(master);
+  windShelter = c.createGain();
+  wind.connect(windFilter).connect(windGain).connect(windShelter).connect(master);
   wind.start();
 
   const rain = c.createBufferSource();
-  rain.buffer = noiseBuffer(c, false);
+  rain.buffer = noise = noiseBuffer(c, false);
   rain.loop = true;
   const hp = c.createBiquadFilter();
   hp.type = "highpass";
@@ -111,6 +116,73 @@ function build(): AudioContext | null {
     else if (useSoundStore.getState().on) void ctx.resume();
   });
   return c;
+}
+
+/** Open the river bus only on first approach. Reuse the rain buffer with a
+ * different playback rate and filter so the layers do not move together. */
+export function setTrailMix(water: number, pan: number, shelter: number) {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime;
+  windShelter?.gain.setTargetAtTime(1 - shelter * 0.65, t, 0.32);
+  if (!waterGain && water > 0 && noise && useSoundStore.getState().on) {
+    const river = ctx.createBufferSource();
+    river.buffer = noise;
+    river.loop = true;
+    river.playbackRate.value = 0.67;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 830;
+    filter.Q.value = 0.5;
+    waterGain = ctx.createGain();
+    waterGain.gain.value = 0;
+    river.connect(filter).connect(waterGain);
+    if (ctx.createStereoPanner) {
+      waterPan = ctx.createStereoPanner();
+      waterGain.connect(waterPan).connect(master);
+    } else waterGain.connect(master);
+    river.start();
+  }
+  waterGain?.gain.setTargetAtTime(water * 0.16, t, 0.16);
+  waterPan?.pan.setTargetAtTime(pan, t, 0.09);
+}
+
+function rustle(at: number, hz: number, peak: number, duration: number, pan: number) {
+  if (!ctx || !master || !noise) return;
+  const grain = ctx.createBufferSource();
+  grain.buffer = noise;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(hz, at);
+  filter.frequency.exponentialRampToValueAtTime(hz * 0.48, at + duration);
+  filter.Q.value = 0.82;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, at);
+  env.gain.linearRampToValueAtTime(peak, at + duration * 0.18);
+  env.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  grain.connect(filter).connect(env);
+  if (ctx.createStereoPanner) {
+    const stereo = ctx.createStereoPanner();
+    stereo.pan.value = pan;
+    env.connect(stereo).connect(master);
+  } else env.connect(master);
+  grain.start(at, Math.random() * 3, duration);
+}
+
+export function playStep(surface: "duff" | "stone" | "water", side: number, effort: number) {
+  if (!ctx || ctx.state !== "running" || !useSoundStore.getState().on) return;
+  const t = ctx.currentTime;
+  const pan = side * 0.16;
+  const strength = (0.7 + effort * 0.3) * (0.9 + Math.random() * 0.2);
+  const wet = surface === "water", hard = surface === "stone";
+  envTone(hard ? 185 : 115, t, 0.13, strength * 0.027, { to: 55, pan });
+  rustle(t, hard ? 3100 : wet ? 1100 : 820, strength * 0.2, hard ? 0.09 : 0.16, pan);
+  if (!hard) rustle(t + 0.045, wet ? 3900 : 2400, strength * (wet ? 0.11 : 0.044), wet ? 0.28 : 0.14, pan);
+}
+
+export function playWingbeat(distance: number, pan: number) {
+  if (!ctx || ctx.state !== "running" || !useSoundStore.getState().on || distance >= 18) return;
+  const strength = (1 - distance / 18) ** 2;
+  rustle(ctx.currentTime, 450, 0.34 * strength, 0.21, Math.max(-1, Math.min(1, pan)));
 }
 
 /** Wind breathes: every so often it swells and eases with a new colour. */

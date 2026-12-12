@@ -10,6 +10,8 @@ import { useExploreStore } from "@/store/useExploreStore";
 import { accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "../layout";
 import { getAccountTree } from "../flora/accountTrees";
 import { trunksNear } from "../world/treeIndex";
+import { WALK_CAMERA_PRIORITY } from "./patch";
+import { updateTrail } from "@/audio/trail";
 import { cameraPose } from "../cameraPose";
 
 /**
@@ -97,6 +99,8 @@ export function ExploreController() {
       syncControls();
       if (document.pointerLockElement) document.exitPointerLock();
       useExploreStore.getState().exit();
+      const territory = useTerritoryStore.getState();
+      if (territory.mode === "forest" && !territory.demo.active) territory.resetCamera();
     };
   });
 
@@ -123,8 +127,8 @@ export function ExploreController() {
       const id = accountIds()[0];
       const base = id ? accountPosition(id) : new THREE.Vector3();
       const az = id ? accountApproachAzimuth(id) : 0;
-      const x = base.x + Math.sin(az) * 92;
-      const z = base.z + Math.cos(az) * 92;
+      const x = base.x + Math.sin(az) * 56;
+      const z = base.z + Math.cos(az) * 56;
       st.pos.set(x, terrainHeight(x, z), z);
       st.yaw = Math.atan2(-(base.x - x), -(base.z - z));
       st.pitch = 0.16;
@@ -363,6 +367,8 @@ export function ExploreController() {
       st.grounded = false;
     }
 
+    updateTrail(st.pos.x, st.pos.z, st.yaw, st.pos.y - ground, st.grounded && !flying, dt);
+
     // Camera: eyes above the feet, a gentle bob while walking.
     const moving = Math.hypot(st.vel.x, st.vel.z);
     st.bob += dt * moving * 0.9;
@@ -406,7 +412,7 @@ export function ExploreController() {
       }
     }
     ex.setAim(best);
-  });
+  }, WALK_CAMERA_PRIORITY);
 
   return null;
 }

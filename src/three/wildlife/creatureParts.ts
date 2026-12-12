@@ -104,13 +104,24 @@ export function creatureMaterial() {
     metalness: 0,
     envMapIntensity: 0.6,
   });
-  // A soft sheen at grazing angles reads as fur.
+  // Short guard hairs follow the moving surface. Filter the grain away in the distance.
   sharedMaterial.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCoat;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCoat = position;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCoat;").replace(
+      "#include <color_fragment>",
+      `#include <color_fragment>
+       vec3 p = vCoat * vec3(88.,135.,39.);
+       float fine = 1.0-smoothstep(0.45,2.0,length(fwidth(p)));
+       vec3 cell = fract(floor(p) * vec3(.1031,.11369,.13787));
+       cell += dot(cell,cell.yzx+19.19);
+       float hair = fract((cell.x+cell.y)*cell.z);
+       diffuseColor.rgb *= 1.0 + fine * .34 * (hair-.5);`
+    ).replace(
       "#include <opaque_fragment>",
       `{
          float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-         outgoingLight += diffuseColor.rgb * rim * 0.35;
+         outgoingLight += diffuseColor.rgb * rim * 0.14;
        }
        #include <opaque_fragment>`,
     );
