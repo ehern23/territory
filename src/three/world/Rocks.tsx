@@ -234,6 +234,7 @@ export function Rocks() {
   // Genesis: boulders and deadfall are set down one at a time.
   useFrame(() => {
     const k = genesis.running ? genesis.frame.rocks : 1;
+    sets.mat.color.set("#8a857c").multiplyScalar(0.26 + 0.74 * (genesis.running ? genesis.frame.life : 1));
     for (const m of [...sets.meshes, sets.logMesh]) {
       const full = m.userData.full as number;
       const n = k >= 1 ? full : Math.floor(full * k);

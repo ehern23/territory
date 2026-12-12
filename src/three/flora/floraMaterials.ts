@@ -373,7 +373,7 @@ ${COMMON_VERTEX}
 attribute vec2 aBark;
 varying float vDormant;
 varying float vFocus;
-varying float vUp;
+varying float vUp; varying float vSoil;
 `;
 
 const BARK_VERTEX = /* glsl */ `
@@ -390,6 +390,7 @@ const BARK_VERTEX = /* glsl */ `
   #ifdef USE_INSTANCING
     n = mat3(instanceMatrix) * n;
   #endif
+  vSoil = 1.0 - smoothstep(0.0, 3.8, position.y);
   vUp = normalize(mat3(modelMatrix) * n).y;
 }
 `;
@@ -423,7 +424,7 @@ export function createBarkMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform vec3 uMossColor;\nuniform float uMoss;\nvarying float vDormant;\nvarying float vFocus;\nvarying float vUp;`,
+        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform vec3 uMossColor;\nuniform float uMoss;\nvarying float vDormant;\nvarying float vFocus;\nvarying float vUp; varying float vSoil;`,
       )
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${LOD_FRAGMENT}`)
       .replace(
@@ -436,7 +437,9 @@ export function createBarkMaterial(
           float l = dot(diffuseColor.rgb, vec3(0.33)) / max(dot(diffuse, vec3(0.33)), 0.001);
           diffuseColor.rgb = diffuse * (0.3 + 1.05 * l);
           float m = smoothstep(0.25, 0.85, vUp) * uMoss;
+          m += (1.0-m) * vSoil * smoothstep(0.22, 0.52, l) * 0.64;
           diffuseColor.rgb = mix(diffuseColor.rgb, uMossColor * (0.55 + 0.9 * l), m);
+          diffuseColor.rgb *= 1.0 - 0.31 * vSoil;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.05, 1.02, 1.0), vDormant * 0.65);
         }
         `,
@@ -444,7 +447,7 @@ export function createBarkMaterial(
       .replace(
         "#include <opaque_fragment>",
         // A little bounce light keeps shaded bark from collapsing to black.
-        `outgoingLight += diffuseColor.rgb * vec3(0.12, 0.13, 0.11);\n${quietGrade("vFocus")}`,
+        `outgoingLight += diffuseColor.rgb * vec3(0.20, 0.20, 0.17);\n${quietGrade("vFocus")}`,
       );
   };
   material.customProgramCacheKey = () => `flora-bark-v4${opts.lod ? "-lod" : ""}`;

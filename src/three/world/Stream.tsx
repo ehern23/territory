@@ -93,7 +93,7 @@ const frag = /* glsl */ `
     // streaks over the falls, and churned foam in the plunge pool.
     float rapids = smoothstep(0.05, 0.35, vSlope);
     float falls = smoothstep(0.6, 1.2, vSlope);
-    float speed = 1.0 + rapids * 5.0 + falls * 10.0;
+    float speed = 1.0 + rapids * 2.0 + falls * 2.0;
     vec2 q = vec2(vFlow.y * mix(3.0, 14.0, falls), vFlow.x * mix(0.5, 0.12, falls) - uTime * speed * 0.6);
     float streak = n2(q * vec2(1.0, 1.0)) * 0.6 + n2(q * vec2(2.3, 2.0) + 4.0) * 0.4;
     float churn = n2(vec2(vFlow.x * 0.6 - uTime * 2.2, vFlow.y * 5.0)) * 0.5 + n2(vec2(vFlow.x * 1.7 + uTime * 1.3, vFlow.y * 9.0 + 2.0)) * 0.5;
@@ -104,7 +104,15 @@ const frag = /* glsl */ `
     alpha = max(alpha, white * 0.95);
     // Over a falls the sheet frays at its edges: ribbons of water peel away
     // from the main curtain and the rock shows between them.
-    float fray = 0.5 + 0.38 * n2(vec2(vFlow.x * 0.06 + sign(vFlow.y) * 13.0, sign(vFlow.y))) + 0.16 * streak;
+    // Stable channels at the lip break the sheet apart, with ribbons
+    // brightening downstream as spray develops. The same seam remains
+    // visible through camera motion, instead of a solid white rectangle.
+    float channel = n2(vec2(vFlow.y * 6.0, vFlow.x * 0.018));
+    float lace = smoothstep(0.14, 0.67, channel * 0.73 + 0.27 * streak);
+    vec3 curtain = mix(vec3(0.052, 0.155, 0.18), vec3(0.79, 0.91, 0.96), 0.17 + 0.53 * streak + 0.30 * lace);
+    col = mix(col, curtain * uShade, falls * (1.0 - vFoam * 0.8));
+    alpha *= 1.0 - falls * (1.0 - lace) * 0.74;
+    float fray = 0.5 + 0.29 * n2(vec2(vFlow.x * 0.06 + sign(vFlow.y) * 13.0, sign(vFlow.y))) + 0.16 * streak;
     alpha *= 1.0 - falls * smoothstep(fray, fray + 0.12, edge);
     // Where a river enters the lake it becomes the lake.
     alpha *= vFade;
@@ -136,7 +144,7 @@ function riverGeometry(r: River) {
     const p = r.path[i];
     const prev = r.path[Math.max(0, i - 1)];
     const next = r.path[Math.min(n - 1, i + 1)];
-    if (i > 0) dist += p.distanceTo(prev);
+    if (i > 0) dist += Math.hypot(p.distanceTo(prev), L[i] - L[i - 1]);
     const tan = new THREE.Vector2(next.x - prev.x, next.y - prev.y).normalize();
     const side = new THREE.Vector2(-tan.y, tan.x);
     const sl = slopeAt(i);
@@ -290,7 +298,7 @@ export function Stream() {
           uZenith: skyUniforms.uZenith,
           uShade: skyUniforms.uShade,
           uLightColor: skyUniforms.uLightColor,
-          uDeep: { value: new THREE.Color("#1d2a22") },
+          uDeep: { value: new THREE.Color("#1b3939") },
           uGenWater: genesisUniforms.uGenWater,
           uShallow: { value: new THREE.Color("#5b5a44") },
         },

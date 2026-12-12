@@ -488,8 +488,24 @@ export function landHeight(x: number, z: number) {
   // the rock texture supplies that detail instead.
   const peaks = ridged(x * 0.0021 + 3.7, z * 0.0021 - 8.4, 5);
   const massif = fbm(x * 0.0009 + 1.3, z * 0.0009 + 5.6, 3);
-  const mountains = peaks * 760 * (0.55 + massif) + 40;
-  return escarpment(x, z, roll + mountains * m * m * (3 - 2 * m));
+  let height = roll + (peaks * 760 * (0.55 + massif) + 40) * m * m * (3 - 2 * m);
+  // Past the playable basin, shape broad overlapping ranges with long diagonal
+  // spurs. Preserve the GPU cover square, the entire east shelf and the river
+  // gap. The inner alteration starts above treeline so planting stays seeded.
+  const outer = Math.max(Math.abs(x), Math.abs(z));
+  if (outer > MAP_HALF) {
+    const shelf = smooth(600, 830, x) * smooth(-1000, -1350, z) * smooth(-2520, -1900, z);
+    const free = (1 - shelf) * smooth(0.1, 0.45, m);
+    const far = smooth(1750 * 1750, 2350 * 2350, x * x + (z + 80) * (z + 80));
+    height -= free * smooth(MAP_HALF, 1470, outer) * Math.max(0, height - 510) * 0.62;
+    if (far > 0) {
+      const folds = noise2((x + z * 0.53) * 0.0011, (z - 0.47 * x) * 0.0018);
+      const spurs = 1 - Math.abs(2 * folds - 1);
+      const alpine = 8 + 635 * massif + 278 * spurs + 298 * peaks;
+      height += (roll + alpine * m * m * (3 - 2 * m) - height) * far * free;
+    }
+  }
+  return escarpment(x, z, height);
 }
 
 /**
@@ -622,7 +638,9 @@ function gladeFactor(x: number, z: number) {
   let g = 0;
   for (const [sx, sz] of Object.values(ACCOUNT_SLOTS)) {
     const d = Math.hypot(x - sx, z - sz);
-    g = Math.max(g, 1 - smooth(GLADE_RADIUS * 0.75, GLADE_RADIUS * 1.15, d));
+    if (d > GLADE_RADIUS * 1.46) continue;
+    const edge = (fbm(x * 0.046, z * 0.046, 3) - 0.45) * 30;
+    g = Math.max(g, 1 - smooth(GLADE_RADIUS * 0.74, GLADE_RADIUS * 1.22, d + edge));
   }
   return g;
 }
@@ -656,9 +674,14 @@ export function groundCover(x: number, z: number): GroundCover {
   const patch = fbm(x * 0.02 - 5, z * 0.02 + 9, 3);
   const trees = (1 - open) * (1 - water) * treeline * (0.75 + 0.25 * fbm(x * 0.008, z * 0.008, 2));
   const wet = fallsWetness(x, z);
-  const grass = (1 - water) * (1 - wet) * Math.min(1, 0.5 + open * 0.6 + smooth(0.45, 0.7, patch) * 0.35) * (1 - smooth(380, 480, h));
-  const ferns = (1 - water) * (1 - glade) * (1 - open * 0.7) * smooth(0.3, 0.55, fbm(x * 0.013 + 3, z * 0.013 - 8, 3)) * treeline;
-  const flowers = (1 - water) * Math.max(glade * 0.8, meadow * 0.9) * smooth(0.4, 0.62, fbm(x * 0.03 + 7, z * 0.03, 2));
+  // The buttresses break the meadow into shaded root beds, grass and low fern pockets.
+  let roots = 0;
+  if (glade > 0.9) for (const [sx, sz] of ACCOUNT_SLOTS) {
+    roots = Math.max(roots, 1 - smooth(9, 27, Math.hypot(x-sx, z-sz) + (patch - 0.5) * 16));
+  }
+  const grass = (1 - roots * 0.94) * (1 - water) * (1 - wet) * Math.min(1, 0.5 + open * 0.6 + smooth(0.45, 0.7, patch) * 0.35) * (1 - smooth(380, 480, h));
+  const ferns = (1 - water) * ((1 - glade) * (1 - open * 0.7) + roots * (1 - roots) * 2.6) * smooth(0.3, 0.55, fbm(x * 0.013 + 3, z * 0.013 - 8, 3)) * treeline;
+  const flowers = (1 - roots) * (1 - water) * Math.max(glade * 0.8, meadow * 0.9) * smooth(0.4, 0.62, fbm(x * 0.03 + 7, z * 0.03, 2));
   const rock = Math.max(bank * 0.6, (1 - treeline) * 0.5);
   return {
     open,

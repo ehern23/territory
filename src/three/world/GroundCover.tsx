@@ -6,6 +6,7 @@ import { useFrame } from "@react-three/fiber";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { BIOMES } from "../biomes/biomes";
+import { patchCenter } from "../explore/patch";
 import { createRng } from "@/lib/random";
 import { UNFLIPPED_NORMAL, floraGlobals } from "../flora/floraMaterials";
 import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
@@ -180,6 +181,10 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
     geo.instanceCount = count;
 
     const material = spec.material();
+    if (spec.channel === "grass") {
+      material.alphaTest = 0.34;
+      material.alphaToCoverage = !isTouch;
+    }
     const center = { value: new THREE.Vector3() };
     const uniforms = {
       ...worldMapUniforms(maps),
@@ -217,15 +222,21 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           cWorld += (vec2(fract(aSeed.z * 91.7), fract(aSeed.w * 53.3)) - 0.5) * 0.6;
           vec4 cov = worldCover(cWorld);
           float density = ${CHANNEL_EXPR[spec.channel]};
+          // Shelter and wear vary by patch, fixed in world space even as the grid wraps.
+          ${spec.channel === "grass" ? `
+          float pocket = sin(dot(cWorld,vec2(.29,.18)) + 2.0*sin(cWorld.y*.51))
+            + sin(dot(cWorld,vec2(.67,-.27))) * .5;
+          density *= 0.42 + 0.58*smoothstep(-1.4,0.08,pocket);` : ""}
           float keep = step(aSeed.z, density);
           vec2 rel = abs(cWorld - uCenter.xz) / (0.5 * uSize);
           float edge = 1.0 - smoothstep(0.72, 1.0, max(rel.x, rel.y));
           float s = mix(uScale.x, uScale.y, aSeed.w) * keep * edge * (0.65 + 0.35 * density);
           // Genesis: each plant springs up in its turn, spreading out from the first glade.
           s *= genGrow(uGenStage, clamp(distance(cWorld, uGenOrigin) / 170.0, 0.0, 1.0) * 0.6 + fract(aSeed.w * 37.7 + aSeed.z * 11.3) * 0.4, 1.5);
+          ${spec.channel === "grass" ? "s *= 0.86 + 0.22*pocket;" : ""}
           float ang = aSeed.w * 6.2831 + aSeed.z * 17.0;
           mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
-          vRand = aSeed.w;
+          vRand = ${spec.channel === "grass" ? "fract(aSeed.w*13.4) + 0.18*pocket" : "aSeed.w"};
           vec3 objectNormal = vec3(normal);
           objectNormal.xz = rot * objectNormal.xz;
           #ifdef USE_TANGENT
@@ -260,8 +271,9 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
         .replace(
           "#include <map_fragment>",
           /* glsl */ `#include <map_fragment>
-          diffuseColor.rgb *= 0.82 + 0.3 * vRand;
-          ${spec.channel === "pebbles" ? "" : "diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(0.0, 0.8, vH));"}`,
+          diffuseColor.rgb *= 0.78 + 0.39 * vRand;
+          ${spec.channel === "grass" ? "diffuseColor.rgb *= mix(vec3(.85,1.0,.98),vec3(1.70,1.24,.74),smoothstep(.4,1.2,vRand));" : ""}
+          ${spec.channel === "pebbles" ? "" : "diffuseColor.rgb *= mix(0.44, 1.12, smoothstep(0.0, 0.8, vH));"}`,
         );
     };
     material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v2`;
@@ -272,15 +284,10 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
     m.castShadow = false;
     m.raycast = () => undefined;
     return { mesh: m, center };
-  }, [spec, maps, count, size]);
+  }, [spec, maps, count, size, isTouch]);
 
-  const f = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
-    // Centre the patch ahead of the camera so what it looks at is covered.
-    camera.getWorldDirection(f);
-    f.y = 0;
-    if (f.lengthSq() > 1e-4) f.normalize();
-    center.value.set(camera.position.x + f.x * size * 0.3, 0, camera.position.z + f.z * size * 0.3);
+    patchCenter(camera, size, center.value);
   });
 
   useEffect(
@@ -298,10 +305,10 @@ const LAYERS: LayerSpec[] = [
     channel: "grass",
     count: 150000,
     size: 270,
-    geometry: () => tuftGeometry(0.55, 0.8, 0.35),
+    geometry: () => tuftGeometry(0.68, 0.8, 0.29),
     material: () => coverMaterial(getGrassAtlas(), "#76854f"),
-    scale: [0.55, 1.2],
-    stretch: [0.9, 1.5],
+    scale: [0.51, 1.16],
+    stretch: [0.74, 1.42],
     sink: 0.05,
     wind: 0.35,
   },

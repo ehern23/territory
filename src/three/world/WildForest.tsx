@@ -11,7 +11,7 @@ import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { getNeedleAtlas } from "./atlases";
 import { createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraGlobals, type LodFade } from "../flora/floraMaterials";
 import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
-import { accountIds, accountPosition, fbm, groundCover, mountainFactor, terrainHeight } from "../layout";
+import { accountIds, accountPosition, fbm, groundCover, mountainFactor, terrainHeight, type GroundCover } from "../layout";
 import { onLairCliff } from "../falcon/lair";
 import { getAccountTree } from "../flora/accountTrees";
 import { BIOMES, speciesIndex, type Biome } from "../biomes/biomes";
@@ -65,7 +65,7 @@ function placeForest(dense: boolean, biome: Biome): TreeInstance[] {
       if (rng.next() > c.trees) continue;
       const mf = mountainFactor(x, z);
       const y = terrainHeight(x, z);
-      out.push(makeTree(rng, biome, x, y, z, biome.pick({ rng, x, y, z, mf, open: c.open }, sp), mf));
+      out.push(makeTree(rng, biome, x, y, z, biome.pick({ rng, x, y, z, mf, open: c.open }, sp), mf, c));
     }
   }
   // Mountain slopes are seen face-on, so they need a denser stand to read as
@@ -83,7 +83,7 @@ function placeForest(dense: boolean, biome: Biome): TreeInstance[] {
       // Force the conifer branch of the biome's picker: these are slope stands.
       let species = biome.pick({ rng, x, y: Math.max(y, 400), z, mf: 1, open: 0 }, sp);
       if (biome.species[species].kind !== "conifer") species = biome.species.findIndex((s) => s.kind === "conifer");
-      out.push(makeTree(rng, biome, x, y, z, species, mf));
+      out.push(makeTree(rng, biome, x, y, z, species, mf, c));
     }
   }
   // Left out at the end, so every other tree keeps its place.
@@ -95,17 +95,22 @@ function smoothstep(v: number, a: number, b: number) {
   return t * t * (3 - 2 * t);
 }
 
-function makeTree(rng: Rng, biome: Biome, x: number, y: number, z: number, species: number, mf: number): TreeInstance {
+function makeTree(rng: Rng, biome: Biome, x: number, y: number, z: number, species: number, mf: number, { open, ferns }: GroundCover): TreeInstance {
   const sp = biome.species[species];
   const maple = biome.species.findIndex((s) => s.name === "maple");
-  const scale = rng.range(0.78, 1.28) * (1 - mf * 0.2);
+  // Low, wind-exposed stands break apart near the ridgeline. Sheltered
+  // fern hollows carry taller blue-green crowns in groups. Both LODs share
+  // this shape and tint. No additional RNG draws or density changes.
+  const exposure = smoothstep(y, 130, 440);
+  const shelter = ferns * (1 - exposure);
+  const scale = rng.range(0.78, 1.28) * (1 - mf * 0.15) * (1 - exposure * 0.32 - open * 0.18 + shelter * 0.08);
   // Soil and water change the green from stand to stand: cool and deep in one
   // hollow, yellower on the next rise. A few hundred metres across.
   const stand = (fbm(x * 0.0055 + 41, z * 0.0055 - 23, 3) - 0.5) * 2;
   const own = rng.range(0, 1);
-  const v = (0.8 + own * 0.3) * (1 + stand * 0.16);
+  const v = (0.8 + own * 0.3) * (1 + stand * 0.29 + 0.12 * exposure);
   // Each tree's own lean, from the same draw: another draw would move every tree planted after it.
-  const warmth = stand * 0.22 + ((own * 97.31) % 1 - 0.5) * 0.14;
+  const warmth = stand * 0.26 - 0.12 * shelter + ((own * 97.31) % 1 - 0.5) * 0.14;
   const tint = new THREE.Color(sp.tint[0] * v * (1 + warmth), sp.tint[1] * v * (1 + warmth * 0.25), sp.tint[2] * v * (1 - warmth * 0.8));
   if (sp.kind === "broadleaf") {
     // A few copper beeches and warmer crowns break up the green. Kept dark:
@@ -116,6 +121,9 @@ function makeTree(rng: Rng, biome: Biome, x: number, y: number, z: number, speci
       tint.setRGB(tint.r * (1 + warm * 0.8), tint.g * (1 + warm * 0.2), tint.b * (1 - warm));
     }
   }
+  tint.r *= 0.87;
+  tint.g *= 0.92;
+  tint.b *= 1.12 + 0.25 * shelter;
   return { x, y: y - 0.4, z, species, scale, yaw: rng.range(0, Math.PI * 2), tint };
 }
 
@@ -350,9 +358,23 @@ function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: nu
   const key = new THREE.DirectionalLight("#ffe6c4", 2.6);
   key.position.set(0.4, 0.9, 1);
   scene.add(key);
-  const holder = new THREE.Group();
-  scene.add(holder);
-
+  // One orthographic pass for the entire sheet. Every angle fits a square
+  // by construction (the measured radial reach plus a gutter). Resolving MSAA
+  // and regenerating a 4K mip chain per angle stalls the prologue on the GPU.
+  const span = 48;
+  const cam = new THREE.OrthographicCamera(0, VIEWS * span, assets.length * span, 0, 0.1, 400);
+  cam.position.set(0, 0, 200);
+  assets.forEach((a, row) => {
+    const scale = span / a.frame;
+    for (let v = 0; v < VIEWS; v++) {
+      const tree = new THREE.Group();
+      tree.add(new THREE.Mesh(a.geometries.bark, a.captureBark), new THREE.Mesh(a.geometries.foliage, a.captureFoliage));
+      tree.rotation.y = -(v / VIEWS) * Math.PI * 2;
+      tree.scale.setScalar(scale);
+      tree.position.set((v + 0.5) * span, row * span - a.bottom * scale, 0);
+      scene.add(tree);
+    }
+  });
   const prev = {
     target: gl.getRenderTarget(),
     clear: gl.getClearColor(new THREE.Color()),
@@ -360,49 +382,18 @@ function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: nu
     autoClear: gl.autoClear,
     shadows: gl.shadowMap.enabled,
   };
-  gl.shadowMap.enabled = false;
-  gl.autoClear = false;
-  // Clear to foliage green with zero alpha so mip edges never darken.
-  gl.setClearColor(new THREE.Color(0.16, 0.24, 0.1), 0);
-  rt.scissorTest = false;
-  gl.setRenderTarget(rt);
-  gl.clear(true, true, true);
-
-  // Cells are addressed through the target's own viewport and scissor, which
-  // are in texels. The renderer's setViewport() scales by the device pixel
-  // ratio, so on a 2x screen it drew each tree four cells large and every
-  // impostor showed a slab of someone else's crown.
-  rt.scissorTest = true;
-  assets.forEach((a, s) => {
-    holder.clear();
-    const bark = new THREE.Mesh(a.geometries.bark, a.captureBark);
-    const leaves = new THREE.Mesh(a.geometries.foliage, a.captureFoliage);
-    holder.add(bark, leaves);
-    const half = a.frame / 2;
-    const cam = new THREE.OrthographicCamera(-half, half, a.bottom + a.frame, a.bottom, 0.1, 400);
-    cam.position.set(0, 0, 200);
-    cam.lookAt(0, 0, 0);
-    // lookAt from y = 0 keeps the vertical frame aligned with the tree.
-    cam.position.y = 0;
-    cam.updateMatrixWorld();
-    for (let v = 0; v < VIEWS; v++) {
-      holder.rotation.y = -(v / VIEWS) * Math.PI * 2;
-      holder.updateMatrixWorld(true);
-      rt.viewport.set(v * cell, s * cell, cell, cell);
-      rt.scissor.set(v * cell, s * cell, cell, cell);
-      gl.setRenderTarget(rt);
-      gl.clear(true, true, false);
-      gl.render(scene, cam);
-    }
-  });
-  rt.viewport.set(0, 0, W, H);
-  rt.scissor.set(0, 0, W, H);
-  rt.scissorTest = false;
-
-  gl.setRenderTarget(prev.target);
-  gl.setClearColor(prev.clear, prev.alpha);
-  gl.autoClear = prev.autoClear;
-  gl.shadowMap.enabled = prev.shadows;
+  try {
+    gl.shadowMap.enabled = false;
+    gl.autoClear = true;
+    gl.setClearColor(new THREE.Color(0.16, 0.24, 0.1), 0);
+    gl.setRenderTarget(rt);
+    gl.render(scene, cam);
+  } finally {
+    gl.setRenderTarget(prev.target);
+    gl.setClearColor(prev.clear, prev.alpha);
+    gl.autoClear = prev.autoClear;
+    gl.shadowMap.enabled = prev.shadows;
+  }
   return rt;
 }
 
@@ -509,7 +500,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
     c.a *= smoothstep(0.0, 0.035, min(rim.x, rim.y));
     vec2 tc = vUv0 * uAtlasSize;
     float lod = max(0.0, 0.5 * log2(max(dot(dFdx(tc), dFdx(tc)), dot(dFdy(tc), dFdy(tc)))));
-    c.a *= 1.0 + lod * 0.35;
+    c.a *= 1.0 + min(lod, 4.5) * 0.25;
     #ifdef ALPHA_TO_COVERAGE
       // Antialiased silhouettes: a one-pixel coverage ramp around the cut.
       float alpha = clamp((c.a - 0.5) / max(fwidth(c.a), 0.0001) + 0.5, 0.0, 1.0) * (1.0 - fadeNear);
@@ -526,8 +517,13 @@ const IMPOSTOR_FRAG = /* glsl */ `
     vec3 n = normalize(vec3(p, sqrt(max(0.08, 1.0 - dot(p, p)))));
     float direct = clamp(dot(n, normalize(vLightB)) * 0.84 + 0.2, 0.0, 1.0);
     direct *= 1.0 - 0.9 * vShadow;
+    // A cool bounce on shadowed needles keeps stands from collapsing
+    // into a black silhouette. Fade it in outside the near mesh transition.
     float skyFill = 0.75 + 0.65 * vCell.y;
+    float crown = smoothstep(0.09, 0.78, vCell.y) * smoothstep(uLod.y, 700.0, vDist);
+    vec3 scatter = vec3(0.017, 0.043, 0.047) * (0.52 + 0.48 * direct) * crown;
     vec3 col = c.rgb * vTint * (uShadeAmbient * skyFill + uShadeDirect * uSunlitLeaf * direct * 1.75);
+    col += scatter * (uShadeAmbient + 0.42 * uShadeDirect);
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -539,6 +535,12 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
   const gl = useThree((s) => s.gl);
   const isTouch = useTerritoryStore((s) => s.isTouch);
   const [mesh, setMesh] = useState<THREE.Mesh | null>(null);
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    const refresh = () => setGeneration((n) => n + 1);
+    gl.domElement.addEventListener("webglcontextrestored", refresh);
+    return () => gl.domElement.removeEventListener("webglcontextrestored", refresh);
+  }, [gl]);
   // Crown spheres of the account giants (centre, radius), for their shadows.
   const giants = useMemo(() => Array.from({ length: GIANTS }, () => new THREE.Vector4(0, -1e5, 0, 1)), []);
   useFrame(() => {
@@ -622,7 +624,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
       material.dispose();
       quad.dispose();
     };
-  }, [gl, assets, trees, isTouch, lod, giants]);
+  }, [gl, assets, trees, isTouch, lod, giants, generation]);
 
   return mesh ? <primitive object={mesh} /> : null;
 }

@@ -116,6 +116,27 @@ export function buildBarkGeometry(shape: TreeShape, opts: { lowDetail?: boolean 
     addBranch(b);
   }
 
+  // Carry the trunk into the soil. Merge these into the existing bark draw,
+  // with no wind, fruit slots or business-unit IDs attached to the roots.
+  const r = shape.trunkRadius;
+  if (!opts.lowDetail && r >= 3.5) {
+    const roots = createRng(Math.round(shape.height * 1049));
+    for (let i = 0; i < 9; i++) {
+      const angle = i * 2.399963 + roots.range(-0.16, 0.16);
+      const reach = roots.range(2.75, 4.1);
+      const bend = roots.range(-0.32, 0.32);
+      const foot = (d: number, y: number, b: number) =>
+        new THREE.Vector3(Math.cos(angle+b)*d, y, Math.sin(angle+b)*d).multiplyScalar(r);
+      const points = [
+        foot(0.54, roots.range(1.5, 2.25), 0), foot(1.1, 0.71, 0),
+        foot(1.68, 0.19, bend * 0.2), foot(reach*0.74, 0.025, bend),
+        foot(reach*0.9, -0.09, bend*0.8), foot(reach, -0.46, bend*1.3),
+      ];
+      addBranch({ points, radii: [0.48, 0.54, 0.37, 0.23, 0.14, 0.04].map(v => v*r),
+        flex: points.map(() => 0), level: 1, limb: -1 });
+    }
+  }
+
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
