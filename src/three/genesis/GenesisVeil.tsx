@@ -7,6 +7,7 @@ import { BlendFunction, Effect } from "postprocessing";
 import { genesis, genesisUniforms } from "./genesisState";
 import { skyUniforms } from "../sky/skyState";
 import { floraGlobals } from "../flora/floraMaterials";
+import { SWELL } from "./swell";
 import { COSMOS_OCEAN } from "./cosmos";
 
 /**
@@ -27,6 +28,8 @@ import { COSMOS_OCEAN } from "./cosmos";
 export const GENESIS_PAPER = "#f6f4ee";
 
 const FRAG = /* glsl */ `
+${SWELL}
+uniform float uArrivalTime;
 uniform float uGenVeil;
 uniform vec3 uGenSea;
 uniform vec3 uPaper;
@@ -126,6 +129,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     }
     col = mix(col, uPaper, mask);
   }
+  if (uArrivalTime < 2.6) {
+    vec3 sea = firstSwell(uv, uTan.x/uTan.y, uArrivalTime, vec3(0.04706,0.14118,0.2));
+    vec3 linearSea = pow((sea+0.055)/1.055, vec3(2.4));
+    col = mix(linearSea, col, smoothstep(0.25,2.6,uArrivalTime));
+  }
   outputColor = vec4(col, inputColor.a);
 }
 `;
@@ -135,6 +143,7 @@ class GenesisVeilEffect extends Effect {
     super("GenesisVeilEffect", FRAG, {
       blendFunction: BlendFunction.SET,
       uniforms: new Map<string, THREE.Uniform>([
+        ["uArrivalTime", new THREE.Uniform(10)],
         ["uGenVeil", genesisUniforms.uGenVeil as THREE.Uniform],
         ["uGenSea", genesisUniforms.uGenSea as THREE.Uniform],
         ["uSunDir", skyUniforms.uSunDir as THREE.Uniform],
@@ -162,6 +171,7 @@ export function GenesisVeil() {
   useFrame(({ camera }) => {
     if (genesisUniforms.uGenVeil.value <= 0 && genesisUniforms.uGenSea.value.z <= 0) return;
     const u = effect.uniforms;
+    u.get("uArrivalTime")!.value = genesis.mode === "full" ? genesis.t : 10;
     (u.get("uCamWorld")!.value as THREE.Matrix4).copy(camera.matrixWorld);
     (u.get("uCamPos")!.value as THREE.Vector3).copy(camera.position);
     const cam = camera as THREE.PerspectiveCamera;

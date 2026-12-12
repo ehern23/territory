@@ -13,18 +13,19 @@ import { useGenesisStore } from "@/store/useGenesisStore";
  */
 export function Loader() {
   const { active, progress } = useProgress();
+  const ready = useGenesisStore((s) => s.sceneReady);
   const [done, setDone] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (!active && progress >= 100) {
+    if (ready && !active) {
       const t = setTimeout(() => {
         setDone(true);
         useGenesisStore.getState().raiseCurtain();
-      }, 700);
+      }, 80);
       return () => clearTimeout(t);
     }
-  }, [active, progress]);
+  }, [active, ready]);
   return (
     <AnimatePresence>
       {!done && (
@@ -32,7 +33,7 @@ export function Loader() {
           key="loader"
           initial={false}
           exit={{ opacity: 0 }}
-          transition={{ duration: 1.1, ease: "easeOut" }}
+          transition={{ duration: 0.55, ease: "easeOut" }}
           className="loader-veil absolute inset-0 z-50 grid place-items-center"
         >
           <div className="flex flex-col items-center gap-5 w-[220px]">

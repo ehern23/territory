@@ -2853,9 +2853,7 @@ textarea.guide-body {
 html[data-genesis="full"] .loader-veil {
   background: #020305;
 }
-html[data-genesis="full"] .loader-veil > * {
-  visibility: hidden;
-}
+
 html[data-genesis="calm"] .loader-veil {
   background: var(--genesis-paper);
 }
@@ -2914,18 +2912,19 @@ html[data-genesis="calm"] .loader-veil .loader-bar > span {
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;
-  color: rgba(242, 238, 229, 0.62);
-  background: rgba(242, 238, 229, 0.05);
-  border: 1px solid rgba(242, 238, 229, 0.14);
+  border: 1px solid rgba(242, 238, 229, 0.22);
   transition:
     background 160ms ease,
     color 160ms ease;
-  animation: genesis-skip-in 600ms ease 900ms both;
+  animation: genesis-skip-in 160ms ease both;
+  color: #fcfaf5;
+  background: rgba(7, 15, 20, 0.62);
+  min-height: 44px;
 }
 @media (hover: hover) {
   .genesis-skip:hover {
     color: rgba(242, 238, 229, 0.92);
-    background: rgba(242, 238, 229, 0.1);
+    background: rgba(7, 15, 20, 0.82);
   }
 }
 @keyframes genesis-skip-in {
@@ -3112,4 +3111,63 @@ html[data-genesis="calm"] .loader-veil .loader-bar > span {
     border: 0;
     font-size: 14px;
   }
+}
+
+/* Keep moving names measurable even when the layout pass has hidden them. */
+.tree-label__name {
+  max-width: min(198px, 42vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-label:focus-visible .tree-label__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tree-label__meta { color: rgba(250,248,238,.8); }
+.guide-origin {
+  margin-top: 16px;
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--color-accent);
+  background: linear-gradient(95deg, rgba(7,15,12,.6), rgba(7,15,12,.16));
+  border-radius: 0 10px 10px 0;
+}
+.guide-origin span, .guide-hypothesis {
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(252,249,240,.88);
+}
+.guide-hypothesis { margin-top: 10px; font-style: italic; }
+.flight-skip {
+  pointer-events: auto;
+  align-self: flex-start;
+  border-radius: 99px;
+  padding: 0 18px;
+  margin-top: 16px;
+  background: rgba(10,17,14,.62);
+  border: 1px solid rgba(248,252,245,.28);
+  font-size: 14px;
+  min-height: 44px;
+}
+.flight-skip:hover, .flight-skip:focus-visible { background: rgba(10,17,14,.92); }
+
+/* Keep the rim clear and shade the data area on bright days and in mist. */
+html .glass.glass-morph.lg-webgl:not(.glass-pill):has(.glass-morph__content) {
+  --glass-tint: rgba(12, 20, 17, .54);
+}
+html .glass.glass-morph.lg-webgl[aria-label="Territory overview"]:not(.glass-pill) {
+  --glass-tint: rgba(12, 20, 17, .64);
+}
+.genesis-skip:active {
+  background: rgba(245, 243, 233, .94);
+  color: #12231d;
+  transition: none;
+}
+
+.guide-branch {
+  margin-top: 15px;
+  font-size: 14px;
+  color: #fffaf1;
+  text-shadow: 0 1px 8px #0f1e15;
 }

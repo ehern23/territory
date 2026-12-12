@@ -21,6 +21,10 @@ let cached: WorldMaps | null = null;
 
 export function getWorldMaps(lowRes = false): WorldMaps {
   if (cached) return cached;
+  return installMaps(sampleMaps(lowRes));
+}
+
+export function sampleMaps(lowRes: boolean) {
   const size = lowRes ? 384 : 640;
   const heights = new Uint16Array(size * size);
   const cover = new Uint8Array(size * size * 4);
@@ -58,6 +62,10 @@ export function getWorldMaps(lowRes = false): WorldMaps {
     }
   }
 
+  return { heights, cover, size };
+}
+
+export function installMaps({ heights, cover, size }: ReturnType<typeof sampleMaps>): WorldMaps {
   const height = new THREE.DataTexture(heights, size, size, THREE.RedFormat, THREE.HalfFloatType);
   height.magFilter = THREE.LinearFilter;
   height.minFilter = THREE.LinearFilter;

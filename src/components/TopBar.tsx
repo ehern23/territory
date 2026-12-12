@@ -26,7 +26,8 @@ export function TopBar() {
   const setIntroDone = useTerritoryStore((s) => s.setIntroDone);
   // By the greeting there is nothing left to skip.
   const greeting = useGenesisStore((s) => s.beat === "greeting");
-  const skippable = !introDone && !greeting;
+  const covered = useGenesisStore((s) => !s.cosmosDone || (s.mode === "full" && s.paper));
+  const skippable = !introDone && !greeting && !covered;
   const view = useAccountView(mode === "account" ? activeAccountId : null);
   const legend = useUiStore((s) => s.legend);
   const setLegend = useUiStore((s) => s.setLegend);

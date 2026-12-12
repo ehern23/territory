@@ -1,3 +1,5 @@
+import { SWELL } from "./swell";
+import { COSMOS_SECONDS } from "./cosmos";
 /**
  * The prologue's one fragment shader (see cosmos.ts for what it shows and
  * when). Three layers hand over to one another as the camera dives:
@@ -22,6 +24,7 @@ export const COSMOS_FRAG = /* glsl */ `
 precision highp float;
 
 uniform vec2 uRes;
+${SWELL}
 uniform float uT;
 uniform float uSpark, uBang, uHeat, uFog, uAfter, uWeb, uStars, uGal, uSpiral, uGS, uAim, uDeep;
 uniform float uSystem, uNursery, uCollapse, uJets, uSun, uDisk, uSwarm, uGiants, uRocky, uClear, uZoom;
@@ -70,8 +73,9 @@ float stars(vec2 q, float scale, float density, float seed, float px) {
   if (h > density) return 0.0;
   vec2 o = hash22(c + seed * 1.7) * 0.8 + 0.1;
   float d = length(fract(g) - o) / scale;
-  float b = 0.35 + 0.65 * fract(h * 91.7);
-  return b * exp(-d * d / (px * px * 1.6));
+  float b = pow(fract(h * 91.7), 7.0);
+  float r = d*d / (px*px);
+  return (0.075 + b * 1.65) * exp(-r / (0.62 + b)) + b*b*0.035*exp(-r*0.085);
 }
 
 /** Clouds of gas and dust streaming past: flying in along a spiral arm. */
@@ -449,16 +453,13 @@ vec3 earthLayer(vec2 p, float px) {
   if (!ringBehind) col = mix(col, ringC, clamp(ringA, 0.0, 1.0));
   if (!moonBehind) col = mix(col, moonC, moonA);
 
-  // The axis it was left on, beside true north, for a moment.
+  // Polar light traces the tilt against the night sky.
   if (uAxis > 0.0) {
     vec2 rel = (p - c) / R;
-    float along = dot(rel, axis);
-    float off = abs(dot(rel, major));
-    float line = smoothstep(px * 1.6 / R, 0.0, off) * smoothstep(1.55, 1.4, abs(along));
-    float upright = abs(rel.x);
-    float ref = smoothstep(px * 1.2 / R, 0.0, upright) * smoothstep(1.45, 1.3, abs(rel.y)) * step(0.5, fract(rel.y * 9.0));
-    float outside = smoothstep(0.98, 1.04, length(rel));
-    col += vec3(0.9, 0.95, 1.0) * (line * (0.35 + 0.65 * outside) * 0.9 + ref * outside * 0.35) * uAxis;
+    float height = abs(dot(rel, axis));
+    float off = dot(rel, major);
+    float halo = exp(-off*off*8.0 - abs(height-1.0)*14.0);
+    col += vec3(0.22, 0.65, 1.0) * halo * smoothstep(0.985,1.01,length(rel)) * uAxis;
   }
   return col;
 }
@@ -473,10 +474,9 @@ void main() {
   if (uEarth > 0.0) col += earthLayer(p, px) * uEarth;
   // Film-like: highlights roll off instead of clipping; then to the screen.
   col = 1.0 - exp(-col * 1.15);
-  col = pow(col, vec3(1.0 / 2.2));
+  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
   col *= 1.0 - 0.25 * dot(p * 0.9, p * 0.9);
-  // The last second settles onto the flat sea the film's plates arrive over.
-  col = mix(col, uOcean, uSettle);
+  if (uSettle > 0.0) col = mix(col, firstSwell(gl_FragCoord.xy/uRes, uRes.x/uRes.y, uT - ${COSMOS_SECONDS}, uOcean), uSettle);
   col += (hash12(gl_FragCoord.xy + fract(uT) * 91.0) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
 }

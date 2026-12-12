@@ -31,7 +31,12 @@ import { Arrival, beginArrival } from "./guide/Arrival";
 import { Day, DayPill } from "./guide/Day";
 import { guided, useGuided } from "@/store/useGuideStore";
 
-const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
+import { prepareWorld } from "@/three/world/prepare";
+
+const Scene = dynamic(async () => {
+  const [scene] = await Promise.all([import("@/three/Scene"), prepareWorld()]);
+  return scene.Scene;
+}, { ssr: false });
 
 export function TerritoryApp() {
   useGlassGlare();
@@ -56,7 +61,8 @@ export function TerritoryApp() {
 
   // Any interaction ends the establishing shot.
   useEffect(() => {
-    const skip = () => {
+    const skip = (event: Event) => {
+      if (event instanceof KeyboardEvent && ["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
       const s = useTerritoryStore.getState();
       if (!s.introDone) s.setIntroDone();
     };
@@ -72,6 +78,7 @@ export function TerritoryApp() {
   }, []);
 
   // While the genesis is still white space, the chrome (drawn for a dark forest) waits.
+  const ready = useGenesisStore((s) => s.curtainUp);
   const onPaper = useGenesisStore((s) => s.running && s.paper);
   return (
     <div id="territory-root" className={onPaper ? "on-paper" : undefined}>
@@ -90,7 +97,7 @@ export function TerritoryApp() {
       <SellerOnboarding />
       <DayPill />
       <Day />
-      <Arrival />
+      {ready && <Arrival />}
       <DemoMovie />
       <Notices />
       <SoundDirector />
