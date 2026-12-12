@@ -18,6 +18,8 @@ const vert = /* glsl */ `
   #include <common>
   #include <fog_pars_vertex>
   attribute float aAlong;
+  attribute vec4 aCurrent;
+  varying vec4 vCurrent;
   attribute float aSlope;
   attribute float aFoam;
   attribute float aFade;
@@ -28,6 +30,7 @@ const vert = /* glsl */ `
   varying float vFade;
   void main() {
     vFlow = vec2(aAlong, uv.y);
+    vCurrent = aCurrent;
     vFade = aFade;
     vSlope = aSlope;
     vFoam = aFoam;
@@ -56,6 +59,7 @@ const frag = /* glsl */ `
   varying float vSlope;
   varying float vFoam;
   varying float vFade;
+  varying vec4 vCurrent;
   float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
   float n2(vec2 p) {
     vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
@@ -64,7 +68,7 @@ const frag = /* glsl */ `
   float waves(vec2 p) {
     return n2(p) * 0.55 + n2(p * 2.3 + 7.1) * 0.3 + n2(p * 5.1 - 3.7) * 0.15;
   }
-  void main() {
+  vec4 mountainWater() {
     // Flow coordinates: along the stream (metres) and across it (-1..1).
     vec2 p1 = vec2(vFlow.x * 0.35 - uTime * 0.9, vFlow.y * 2.2);
     vec2 p2 = vec2(vFlow.x * 0.8 - uTime * 1.6, vFlow.y * 4.0 + 3.0);
@@ -114,8 +118,66 @@ const frag = /* glsl */ `
     alpha *= 1.0 - falls * (1.0 - lace) * 0.74;
     float fray = 0.5 + 0.29 * n2(vec2(vFlow.x * 0.06 + sign(vFlow.y) * 13.0, sign(vFlow.y))) + 0.16 * streak;
     alpha *= 1.0 - falls * smoothstep(fray, fray + 0.12, edge);
-    // Where a river enters the lake it becomes the lake.
-    alpha *= vFade;
+    return vec4(col, alpha);
+  }
+
+  // Travel time increases along the channel. Subtracting one clock carries
+  // the ripples through changes of grade without stretching them over time.
+  vec4 valleyWater() {
+    float travel = vCurrent.z;
+    float side = vFlow.y;
+    float edge = abs(side);
+    float swift = smoothstep(0.015, 0.38, vSlope);
+    float t = travel - uTime;
+    float drift = n2(vec2(side * 3.0, travel * 0.32));
+    float eddy = n2(vec2(side * 6.0, travel * 1.1 + 0.5 * t));
+    float lane = side + 0.09 * (drift - 0.5) + 0.025 * (eddy - 0.5);
+    // Long silver threads braid together. The short ripples ride with them.
+    vec2 flow = vec2(lane * 21.0, (t + drift) * 0.82);
+    float ripple = n2(flow * vec2(2.5, 3.2) + 8.1);
+    float thread = n2(flow + ripple * 0.32);
+    float detail = n2(flow * vec2(4.1, 6.3) + thread * 0.6);
+    float closeUp = 1.0 - smoothstep(95.0, 460.0, distance(cameraPosition, vWorld));
+    float grain = n2(flow * vec2(9.6, 13.0) + ripple);
+    float spray = n2(vec2(side * 96.0 + 2.0 * detail, t * 22.0 + 2.0 * eddy));
+    float froth = n2(vec2(side * 32.0 + detail, t * 9.4 + eddy));
+    float fine = (detail - 0.5 + 0.6 * (grain - 0.5)) * closeUp;
+    vec2 tangent = normalize(vCurrent.xy);
+    vec3 down = normalize(vec3(tangent.x, -vSlope, tangent.y));
+    vec3 across = vec3(-tangent.y, 0.0, tangent.x);
+    vec3 up = cross(across, down);
+    vec3 N = normalize(up + across * ((thread - 0.5) * 0.29 + fine * 0.13)
+                          + down * ((ripple - 0.5) * 0.12 + fine * 0.07));
+    vec3 V = normalize(cameraPosition - vWorld);
+    float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
+    float shade = 0.72 + 0.28 * drift;
+    vec3 bed = mix(uDeep, uShallow, smoothstep(0.46, 1.0, edge)) * uShade;
+    vec3 reflection = mix(uHorizon, uZenith, 0.54 + 0.28 * thread);
+    vec3 col = mix(bed, reflection, 0.09 + 0.54 * fresnel) * shade;
+    float gleam = pow(max(0.0, dot(reflect(-V, N), normalize(uSun))), 155.0);
+    col += uLightColor * gleam * step(0.0, uSun.y) * 1.65;
+    float seams = smoothstep(0.56, 0.95, thread * 0.64 + ripple * 0.36 + fine * 0.21);
+    float white = seams * (0.12 + swift * 0.19 + 0.14 * edge);
+    float boil = smoothstep(0.52, 0.87, ripple * 0.58 + thread * 0.42 + fine * 0.32);
+    white *= mix(1.0, 0.2 + froth * 1.15, swift);
+    white += boil * (swift * 0.23 + vFoam * 0.32);
+    float fracture = mix(0.5, spray, closeUp);
+    white += swift * smoothstep(0.48, 0.9, froth * 0.45 + ripple * 0.23 + fracture * 0.32) * 0.42;
+    white *= mix(1.0, 0.18 + fracture * 1.55, swift);
+    col += swift * vec3(0.04, 0.095, 0.095) * uShade * (0.6 + fine * 0.5);
+    col = mix(col, vec3(0.81, 0.91, 0.93) * uShade, min(0.94, white));
+    return vec4(col, mix(0.95, 0.24, smoothstep(0.68, 1.0, edge)));
+  }
+
+  void main() {
+    // Keep the falling curtain at the steep ledge midway down the east run.
+    float k = smoothstep(0.0, 0.7, vCurrent.w) * (1.0 - smoothstep(0.63, 0.96, vSlope));
+    vec4 water;
+    if (k <= 0.0) water = mountainWater();
+    else if (k >= 1.0) water = valleyWater();
+    else water = mix(mountainWater(), valleyWater(), k);
+    vec3 col = water.rgb;
+    float alpha = water.a * vFade;
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(col, alpha * uGenWater);
     #include <tonemapping_fragment>
@@ -124,11 +186,24 @@ const frag = /* glsl */ `
   }
 `;
 
-function riverGeometry(r: River) {
+// Subdivide the bank-to-bank strips where the valley grade changes.
+// Monotone cubic interpolation rounds each break in grade, with zero
+// tangent where a run meets a pool. No overshoot above either endpoint.
+function smoothRun(values: number[], i: number, t: number) {
+  const a = values[i], b = values[i + 1];
+  const d = b - a;
+  const tangent = (adjacent: number) => adjacent * d > 0 ? 2 * adjacent * d / (adjacent + d) : 0;
+  const start = tangent(a - values[i - 1]);
+  const end = tangent(values[i + 2] - b);
+  return a + t * (start + t * (3 * d - 2 * start - end + t * (start + end - 2 * d)));
+}
+
+export function riverGeometry(r: River) {
   const n = r.path.length;
   const pos: number[] = [];
   const uv: number[] = [];
   const along: number[] = [];
+  const current: number[] = [];
   const slope: number[] = [];
   const foam: number[] = [];
   const fade: number[] = [];
@@ -139,36 +214,56 @@ function riverGeometry(r: River) {
   // Foam churns in the pools below every drop.
   const poolSources: number[] = [];
   for (let i = 1; i < n - 1; i++) if (slopeAt(i) > 0.6 && slopeAt(i + 1) <= 0.6) poolSources.push(i);
-  let dist = 0;
-  for (let i = 0; i < n; i++) {
-    const p = r.path[i];
-    const prev = r.path[Math.max(0, i - 1)];
-    const next = r.path[Math.min(n - 1, i + 1)];
-    if (i > 0) dist += Math.hypot(p.distanceTo(prev), L[i] - L[i - 1]);
-    const tan = new THREE.Vector2(next.x - prev.x, next.y - prev.y).normalize();
+  const times = [0];
+  for (let i = 1; i < n; i++) {
+    const run = r.path[i].distanceTo(r.path[i - 1]);
+    const drop = L[i - 1] - L[i];
+    const speed = 3.6 + 6.8 * THREE.MathUtils.smoothstep(drop / run, 0, 0.42);
+    times.push(times[i - 1] + Math.hypot(run, drop) / speed);
+  }
+  const x = r.path.map((p) => p.x);
+  const z = r.path.map((p) => p.y);
+  const grades = r.path.map((_, i) => slopeAt(i));
+  const pools = r.path.map((_, i) => {
+    let pool = 0;
+    for (const src of poolSources) if (i >= src) pool = Math.max(pool, Math.exp(-(i - src) / 2.5));
+    return pool;
+  });
+  const tangent = r.path.map((_, i) =>
+    r.path[Math.min(n - 1, i + 1)].clone().sub(r.path[Math.max(0, i - 1)]).normalize(),
+  );
+
+  function row(i: number, t: number) {
+    const at = (v: number[]) => t ? smoothRun(v, i, t) : v[i];
+    const px = at(x), pz = at(z);
+    const tan = t ? tangent[i].clone().lerp(tangent[i + 1], t).normalize() : tangent[i];
     const side = new THREE.Vector2(-tan.y, tan.x);
-    const sl = slopeAt(i);
+    const sl = at(grades);
     // Over the falls the sheet spreads and stands proud of the rock so the
     // channel walls never slice it.
     const steep = Math.min(1, Math.max(0, (sl - 0.3) / 0.6));
-    let pool = 0;
-    for (const src of poolSources) if (i >= src) pool = Math.max(pool, Math.exp(-(i - src) / 2.5));
-    const w = (r.widths[i] + 1.2) * (1 + steep * 0.35);
-    const ld = lakeDistance(p.x, p.y);
+    const w = (at(r.widths) + 1.2) * (1 + steep * 0.35);
+    const ld = lakeDistance(px, pz);
     const f = Math.min(1, Math.max(0, (ld - 0.82) / 0.24));
     // Sink the ribbon under the lake surface as it fades into it.
-    const y = L[i] + steep * 1.6 - (1 - f) * 0.3;
+    const y = at(L) + steep * 1.6 - (1 - f) * 0.3;
     for (const s of [-1, 1]) {
-      pos.push(p.x + side.x * w * s, y, p.y + side.y * w * s);
-      uv.push(i / (n - 1), s);
-      along.push(dist);
+      pos.push(px + side.x * w * s, y, pz + side.y * w * s);
+      uv.push((i + t) / (n - 1), s);
+      along.push(at(r.station));
+      current.push(tan.x, tan.y, at(times), at(r.valley));
       slope.push(sl);
-      foam.push(pool);
+      foam.push(at(pools));
       fade.push(f);
     }
   }
-  for (let i = 0; i < n - 1; i++) {
-    const a = i * 2;
+  for (let i = 0; i < n; i++) {
+    row(i, 0);
+    if (r.valley[i] && r.valley[i + 1]) {
+      for (let j = 1; j < 5; j++) row(i, j / 5);
+    }
+  }
+  for (let a = 0; a < fade.length - 2; a += 2) {
     if (fade[a] === 0 && fade[a + 2] === 0) continue;
     idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
   }
@@ -176,6 +271,7 @@ function riverGeometry(r: River) {
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute("aAlong", new THREE.Float32BufferAttribute(along, 1));
+  g.setAttribute("aCurrent", new THREE.Float32BufferAttribute(current, 4));
   g.setAttribute("aSlope", new THREE.Float32BufferAttribute(slope, 1));
   g.setAttribute("aFoam", new THREE.Float32BufferAttribute(foam, 1));
   g.setAttribute("aFade", new THREE.Float32BufferAttribute(fade, 1));

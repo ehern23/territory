@@ -118,8 +118,12 @@ const SHELF = 470;
 
 export interface River {
   id: string;
-  /** Evenly spaced centreline points (x, z). */
+  /** Centreline points (x, z), sampled every 16 m before valley bends. */
   path: THREE.Vector2[];
+  /** Original distance along the stream keeps the phase of water outside the valley fixed. */
+  station: number[];
+  /** Blend into the valley current, kept clear of the falls, lake and coast. */
+  valley: number[];
   /** Water surface height at each point. */
   levels: number[];
   /** Half-width of the water at each point. */
@@ -299,7 +303,7 @@ function buildRiver(
       i = j;
     }
   }
-  return { id, path, levels, widths, open, depth: opts.depth };
+  return { id, path, levels, widths, open, depth: opts.depth, station: [], valley: [] };
 }
 
 /** The main river; its level where it crosses the lake sets the lake. */
@@ -368,6 +372,46 @@ const CREEK_RAW = (() => {
 })();
 
 export const RIVERS: River[] = [MAIN_RAW, EAST_RAW, CREEK_RAW];
+
+// Keep the source, drops, lake and confluences pinned. Shape only the runs
+// between them, after the water levels have been surveyed and before the
+// terrain, minimap, vegetation, swimmers and renderer read the same channel.
+// Each bend specifies centre station, half span (both in samples) and signed
+// metres across the original channel. Unequal, overlapping spans make a
+// broad turn give way to a short counterturn without a periodic wiggle.
+type Bend = [centre: number, span: number, offset: number];
+function shapeValley(r: River, runs: [number, number][], bends: Bend[]) {
+  const original = r.path;
+  let distance = 0;
+  r.path = original.map((p, i) => {
+    if (i) distance += Math.hypot(p.distanceTo(original[i - 1]), r.levels[i] - r.levels[i - 1]);
+    r.station.push(distance);
+    const blend = Math.max(...runs.map(([a, b]) => smooth(0, 3, Math.min(i - a, b - i))));
+    r.valley.push(blend);
+    if (!blend) return p;
+    let shift = 0;
+    for (const [centre, span, offset] of bends) {
+      const t = (i - centre) / span;
+      if (Math.abs(t) < 1) shift += offset * (1 - t * t) ** 3;
+    }
+    if (!shift) return p;
+    const direction = original[i + 1].clone().sub(original[i - 1]).normalize();
+    return p.clone().addScaledVector(new THREE.Vector2(-direction.y, direction.x), shift * blend);
+  });
+}
+
+shapeValley(MAIN_RAW, [[36, 61], [75, 86], [90, 143]], [
+  [43, 5, 19], [50, 7, -26], [56, 5, 10], [80, 5, -14],
+  [97, 7, 36], [106, 8, -43], [117, 8, 52], [126, 7, -29], [135, 8, 27],
+]);
+shapeValley(EAST_RAW, [[42, 115]], [
+  [50, 7, -8], [59, 8, 11], [88, 7, 33], [97, 8, -38], [107, 7, 24],
+]);
+shapeValley(CREEK_RAW, [[42, 94]], [
+  [48, 5, -18], [54, 5, 22], [60, 6, -37], [68, 6, 21],
+  [74, 5, -13], [81, 7, 34], [89, 5, -19],
+]);
+
 /** The main river (kept for older callers). */
 export const STREAM_PATH = MAIN_RAW.path;
 export const STREAM_LEVELS = MAIN_RAW.levels;
