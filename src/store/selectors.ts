@@ -158,7 +158,7 @@ function liveTrigger(signals: Signal[], sentiment: "positive" | "negative", days
   const now = Date.now();
   return signals
     .filter((x) => x.evidenceType === "live" && (x.sentiment ?? "positive") === sentiment && STRENGTH_RANK[x.strength] >= STRENGTH_RANK[min])
-    .filter((x) => now - Date.parse(x.date) <= days * DAY)
+    .filter((x) => Date.parse(x.date) <= now && now - Date.parse(x.date) <= days * DAY)
     .sort((a, b) => STRENGTH_RANK[b.strength] - STRENGTH_RANK[a.strength] || b.date.localeCompare(a.date))[0];
 }
 

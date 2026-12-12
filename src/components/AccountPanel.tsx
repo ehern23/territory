@@ -15,6 +15,7 @@ import { formatPercent } from "@/domain/penetration";
 import { computeStrategicScore, scoreContribution } from "@/domain/score";
 import { FRUIT_HEX, SEASON_HEX } from "@/three/palette";
 import { EvidenceTag, Meter, StatusDot } from "./ui";
+import { MorningBrief } from "./MorningBrief";
 import { IntelStatus } from "./IntelStatus";
 import { PeopleFinder } from "./PeopleFinder";
 import type { Signal } from "@/domain/types";
@@ -225,15 +226,7 @@ function Overview({ view }: { view: AccountView }) {
         />
       </section>
 
-      {/* Next best action */}
-      <section className="surface-quiet p-4 flex flex-col gap-2.5" style={{ borderColor: "rgba(233,199,123,0.28)" }}>
-        <div className="flex items-center justify-between">
-          <span className="eyebrow" style={{ color: "var(--color-accent)" }}>
-            Recommended next action
-          </span>
-        </div>
-        <h3 className="text-[15px] font-semibold leading-snug">{next.title}</h3>
-        <p className="text-[12.5px] text-paper-60 leading-relaxed">{next.reason}</p>
+      <MorningBrief view={view}>
         {next.trigger && <SourceLine signal={next.trigger} />}
         {!demoActive && (
           <button type="button" className="btn btn-accent self-start mt-1" onClick={() => {
@@ -244,7 +237,7 @@ function Overview({ view }: { view: AccountView }) {
             {next.cta}
           </button>
         )}
-      </section>
+      </MorningBrief>
 
       {view.crm && <FromYourTools view={view} />}
 
