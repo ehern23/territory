@@ -28,6 +28,7 @@ function report(s: PerfSummary) {
     `Window: last ${s.seconds}s, ${s.frames} frames`,
     `Display: ~${s.refreshHz} Hz · FPS ${fmt(s.fps)} · 1% low ${fmt(s.low1)} · dropped ${s.dropped}`,
     `Frame ms: median ${fmt(s.medianFrame)} · worst ${fmt(s.worst)}`,
+    `Frame pacing: p95 ${fmt(s.p95)} ms · ${s.late}/${s.frames} over 17.7 ms · ${s.stalls} stalls over 50 ms`,
     `CPU ms: avg ${fmt(s.cpu)} · worst ${fmt(s.cpuWorst)}`,
     `GPU ms: avg ${fmt(s.gpu)} · worst ${fmt(s.gpuWorst)}${perfStats.gpuSupported ? "" : " (timer not exposed)"}`,
     `Draw calls ${perfStats.calls} · triangles ${perfStats.triangles.toLocaleString()} · programs ${perfStats.programs}`,
@@ -169,6 +170,8 @@ function PerfPanel({ onClose }: { onClose: () => void }) {
             <dd>
               {fmt(s?.medianFrame)} ms median · {fmt(s?.worst)} worst
             </dd>
+            <dt>Pacing</dt>
+            <dd>{fmt(s?.p95)} ms p95 · {s?.stalls ?? "–"} over 50 ms</dd>
             <dt>CPU</dt>
             <dd>
               {fmt(s?.cpu)} ms avg · {fmt(s?.cpuWorst)} worst
@@ -181,7 +184,7 @@ function PerfPanel({ onClose }: { onClose: () => void }) {
             </dd>
             <dt>Canvas</dt>
             <dd>
-              {perfStats.width}×{perfStats.height} @ {perfStats.dpr}x
+              {perfStats.width}×{perfStats.height} @ {perfStats.dpr.toFixed(2)}x
             </dd>
           </dl>
         </>

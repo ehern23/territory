@@ -1,11 +1,11 @@
 "use client";
 
+import { requestDemoReset } from "@/store/sellerHistory";
 import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useLiquidGlass } from "./glass/Glass";
 import { useConnectionsUi } from "./Connections";
 import { MOVIE_SECONDS, applyDemoStep } from "./demo/script";
-import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useUiStore } from "@/store/useUiStore";
 import { replayOpening } from "@/store/useGenesisStore";
 import { GENESIS_SECONDS } from "@/three/genesis/timeline";
@@ -119,7 +119,7 @@ export function SettingsMenu({ onClose }: { onClose: () => void }) {
           <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" />
         </svg>
       ),
-      run: () => useTerritoryStore.getState().resetDemo(),
+      run: requestDemoReset,
     },
   ];
 

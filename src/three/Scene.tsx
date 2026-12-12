@@ -24,6 +24,7 @@ import { CameraDirector } from "./CameraDirector";
 import { OptionalScenePart } from "./SceneBoundary";
 import { installSoftShadows } from "./world/softShadows";
 import { createTimerClock } from "./timerClock";
+import { frameBounds } from "./perf/pacing";
 import { PerfProbe } from "./perf/PerfProbe";
 import { useUiStore } from "@/store/useUiStore";
 import { useGenesisStore } from "@/store/useGenesisStore";
@@ -85,7 +86,9 @@ function Governor({ onDpr }: { onDpr: (dpr: number) => void }) {
     <PerformanceMonitor
       ms={500}
       iterations={6}
+      bounds={(hz) => frameBounds(budgetDpr(width, height, isTouch) * scale, isTouch, hz)}
       onDecline={() => {
+        if (document.hidden || genesis.running) return;
         if (budgetDpr(width, height, isTouch) * scale > 1.01) setScale((v) => v * 0.85);
         else setLowPower(true);
       }}

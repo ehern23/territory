@@ -1,3 +1,4 @@
+import { isSellerPreview } from "@/data/profiles/preview";
 import { create } from "zustand";
 import type { Signal } from "@/domain/types";
 
@@ -93,7 +94,7 @@ export function cacheKey(profileId: string, accountId: string, focus = "") {
 
 /** Today's cached results for these keys (none from earlier days). */
 export function loadCached(keys: string[]): Record<string, CacheFile["entries"][string]> {
-  if (typeof window === "undefined") return {};
+  if (typeof window === "undefined" || isSellerPreview()) return {};
   const f = readCache();
   if (!f) return {};
   const out: Record<string, CacheFile["entries"][string]> = {};
@@ -103,7 +104,7 @@ export function loadCached(keys: string[]): Record<string, CacheFile["entries"][
 
 /** Forget today's cached results for these keys (before a refresh). */
 export function dropCached(keys: string[]) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isSellerPreview()) return;
   try {
     const f = readCache();
     if (!f) return;
@@ -115,7 +116,7 @@ export function dropCached(keys: string[]) {
 }
 
 export function saveCached(entries: CacheFile["entries"]) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isSellerPreview()) return;
   try {
     const f = readCache() ?? { day: today(), entries: {} };
     f.entries = { ...f.entries, ...entries };

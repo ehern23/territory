@@ -66,6 +66,7 @@ export interface HealthInput {
   prospects: Prospect[];
   opportunities: OpportunityState[];
   daysSinceActivity: number;
+  recentWin?: boolean;
   signals: Signal[];
 }
 
@@ -98,6 +99,7 @@ export function computeHealth(input: HealthInput): AccountHealth {
       best = o;
     }
   }
+  if (input.recentWin) momentum = 1;
   momentum *= 0.6 + 0.4 * recency;
 
   // Headwinds (layoffs, a miss, a sponsor's exit; live signals only carry a
@@ -134,9 +136,12 @@ export function computeHealth(input: HealthInput): AccountHealth {
   else drivers.push({ label: "No engaged stakeholders", tone: "negative" });
 
   if (topExec >= 5) drivers.push({ label: "Executive sponsor engaged", tone: "positive" });
-  else drivers.push({ label: "No executive access yet", tone: topExec >= 4 ? "neutral" : "negative" });
+  else if (topExec >= 4) drivers.push({ label: "Senior contact · budget owner unconfirmed", tone: "neutral" });
+  else drivers.push({ label: "No executive access yet", tone: "negative" });
 
-  if (best?.maturity) {
+  if (input.recentWin) {
+    drivers.push({ label: "Deal won in the last 30 days", tone: "positive" });
+  } else if (best?.maturity) {
     drivers.push({
       label: `Deal momentum · ${MATURITY_LABEL[best.maturity].toLowerCase()} fruit`,
       tone: best.strength >= 0.45 ? "positive" : "neutral",

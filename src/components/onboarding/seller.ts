@@ -1,5 +1,6 @@
-import type { AccountSeed, SellerPreset, SellerProfile, SellerRole } from "@/domain/profile";
-import { findPreset, presetById, profileForCompany } from "@/data/profiles";
+import type { AccountSeed, SellerProfile, SellerRole } from "@/domain/profile";
+import { sellerFromSearch } from "@/data/profiles/preview";
+import { presetById, profileForCompany } from "@/data/profiles";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { guided } from "@/store/useGuideStore";
 import { loadSavedSeller, markOnboarded } from "@/store/persistence";
@@ -78,22 +79,7 @@ export function closeOnboarding() {
   finishOnboarding();
 }
 
-const ROLES = ["AE", "SDR", "AM"] as const;
-
-/**
- * A shareable deep link: `?seller=anthropic` (any preset id or alias, any
- * case), optionally `&role=SDR`. Unknown sellers are ignored.
- */
-export function sellerFromSearch(search: string): { preset: SellerPreset; role: SellerRole } | null {
-  const q = new URLSearchParams(search);
-  const name = q.get("seller");
-  if (!name) return null;
-  const preset = findPreset(name.replace(/[-_]+/g, " "));
-  if (!preset) return null;
-  const asked = (q.get("role") ?? "").toUpperCase();
-  const role = (ROLES as readonly string[]).includes(asked) ? (asked as SellerRole) : preset.profile.role;
-  return { preset, role };
-}
+export { sellerFromSearch } from "@/data/profiles/preview";
 
 let deepLinked = false;
 

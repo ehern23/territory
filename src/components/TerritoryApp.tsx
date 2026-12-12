@@ -16,7 +16,8 @@ import { Minimap } from "./Minimap";
 import { SkyControl } from "./SkyControl";
 import { ExploreHud } from "./ExploreHud";
 import { PerfHud } from "./PerfHud";
-import { useUiStore } from "@/store/useUiStore";
+import { attachHistory } from "@/store/sellerHistory";
+import { useUiStore, restorePanels } from "@/store/useUiStore";
 import { useGlassGlare } from "./glass/Glass";
 import { SellerOnboarding } from "./onboarding/SellerOnboarding";
 import { applySellerDeepLink, flushPendingResearch, restoreSeller } from "./onboarding/seller";
@@ -120,14 +121,18 @@ function useSellerLifecycle() {
 
   useEffect(() => {
     useGenesisStore.getState().boot();
+    restorePanels();
     glassLook();
     useTerritoryStore.getState().setViewerName(loadViewerName(), { persist: false });
     // A `?seller=` link wins over the remembered seller for this visit.
-    if (!applySellerDeepLink()) restoreSeller();
+    const preview = applySellerDeepLink();
+    if (!preview) restoreSeller();
+    const detachHistory = attachHistory(preview);
     beginArrival();
-    return useTerritoryStore.subscribe((s, prev) => {
+    const detachSeller = useTerritoryStore.subscribe((s, prev) => {
       if (s.mode === "forest" && prev.mode !== "forest") flushPendingResearch();
     });
+    return () => { detachSeller(); detachHistory(); };
   }, []);
 
   useEffect(() => {

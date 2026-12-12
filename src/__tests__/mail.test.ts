@@ -168,6 +168,51 @@ describe("letters that really leave", () => {
     expect(google).toHaveBeenCalledTimes(1);
   });
 
+  it("does not upgrade a demo approval or redirect a changed recipient", async () => {
+    const c = waiting()[0];
+    inCrm(c.accountId, c.contact.name, "changed@example.com");
+    useMailStore.setState({ connected: true });
+    await sendApproved([{ ...c, approvedAddress: null }]);
+    await sendApproved([{ ...c, approvedAddress: "original@example.com" }]);
+    expect(google).not.toHaveBeenCalled();
+    expect(S().notices.at(-1)?.title).toBe("Not sent");
+  });
+
+  it.each([false, true])("applies a provider receipt once unless reset in flight (reset=%s)", async (reset) => {
+    S().resetDemo();
+    const c = waiting()[0];
+    const { endDay, deliver } = await import("@/store/useDayStore");
+    inCrm(c.accountId, c.contact.name, "real@example.com");
+    useMailStore.setState({ connected: true });
+    let finish!: (response: Response) => void;
+    google.mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    useDayStore.setState({ phase: "letter", chore: { ...c, wakes: undefined }, queue: [] });
+    answerChore(true);
+    deliver();
+    endDay();
+    expect(S().journal).toHaveLength(0);
+    if (reset) S().resetDemo();
+    finish(Response.json({ sent: [c.id], failed: [] }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(S().journal).toHaveLength(reset ? 0 : 1);
+    S().resetDemo();
+  });
+
+  it("does not credit rejected mail on animation or early exit", async () => {
+    const c = waiting()[0];
+    const { endDay, deliver } = await import("@/store/useDayStore");
+    inCrm(c.accountId, c.contact.name, "real@example.com");
+    useMailStore.setState({ connected: true });
+    google.mockImplementation(async () => new Response("{}", { status: 502 }));
+    useDayStore.setState({ phase: "letter", chore: c, queue: [] });
+    const count = S().journal.length;
+    answerChore(true);
+    deliver();
+    endDay();
+    await vi.waitFor(() => expect(S().notices.at(-1)?.title).toBe("Not sent"));
+    expect(S().journal.length).toBe(count);
+  });
+
   it("say so when Gmail does not take one", async () => {
     const chore = waiting()[0];
     inCrm(chore.accountId, chore.contact.name, "real@example.com");

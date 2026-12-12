@@ -1,3 +1,4 @@
+import { isSellerPreview } from "@/data/profiles/preview";
 import { create } from "zustand";
 import { mergeContext, type AccountContext, type ContextSource, type ImportResult } from "@/domain/revenueContext";
 
@@ -17,7 +18,7 @@ export interface ProfileContext {
 }
 
 function read(): Record<string, ProfileContext> {
-  if (typeof window === "undefined") return {};
+  if (typeof window === "undefined" || isSellerPreview()) return {};
   try {
     return JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, ProfileContext>;
   } catch {
@@ -27,6 +28,7 @@ function read(): Record<string, ProfileContext> {
 
 function write(v: Record<string, ProfileContext>) {
   try {
+    if (isSellerPreview()) return;
     window.localStorage.setItem(KEY, JSON.stringify(v));
   } catch {
     // Too large or blocked: kept for this visit only.

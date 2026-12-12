@@ -51,12 +51,16 @@ export interface PipelineSummary {
   count: number;
 }
 
+export function isOpenDeal(maturity: OpportunityMaturity | null) {
+  return maturity !== null && maturity !== "seed";
+}
+
 export function pipelineOf(opps: OpportunityState[], dealValues: Record<string, number>): PipelineSummary {
   let open = 0;
   let weighted = 0;
   let count = 0;
   for (const o of opps) {
-    if (!o.maturity || o.maturity === "seed") continue;
+    if (!o.maturity || !isOpenDeal(o.maturity)) continue;
     const v = dealValues[o.opportunity.id] ?? 0;
     open += v;
     weighted += v * WIN_PROBABILITY[o.maturity];
@@ -72,6 +76,11 @@ export function formatMoney(v: number, opts: { precise?: boolean } = {}): string
   }
   if (v >= 1_000) return `$${Math.round(v / 1_000)}K`;
   return `$${Math.round(v)}`;
+}
+
+/** Keep the same precision from tree label to booking receipt. */
+export function formatDeal(value: number) {
+  return formatMoney(value, { precise: true });
 }
 
 export function formatDaysAgo(days: number): string {

@@ -1,5 +1,6 @@
 "use client";
 
+import { localDate, meetingDay, sinceWin } from "@/domain/history";
 import { useMemo } from "react";
 import type { Account, Activity, BusinessUnit, Prospect, Signal, Team } from "@/domain/types";
 import { forestCues, type ForestCues } from "@/domain/forestCues";
@@ -30,8 +31,9 @@ export interface BusinessUnitView {
 export interface NextAction {
   title: string;
   reason: string;
-  activity: SampleActivity;
+  activity: SampleActivity | "review-meeting" | "review-handoff";
   cta: string;
+  prepareFor?: string;
   /** The live signal behind this recommendation, when there is one (shown with its source). */
   trigger?: Signal;
 }
@@ -68,7 +70,7 @@ const FALLBACK_COMMERCIAL: AccountCommercial = {
 
 type Slice = Pick<
   ReturnType<typeof useTerritoryStore.getState>,
-  "accountsById" | "businessUnitsById" | "prospectsById" | "opportunitiesById" | "signals" | "activities" | "daysSince" | "commercial"
+  "accountsById" | "businessUnitsById" | "prospectsById" | "opportunitiesById" | "signals" | "activities" | "daysSince" | "commercial" | "bookings"
 > & {
   /** Live (Exa) signals per account. Left out during the guided demo, which tells a fixed story. */
   live?: Record<string, Signal[]>;
@@ -114,9 +116,10 @@ export function buildAccountView(s: Slice, accountId: string): AccountView | nul
   const signals = [...s.signals.filter((x) => x.accountId === accountId), ...(s.live?.[accountId] ?? [])];
   const crm = s.crm?.[accountId];
   // A connected CRM or call recorder knows the real last touch; a newer touch in the app still counts.
-  const demoDays = s.daysSince[accountId] ?? commercial.lastActivityDaysAgo;
+  const winAge = sinceWin(s.bookings, accountId, Date.now());
+  const demoDays = Math.min(winAge, s.daysSince[accountId] ?? commercial.lastActivityDaysAgo);
   const daysSince = crm?.lastTouch ? Math.min(demoDays, daysSinceDate(crm.lastTouch, Date.now())) : demoDays;
-  const health = computeHealth({ prospects: allProspects, opportunities, daysSinceActivity: daysSince, signals });
+  const health = computeHealth({ prospects: allProspects, opportunities, daysSinceActivity: daysSince, recentWin: winAge <= 30, signals });
   const cues = forestCues({ signals, daysSince, health: health.score, now: Date.now() });
   const pipeline = pipelineOf(opportunities, commercial.dealValues);
 
@@ -161,6 +164,28 @@ function liveTrigger(signals: Signal[], sentiment: "positive" | "negative", days
 
 function nextActionFor(v: Omit<AccountView, "next">, s: Slice): NextAction {
   const engaged = v.keyPeople.find((p) => p.relationshipStatus === "engaged" || p.relationshipStatus === "meeting");
+  // A booked meeting changes the next task. Preparing is read-only and never
+  // claims that a senior contact already holds budget authority.
+  const today = localDate();
+  const meeting = v.units.flatMap((u) => u.prospects)
+    .filter((p) => p.relationshipStatus === "meeting" && p.meetingDate && p.meetingDate >= today)
+    .sort((a, b) => a.meetingDate!.localeCompare(b.meetingDate!))[0];
+  if (meeting && v.daysSince <= 6) {
+    return {
+      title: `Prepare for ${meeting.name.split(" ")[0]}’s meeting`,
+      reason: `${meeting.title} · ${meetingDay(meeting.meetingDate!)}. ${v.health.execEngaged
+        ? "Confirm the decision criteria and agree on a next step."
+        : "Ask who owns the budget and who else should join."}`,
+      activity: "review-meeting", prepareFor: meeting.id, cta: "Review stakeholder",
+    };
+  }
+  if (v.pipeline.count === 0 && sinceWin(s.bookings, v.account.id, Date.now()) <= 7) {
+    return {
+      title: "Plan the customer handoff",
+      reason: "Review the last conversation, confirm what was promised and agree on a kickoff owner.",
+      activity: "review-handoff", cta: "Review activity",
+    };
+  }
   // Live intelligence: a fresh trigger is the best reason to call, and a headwind the best reason to check in.
   const opening = liveTrigger(v.signals, "positive", 21, "strong");
   const headwind = liveTrigger(v.signals, "negative", 30, "moderate");
@@ -209,12 +234,12 @@ function nextActionFor(v: Omit<AccountView, "next">, s: Slice): NextAction {
       .filter((p) => !p.latent && p.influence >= 5 && p.relationshipStatus !== "engaged" && p.relationshipStatus !== "meeting" && p.relationshipStatus !== "disqualified")
       .sort((a, b) => Number(isRich(b)) - Number(isRich(a)))[0];
     return {
-      title: "Earn executive sponsorship",
+      title: exec ? "Earn executive sponsorship" : "Find the budget owner",
       reason: exec
         ? `${v.health.engagedStakeholders} people engaged, but no one with budget authority. ${exec.name} (${exec.title}) is the missing sponsor.`
         : `${v.health.engagedStakeholders} people engaged, but no one with budget authority yet.`,
-      activity: "exec-meeting",
-      cta: "Book executive meeting",
+      activity: exec ? "exec-meeting" : "multithread",
+      cta: exec ? "Book executive meeting" : "Engage another stakeholder",
     };
   }
   if (move?.kind === "advance-opportunity") {
@@ -234,6 +259,7 @@ function useSlice(): Slice {
   const signals = useTerritoryStore((s) => s.signals);
   const activities = useTerritoryStore((s) => s.activities);
   const daysSince = useTerritoryStore((s) => s.daysSince);
+  const bookings = useTerritoryStore((s) => s.bookings);
   const commercial = useTerritoryStore((s) => s.commercial);
   const demoActive = useTerritoryStore((s) => s.demo.active);
   const byAccount = useIntelStore((s) => s.byAccount);
@@ -242,8 +268,8 @@ function useSlice(): Slice {
   const crmAll = useRevenueStore((s) => s.byProfile[profileId]?.accounts);
   const crm = demoActive ? undefined : crmAll;
   return useMemo(
-    () => ({ accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live, crm }),
-    [accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, live, crm],
+    () => ({ accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, bookings, live, crm }),
+    [accountsById, businessUnitsById, prospectsById, opportunitiesById, signals, activities, daysSince, commercial, bookings, live, crm],
   );
 }
 
@@ -268,7 +294,7 @@ export interface PriorityItem {
   accountName: string;
   title: string;
   reason: string;
-  activity: SampleActivity;
+  activity: SampleActivity | "review-meeting" | "review-handoff";
   cta: string;
   urgency: number;
   atStake: number;

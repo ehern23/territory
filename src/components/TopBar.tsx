@@ -47,7 +47,13 @@ export function TopBar() {
   const icon = isCompact ? "topbar-icon" : "";
   const immersive = useUiStore(isImmersive);
   // The quarter sits under the wordmark once the opening is over, out of the way of the tour and the forest alone.
-  const showQuota = introDone && !demoActive && !immersive && !(isCompact && mode === "account");
+  const latestWin = useTerritoryStore((s) => s.latestWin);
+  useEffect(() => {
+    if (!latestWin) return;
+    const timer = setTimeout(() => useTerritoryStore.setState({ latestWin: null }), 4500);
+    return () => clearTimeout(timer);
+  }, [latestWin]);
+  const showQuota = introDone && !demoActive && (latestWin || (!immersive && !(isCompact && mode === "account")));
 
   return (
     <header

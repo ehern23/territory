@@ -1,3 +1,4 @@
+import { isSellerPreview } from "@/data/profiles/preview";
 import { create } from "zustand";
 import type { Prospect } from "@/domain/types";
 import type { PersonLead } from "@/domain/prospecting";
@@ -18,7 +19,7 @@ export interface PeopleSearch {
 const KEY = "territory.people.v1";
 
 function readTracked(): Record<string, Prospect[]> {
-  if (typeof window === "undefined") return {};
+  if (typeof window === "undefined" || isSellerPreview()) return {};
   try {
     return JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, Prospect[]>;
   } catch {
@@ -47,6 +48,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => ({
     const tracked = { ...get().tracked, [profileId]: [...list, p].slice(-80) };
     set({ tracked });
     try {
+      if (isSellerPreview()) return;
       window.localStorage.setItem(KEY, JSON.stringify(tracked));
     } catch {
       // Not remembered; still on the map for this visit.

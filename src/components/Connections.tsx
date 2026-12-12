@@ -1,5 +1,6 @@
 "use client";
 
+import { isSellerPreview } from "@/data/profiles/preview";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { create } from "zustand";
@@ -35,7 +36,7 @@ export function Connections() {
   // Back from a Salesforce sign-in: reopen, say how it went, and sync straight away.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("connections");
-    if (!q) return;
+    if (!q || isSellerPreview()) return;
     setOpen(true);
     const url = new URL(window.location.href);
     url.searchParams.delete("connections");
@@ -47,7 +48,7 @@ export function Connections() {
   }, [setOpen]);
 
   useEffect(() => {
-    if (open) void fetchConnectStatus().then(setStatus);
+    if (open && !isSellerPreview()) void fetchConnectStatus().then(setStatus);
   }, [open]);
 
   useEffect(() => {
@@ -86,6 +87,11 @@ export function Connections() {
                 ✕
               </button>
             </div>
+            {isSellerPreview() ? (
+              <p className="surface-quiet p-3 text-[13px]">
+                This shared preview uses sample accounts. <a href="/" className="underline">Open your own territory</a> to manage connections.
+              </p>
+            ) : <>
             {message && <p className="text-[12px] text-paper-80 surface-quiet px-3 py-2">{message}</p>}
             <ExaSection configured={status?.exa.configured} />
             <SalesforceSection status={status} onMessage={setMessage} />
@@ -123,6 +129,7 @@ export function Connections() {
               Imported files are read in your browser and kept only in this browser. A Salesforce session stays in a sealed, httpOnly cookie, and the sync is
               read-only.
             </p>
+            </>}
           </div>
         </motion.div>
       )}

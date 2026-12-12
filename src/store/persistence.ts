@@ -1,3 +1,4 @@
+import { isSellerPreview } from "@/data/profiles/preview";
 import type { AccountSeed, SellerProfile } from "@/domain/profile";
 
 /**
@@ -19,7 +20,7 @@ export interface SavedSeller {
 
 function storage(): Storage | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage;
+    return typeof window === "undefined" || isSellerPreview() ? null : window.localStorage;
   } catch {
     return null;
   }

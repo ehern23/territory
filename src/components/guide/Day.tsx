@@ -204,7 +204,7 @@ export function Day() {
                 no="Not today"
                 behind={queue.length}
                 arrows
-                onAnswer={answerChore}
+                onAnswer={(yes, draft) => answerChore(yes, draft, address)}
               />
               <p className="guide-note">{address ? `Goes from your Gmail to ${address} once you have been through them all.` : "This is demo data. No email leaves this page."}</p>
             </Said>
@@ -214,8 +214,8 @@ export function Day() {
               id="round"
               label="Your day"
               brisk
-              line={arrived ? chore.done.line : `On its way to ${chore.contact.first}.`}
-              sub={arrived ? chore.done.sub : approved.length > 1 ? `Letter ${countWord(stop + 1)} of ${countWord(approved.length)}.` : undefined}
+              line={chore.approvedAddress ? `Outreach to ${chore.contact.first}` : arrived ? chore.done.line : `On its way to ${chore.contact.first}.`}
+              sub={chore.approvedAddress ? "Activity updates when Gmail accepts the message." : arrived ? chore.done.sub : approved.length > 1 ? `Letter ${countWord(stop + 1)} of ${countWord(approved.length)}.` : undefined}
             >
               {arrived && unit && <p className="guide-branch">{chore.accountName} · {unit} · {chore.contact.name}</p>}
               <Health key={chore.accountId} accountId={chore.accountId} />
