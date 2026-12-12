@@ -64,3 +64,28 @@ it("removing Gong also removes derived context but keeps Salesforce", () => {
   expect(useRevenueStore.getState().byProfile.test.accounts.a.calls.map((c) => c.title)).toEqual(["salesforce"]);
   s.clear("test");
 });
+
+import { subsequentOutcome, type Verdict } from "@/domain/brief";
+it("shows both disputed versions, ignores other companies and flags old commitments", () => {
+  const v = buildAccountView(useTerritoryStore.getState(), "starbucks")!;
+  const [, p] = examples(v.account);
+  const plan = planBrief(v, [p, { ...p, owner: "Other" }, { ...p, company: "Wrong" }], [], Date.now());
+  expect(plan.disputed.map((r) => r.owner)).toEqual(["Alex Chen", "Other"]);
+  expect(planBrief(v, [{ ...p, updated: "2020-01-01T00:00:00Z" }], [], Date.now()).stale).toBe(true);
+});
+it("counts later activity only for this account and reverses reopened wins", () => {
+  const v = buildAccountView(useTerritoryStore.getState(), "starbucks")!;
+  const rating: Verdict = { decision: "useful", kind: "meeting", at: 100 };
+  const opportunity = v.account.opportunities[0].id;
+  const entry = { id: "w", at: 150, action: { type: "win" as const, opportunity, amount: 7 } };
+  const result = (rows: import("@/domain/history").JournalEntry[]) => subsequentOutcome(rating, v.account, rows, 200);
+  expect(result([entry])).toBe("Deal won");
+  expect(
+    result([
+      { ...entry, at: 99 },
+      { ...entry, action: { ...entry.action, opportunity: "wrong" } },
+    ]),
+  ).toBe("Awaiting activity");
+  expect(result([entry, { id: "r", at: 151, action: { type: "reopen", opportunity } }])).toBe("Awaiting activity");
+  expect(subsequentOutcome(rating, v.account, [{ ...entry, at: 800000000 }], 900000000)).toContain("No activity");
+});

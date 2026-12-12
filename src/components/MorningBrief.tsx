@@ -1,15 +1,20 @@
 "use client";
 import { useState, useEffect, type ReactNode } from "react";
 import { z } from "zod";
-import { planBrief, examples, packet, type Fact } from "@/domain/brief";
+import { planBrief, verdict, subsequentOutcome, type Verdict, examples, packet, type Fact } from "@/domain/brief";
 import { localDate } from "@/domain/history";
 import { useIntelStore } from "@/store/useIntelStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { isSellerPreview } from "@/data/profiles/preview";
 import type { AccountView } from "@/store/selectors";
 
-const schema = z.object({ rows: packet, example: z.boolean(), ignored: z.array(z.string()).max(250) });
-const empty: z.infer<typeof schema> = { rows: [], ignored: [], example: false };
+const schema = z.object({
+  rows: packet,
+  example: z.boolean(),
+  ignored: z.array(z.string()).max(250),
+  feedback: z.array(verdict).max(30).default([]),
+});
+const empty: z.infer<typeof schema> = { rows: [], feedback: [], ignored: [], example: false };
 const memory = new Map<string, typeof empty>();
 
 export function MorningBrief({ view, children }: { view: AccountView; children: ReactNode }) {
@@ -55,13 +60,24 @@ function Brief({
     setNote(preview ? "Sample session only." : "Saved in this browser.");
     if (!preview)
       try {
-        if (!next.rows.length && !next.ignored.length) localStorage.removeItem(id);
+        if (!next.rows.length && !next.ignored.length && !next.feedback.length) localStorage.removeItem(id);
         else localStorage.setItem(id, JSON.stringify(next));
       } catch {
         setNote("Storage unavailable. Changes last for this visit.");
       }
   }
   const b = planBrief(view, record.rows, record.ignored, now);
+  const journal = useTerritoryStore((s) => s.journal);
+  const current = record.feedback[0];
+  function rate(decision: Verdict["decision"]) {
+    const v: Verdict = { decision, kind: b.kind, at: Date.now() };
+    const ignored =
+      decision === "irrelevant" && b.kind === "signal" && b.signal
+        ? [...record.ignored, "Exa|" + b.signal.id].slice(-250)
+        : record.ignored;
+    setNow(v.at);
+    save({ ...record, ignored, feedback: [v, ...record.feedback].slice(0, 30) });
+  }
   const { lastActivity, crm, next } = view;
   const call = crm?.calls.find((c) => c.date.slice(0, 10) <= localDate());
   function line(label: string, text: string, source: string, link?: string, ref?: string) {
@@ -73,7 +89,7 @@ function Brief({
             <button
               className="text-[11px] text-paper-60 underline"
               aria-label={"Exclude " + label + " from brief"}
-              onClick={() => save({ ...record, ignored: [...record.ignored, ref] })}
+              onClick={() => save({ ...record, ignored: [...record.ignored, ref].slice(-250) })}
             >
               Exclude
             </button>
@@ -112,6 +128,48 @@ function Brief({
       <details className="brief-details">
         <summary className="text-[13px] cursor-pointer py-1">Evidence &amp; next steps</summary>
         <div className="flex flex-col gap-3.5 pt-3">
+          {b.disputed.map((f, i) => (
+            <div key={i}>
+              {line(
+                "Conflicting " + f.source,
+                [f.title, f.status, f.owner, f.when].filter(Boolean).join(" · "),
+                f.updated,
+                f.link,
+              )}
+            </div>
+          ))}
+          <div className="flex flex-col gap-1.5 text-xs">
+            <span className="eyebrow">Was this suggestion useful?</span>
+            <div className="flex flex-wrap gap-1">
+              {(["useful", "later", "irrelevant"] as const).map((d, i) => (
+                <button key={d} className="btn btn-sm" type="button" onClick={() => rate(d)}>
+                  {["Useful", "Later", "Irrelevant"][i]}
+                </button>
+              ))}
+            </div>
+            {b.kind === "signal" && (
+              <p className="text-paper-60">Irrelevant hides this public signal from the brief.</p>
+            )}
+            {current && (
+              <details>
+                <summary className="cursor-pointer text-paper-80">
+                  Last rating · {current.decision} · {subsequentOutcome(current, view.account, journal, now)}
+                </summary>
+                <p className="text-paper-60 py-2">
+                  Activity in the following seven days. A later win can have many causes.
+                </p>
+                {record.feedback.map((v, i) => (
+                  <p key={i} className="pb-1">
+                    {localDate(new Date(v.at))} · {v.kind} · {v.decision} ·{" "}
+                    {subsequentOutcome(v, view.account, journal, now)}
+                  </p>
+                ))}
+                <button type="button" className="underline" onClick={() => save({ ...record, feedback: [] })}>
+                  Clear ratings
+                </button>
+              </details>
+            )}
+          </div>
           {b.call
             ? item("Last conversation", b.call)
             : call
@@ -142,7 +200,7 @@ function Brief({
           {b.owner
             ? item(
                 "Account owner",
-                b.valid.find((f) => f.source === "Salesforce" && f.owner === b.owner)!,
+                b.active.find((f) => f.source === "Salesforce" && f.owner === b.owner)!,
               )
             : line(
                 "Account owner",
@@ -173,7 +231,11 @@ function Brief({
               </button>
             )}
             {!!record.rows.length && (
-              <button type="button" className="btn btn-sm" onClick={() => save(empty)}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => save({ ...empty, feedback: record.feedback })}
+              >
                 Clear brief data
               </button>
             )}
@@ -197,7 +259,7 @@ function Brief({
                     if (f.size > 300000) throw Error();
                     const rows = packet.parse(JSON.parse(await f.text()));
                     if (!rows.length || planBrief(view, rows, [], Date.now()).rejected) throw Error();
-                    save({ rows, ignored: [], example: false });
+                    save({ rows, ignored: [], example: false, feedback: record.feedback });
                   } catch {
                     setNote("Check the company, account ID, dates and file format. Nothing was replaced.");
                   }

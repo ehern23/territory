@@ -90,6 +90,15 @@ export function reconcile(rows: Fact[], account: { id: string; name: string }, n
   return {
     rejected,
     conflicts: conflicts.size,
+    disputed: rows.filter((r) => {
+      const key = r.source + "|" + r.id;
+      return (
+        conflicts.has(key) &&
+        Date.parse(latest.get(key)!.updated) === Date.parse(r.updated) &&
+        r.accountId === account.id &&
+        r.company.trim().toLowerCase() === account.name.trim().toLowerCase()
+      );
+    }),
     valid,
     meeting: valid
       .filter((r) => r.source === "Calendar" && r.status === "confirmed" && r.when! >= today)
@@ -122,25 +131,41 @@ export function planBrief(view: AccountView, rows: Fact[], ignored: string[], no
     )
     .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0];
   const review = view.next.activity === "review-handoff" || view.next.activity === "review-meeting";
+  const kind: Verdict["kind"] = data.conflicts
+    ? "review"
+    : promise
+      ? "promise"
+      : meeting
+        ? "meeting"
+        : review
+          ? "review"
+          : signal
+            ? "signal"
+            : "account";
+  const stale = !!promise && now - Date.parse(promise.updated) > 30 * 86400000;
   const action = data.conflicts
     ? "Resolve conflicting records"
-    : promise
-      ? promise.owner
-        ? "Check delivery with " + promise.owner
-        : "Assign an owner for the follow-up"
-      : meeting
-        ? "Prepare for " + meeting.title
-        : review
-          ? view.next.title
-          : signal
-            ? "Verify the announcement with your contact"
-            : view.next.trigger
-              ? "Review the account history"
-              : view.next.title;
+    : stale
+      ? "Verify the outstanding promise"
+      : promise
+        ? promise.owner
+          ? "Check delivery with " + promise.owner
+          : "Assign an owner for the follow-up"
+        : meeting
+          ? "Prepare for " + meeting.title
+          : review
+            ? view.next.title
+            : signal
+              ? "Verify the announcement with your contact"
+              : view.next.trigger
+                ? "Review the account history"
+                : view.next.title;
   const reason = data.conflicts
     ? "Two versions have the same timestamp. Check the originals before acting."
     : promise
-      ? promise.title + (promise.when ? " · due " + promise.when : " · no deadline")
+      ? (stale ? "Last updated over 30 days ago · " : "") +
+        promise.title +
+        (promise.when ? " · due " + promise.when : " · no deadline")
       : meeting
         ? meeting.when!
         : review
@@ -150,5 +175,46 @@ export function planBrief(view: AccountView, rows: Fact[], ignored: string[], no
             : view.next.trigger
               ? "No accepted, current public source supports this suggestion."
               : view.next.reason;
-  return { ...data, meeting, promise, call, owner, event, signal, action, reason };
+  return { ...data, active, kind, stale, meeting, promise, call, owner, event, signal, action, reason };
+}
+
+// Store only the seller's verdict and category. Recompute outcomes at read time
+// so that undo, a reopened deal or switching accounts cannot inflate a result.
+export const verdict = z.object({
+  at: z.int().positive(),
+  kind: z.enum(["promise", "meeting", "signal", "review", "account"]),
+  decision: z.enum(["useful", "later", "irrelevant"]),
+});
+export type Verdict = z.infer<typeof verdict>;
+export function subsequentOutcome(
+  v: Verdict,
+  account: AccountView["account"],
+  entries: readonly import("./history").JournalEntry[],
+  now: number,
+) {
+  const people = new Set(account.businessUnits.flatMap((b) => b.teams.flatMap((t) => t.prospects.map((p) => p.id))));
+  const deals = new Set(account.opportunities.map((o) => o.id));
+  const active = new Set<string>();
+  let meeting = false,
+    touched = false;
+  for (const { at, action: a } of entries) {
+    if (at <= v.at || at > now) continue;
+    if (a.type === "reopen") active.delete(a.opportunity);
+    if (at - v.at > 7 * 86400000) continue;
+    if (a.type === "win" && deals.has(a.opportunity)) active.add(a.opportunity);
+    if ("person" in a && people.has(a.person)) {
+      if (a.type === "status" && a.status === "meeting") meeting = true;
+      if (a.type === "touch" || (a.type === "status" && ["contacted", "engaged"].includes(a.status))) touched = true;
+    }
+    if (a.type === "follow-up" && a.account === account.id) touched = true;
+  }
+  return active.size
+    ? "Deal won"
+    : meeting
+      ? "Meeting booked"
+      : touched
+        ? "Touch recorded"
+        : now - v.at > 7 * 86400000
+          ? "No activity in seven days"
+          : "Awaiting activity";
 }
