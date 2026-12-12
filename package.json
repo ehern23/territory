@@ -5,6 +5,7 @@
   "description": "Territory — a living map of a book of business. Accounts are trees, canopy is engagement health, fruit is pipeline.",
   "scripts": {
     "dev": "next dev",
+    "prebuild": "vite-node --config vitest.config.ts scripts/bake-world.ts",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
@@ -33,6 +34,7 @@
     "@types/three": "^0.185.4",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.0",
+    "vite-node": "3.2.4",
     "vitest": "^3.2.4"
   }
 }

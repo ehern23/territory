@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import { seededRng } from "@/lib/random";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { floraGlobals } from "../flora/floraMaterials";
 import { WATERFALLS, type WaterfallSite } from "../layout";
@@ -97,7 +98,7 @@ const frag = /* glsl */ `
     vec2 c = vUv - 0.5;
     float r = length(c) * 2.0;
     float n = n2(vUv * 3.0 + vSeed * 17.0) * 0.6 + n2(vUv * 7.0 - vSeed * 9.0) * 0.4;
-    float a = smoothstep(1.0, 0.0, r) * smoothstep(0.25, 0.75, n + 0.35 * (1.0 - r)) * vAlpha * 0.16;
+    float a = (1.0 - smoothstep(0.0, 1.0, r)) * smoothstep(0.25, 0.75, n + 0.35 * (1.0 - r)) * vAlpha * 0.08;
     if (a < 0.003) discard;
 
     vec3 V = normalize(vWorld - cameraPosition);
@@ -105,7 +106,7 @@ const frag = /* glsl */ `
     float sunUp = smoothstep(-0.02, 0.08, S.y) * (1.0 - uCloudCover * 0.8);
     // Forward scattering: spray glows when it lies toward the sun.
     float toward = pow(max(dot(V, S), 0.0), 6.0);
-    vec3 col = vec3(0.86, 0.9, 0.94) * (uShade * 0.85 + 0.12) + uSunGlow * toward * 0.9 * sunUp;
+    vec3 col = vec3(0.62, 0.75, 0.82) * (uShade * 0.8 + 0.035) + uSunGlow * toward * 0.9 * sunUp;
     // The primary bow sits between 40.5° and 42.5° from the antisolar point.
     float ang = acos(clamp(dot(V, -S), -1.0, 1.0));
     float bow = (ang - 0.7069) / (0.7418 - 0.7069);
@@ -142,7 +143,8 @@ function Mist({ site }: { site: WaterfallSite }) {
     g.setAttribute("position", quad.attributes.position);
     g.setAttribute("uv", quad.attributes.uv);
     const seed = new Float32Array(count * 4);
-    for (let i = 0; i < count * 4; i++) seed[i] = Math.random();
+    const rng = seededRng("waterfall", site.top.x, site.top.z);
+    for (let i = 0; i < count * 4; i++) seed[i] = rng.next();
     g.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 4));
     g.instanceCount = count;
     const m = new THREE.ShaderMaterial({

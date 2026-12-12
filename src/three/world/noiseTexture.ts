@@ -13,6 +13,10 @@ let fbmTexture: THREE.DataTexture | null = null;
  */
 export function getFbmTexture(size = 1024): THREE.DataTexture {
   if (fbmTexture) return fbmTexture;
+  return installNoise(sampleNoise(size), size);
+}
+
+export function sampleNoise(size: number) {
   const hash = (x: number, y: number, seed: number) => {
     let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -49,6 +53,10 @@ export function getFbmTexture(size = 1024): THREE.DataTexture {
     amp *= 0.5;
   }
   for (let i = 0; i < sum.length; i++) data[i] = Math.round(Math.min(1, sum[i]) * 255);
+  return data;
+}
+
+export function installNoise(data: Uint8Array, size: number) {
   const tex = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.UnsignedByteType);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.LinearFilter;

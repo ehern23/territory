@@ -38,7 +38,7 @@ export function IntroTitle() {
   const isDefault = useTerritoryStore((s) => s.profile.id === DEFAULT_PROFILE.id);
   const count = useTerritoryStore((s) => s.accounts.length);
   const beat = useGenesisStore((s) => s.beat);
-  const paper = useGenesisStore((s) => s.paper);
+  const paper = useGenesisStore((s) => s.paper && s.cosmosDone);
   const filming = useGenesisStore((s) => s.running && s.mode === "full");
   // The visitor's own clock, read once: the greeting doesn't change under them.
   const [now] = useState(() => new Date());

@@ -224,7 +224,7 @@ export function Terrain() {
             float inMap = 1.0 - smoothstep(1050.0, 1180.0, max(abs(xz.x), abs(xz.y + 0.0)));
             vec4 cov = worldCover(xz);
             // 0 on the valley floor, 1 on the ranges.
-            float m = clamp(smoothstep(800.0, 1250.0, dist) + smoothstep(-450.0, -900.0, xz.y) * 0.8, 0.0, 1.0);
+            float m = clamp(smoothstep(800.0, 1250.0, dist) + smoothstep(450.0, 900.0, -xz.y) * 0.8, 0.0, 1.0);
             float viewDist = length(vViewPosition);
             vec3 col = vec3(0.0);
             float nearDetail = 1.0;
@@ -242,6 +242,10 @@ export function Terrain() {
               // Meadow grass where cover is open.
               vec3 meadow = mix(vec3(0.33, 0.46, 0.16), vec3(0.47, 0.52, 0.22), fbm(0.05, vec2(0.0)));
               col = mix(floorCol, meadow, smoothstep(0.55, 0.95, cov.r) * inMap);
+              float bed = (1.0-smoothstep(0.15,0.65,cov.r)) * (1.0-m);
+              float flecks = smoothstep(0.44,0.67,fbm(1.05,vec2(-3.0)) + (lum-0.4)*0.34);
+              col = mix(col, mix(vec3(.135,.086,.049), litter, flecks), bed*0.88);
+              col *= 0.82 + 0.31*patchN + 0.12*flecks;
               // Water's edge: silt and wet grass in patches, never one even band.
               float edge = cov.a * inMap;
               if (edge > 0.002) {
@@ -253,7 +257,7 @@ export function Terrain() {
             // Beyond the forest: forested slopes, rock and snow.
             if (m > 0.001) {
               float canopyN = fbm(0.06, vec2(0.0));
-              vec3 canopy = mix(vec3(0.13, 0.21, 0.11), vec3(0.24, 0.32, 0.15), canopyN);
+              vec3 canopy = mix(vec3(0.12, 0.2, 0.145), vec3(0.21, 0.31, 0.185), canopyN);
               canopy = mix(canopy, vec3(0.20, 0.24, 0.14), smoothstep(0.62, 0.8, fbm(0.013, vec2(3.0))));
               float treeline = 380.0 + (fbm(0.004, vec2(0.0)) - 0.5) * 140.0;
               // Slope comes from vertex normals, so its contours follow the mesh:
@@ -265,11 +269,13 @@ export function Terrain() {
               if (rocky > 0.002) {
                 // Rock: banded strata, dark fissures down the fall line, lichen
                 // and scrub clinging wherever the slope eases.
-                float strata = fbm(0.012, vec2(h * 0.11 + 31.0, 17.0));
-                float bands = 0.5 + 0.5 * sin(h * 0.21 + fbm(0.015, vec2(0.0)) * 14.0);
-                vec3 rock = mix(vec3(0.36, 0.35, 0.33), vec3(0.6, 0.58, 0.54), strata * 0.75 + bands * 0.18 + fbm(0.024, vec2(3.0)) * 0.12);
+                // Tilt the strata and break their continuity across faults. A
+                // height-only sine produced the same horizontal rings on every cliff.
+                float strata = fbm(0.012, vec2(h * 0.031 + 31.0, 17.0));
+                float bands = 0.5 + 0.5 * sin(dot(vWorld, vec3(0.058, 0.135, -0.024)) + fbm(0.006, vec2(0.0)) * 26.0);
+                vec3 rock = mix(vec3(0.21, 0.24, 0.26), vec3(0.60, 0.59, 0.55), strata * 0.68 + bands * 0.085 + fbm(0.024, vec2(3.0)) * 0.19);
                 rock = mix(rock, vec3(0.52, 0.47, 0.4), smoothstep(0.55, 0.8, fbm(0.017, vec2(11.0))) * 0.5);
-                float fissure = smoothstep(0.62, 0.8, fbm(0.05, vec2(0.0, h * 0.012)));
+                float fissure = smoothstep(0.55, 0.75, fbm(0.036, vec2(h * 0.002, h * 0.006)));
                 rock *= 1.0 - fissure * 0.45;
                 rock *= 0.78 + 0.4 * fbm(0.11, vec2(0.0));
                 float lichen = smoothstep(0.58, 0.75, fbm(0.045, vec2(5.0))) * (1.0 - smoothstep(0.35, 0.6, slope));
@@ -282,11 +288,15 @@ export function Terrain() {
                 vec3 tri = triColor(vWorld, rn, 1.0 / 22.0) * 0.6 + triColor(vWorld, rn, 1.0 / 97.0) * 0.4;
                 float triL = dot(tri, vec3(0.33));
                 rock = rock * (0.42 + 1.25 * triL) * mix(vec3(1.0), tri / max(triL, 0.05), 0.35);
+                // Broken silvery ledges and dark scree under the tree line.
+                rock *= mix(0.46, 1.0, smoothstep(210.0, 460.0, h) + 0.22 * strata);
                 range = mix(canopy, rock, rocky);
                 range = mix(range, scrubCol, scrub * rocky * 0.75);
               }
-              float snowLine = 600.0 + (fbm(0.006, vec2(2.0)) - 0.5) * 120.0;
-              float snow = smoothstep(snowLine, snowLine + 40.0, h) * (1.0 - smoothstep(0.42, 0.62, slope));
+              // Snow lingers on shaded benches and in gullies, but sloughs
+              // off steep faces. Break up the edge like remnant late-summer snow.
+              float snowLine = 574.0 + 68.0 * vWorldNormal.z + (fbm(0.006, vec2(2.0)) - 0.5) * 265.0;
+              float snow = smoothstep(snowLine, snowLine + 62.0, h) * (1.0 - smoothstep(0.18, 0.5, ragged));
               range = mix(range, vec3(0.92, 0.94, 0.97), snow);
               col = mix(col, range, m);
               gRock = m * rocky;
@@ -320,7 +330,7 @@ export function Terrain() {
               float lifeAmt = smoothstep(0.0, 0.25, uGenLife.x * 1.6 - clamp(distance(xz, uGenOrigin) / 2400.0, 0.0, 1.0) * 0.9 - fbm(0.012, vec2(6.0)) * 0.45);
               if (lifeAmt < 0.999) {
                 // New crust is basalt, fresh from the sea floor: dark grey, rusting in patches where it weathers.
-                vec3 crust = mix(vec3(0.17, 0.165, 0.16), vec3(0.3, 0.28, 0.26), fbm(0.021, vec2(5.0))) * (0.82 + 0.36 * grain);
+                vec3 crust = mix(vec3(0.082, 0.09, 0.11), vec3(0.232, 0.20, 0.18), fbm(0.021, vec2(5.0))) * (0.82 + 0.36 * grain);
                 crust = mix(crust, vec3(0.34, 0.22, 0.15), smoothstep(0.6, 0.8, fbm(0.011, vec2(8.0))) * 0.45);
                 vec3 soil = mix(vec3(0.13, 0.1, 0.08), vec3(0.25, 0.18, 0.12), fbm(0.03, vec2(2.0))) * (0.8 + 0.4 * grain);
                 col = mix(mix(crust, soil, soilAmt), col, lifeAmt);
@@ -329,22 +339,27 @@ export function Terrain() {
               float erupt = uGenLife.y;
               if (heat > 0.003 || erupt > 0.003) {
                 // Molten rock: along the plate seams, in fissures up the new ranges, and down the volcanoes.
-                float seam = 1.0 - smoothstep(5.0, 75.0, genPlate(xz).y);
+                // The plate boundary is wide under water. Once it breaks
+                // through, keep lava inside the torn centre of the seam.
+                float exposed = smoothstep(-8.0, 30.0, h);
+                float width = mix(58.0, 17.0, exposed);
+                float seam = 1.0 - smoothstep(1.2, width, genPlate(xz).y + (grain - 0.5) * 12.0);
                 float pulse = smoothstep(0.3, 0.75, fbm(0.03, vec2(uGenTime * 0.6, 3.0)));
                 float lavaAmt = seam * (0.35 + 0.65 * pulse) * heat;
-                lavaAmt += smoothstep(0.56, 0.72, fbm(0.045, vec2(0.0, h * 0.012 + uGenTime * 0.15))) * m * heat * smoothstep(30.0, 150.0, h) * 0.9;
+                float faults = fbm(0.018, vec2(0.0, h * 0.004));
+                lavaAmt += smoothstep(0.68, 0.8, faults) * (0.27 + 0.63 * pulse) * m * heat * exposed;
                 if (erupt > 0.003) {
-                  float reach = 140.0 + 800.0 * uGenLife.z;
+                  float reach = 85.0 + 520.0 * uGenLife.z;
                   for (int i = 0; i < 3; i++) {
                     vec2 dv = xz - uGenVolcano[i].xz;
                     float d = length(dv);
-                    float streak = smoothstep(0.48, 0.7, textureLod(uFbm, vec2(atan(dv.y, dv.x) * 0.55, d * 0.0016 - uGenTime * 0.05), 0.0).r);
-                    lavaAmt += (streak * (1.0 - smoothstep(reach * 0.5, reach, d)) + exp(-d / 80.0) * 1.6) * erupt;
+                    float streak = smoothstep(0.62, 0.76, textureLod(uFbm, vec2(atan(dv.y, dv.x) * 0.55, d * 0.0016 - uGenTime * 0.05), 0.0).r);
+                    lavaAmt += (streak * (1.0 - smoothstep(reach * 0.5, reach, d)) + exp(-d / 38.0) * 1.34) * erupt;
                   }
                 }
                 lavaAmt = clamp(lavaAmt, 0.0, 1.6);
                 col = mix(col, vec3(0.07, 0.06, 0.06), clamp(lavaAmt * 1.5, 0.0, 1.0) * 0.8);
-                totalEmissiveRadiance += mix(vec3(1.0, 0.14, 0.02), vec3(1.0, 0.6, 0.16), clamp(lavaAmt, 0.0, 1.0)) * lavaAmt * 5.5;
+                totalEmissiveRadiance += mix(vec3(1.0, 0.046, 0.004), vec3(1.0, 0.39, 0.058), smoothstep(0.32, 1.35, lavaAmt)) * lavaAmt * (1.8 + 1.8 * lavaAmt);
               }
             }
 
@@ -366,7 +381,7 @@ export function Terrain() {
           `,
         );
     };
-    m.customProgramCacheKey = () => "territory-terrain-v11";
+    m.customProgramCacheKey = () => "territory-terrain-v12";
     return m;
   }, [tex, maps]);
 

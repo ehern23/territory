@@ -17,6 +17,7 @@ import { MAX_LIMBS } from "./flora/floraMaterials";
 import { pruneAccountTrees, type AccountTreeModel } from "./flora/accountTrees";
 import { LAST_SCENE, MOVIE_SCENES } from "@/components/demo/script";
 import { useGuideStore } from "@/store/useGuideStore";
+import { placeName, type LabelBox } from "./labelLayout";
 import { accountPosition } from "./layout";
 
 /**
@@ -265,49 +266,43 @@ interface TreeLabelEntry {
   anchor: THREE.Vector3;
   w: number;
   h: number;
-  shift: number;
+  id: string;
 }
 
 const treeLabels = new Set<TreeLabelEntry>();
 
-/**
- * Keeps account labels from covering one another. From a low camera two
- * giants at different depths line up, and their labels would stack. A few
- * times a second the labels are laid out front to back in screen space, and
- * any that would overlap a nearer one steps up just clear of it (CSS eases
- * the step).
- */
+/** Project the same anchors as Drei Html. Read layout in one batch, then write. */
 function LabelDeclutter() {
   const frame = useRef(0);
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
-    if (frame.current++ % 6 !== 0 || treeLabels.size < 2) return;
-    const remeasure = frame.current % 120 === 1;
-    const items = [...treeLabels].map((l) => {
-      if (remeasure || l.w === 0) {
-        l.w = l.el.offsetWidth;
-        l.h = l.el.offsetHeight;
-      }
-      v.copy(l.anchor).project(camera);
-      return { l, x: (v.x * 0.5 + 0.5) * size.width, y: (-v.y * 0.5 + 0.5) * size.height, d: camera.position.distanceToSquared(l.anchor), on: v.z < 1 && l.w > 0 };
+    if (frame.current++ % 4 !== 0 || !treeLabels.size) return;
+    const { hoveredAccountId, activeAccountId } = useTerritoryStore.getState();
+    const { railHover, lit } = useUiStore.getState();
+    const selected = railHover ?? hoveredAccountId ?? activeAccountId;
+    const taken: LabelBox[] = [];
+    document.querySelectorAll<HTMLElement>(".glass-morph, .day-pill").forEach(el => {
+      const b = el.getBoundingClientRect();
+      if (b.width && b.height) taken.push({ x:b.left+b.width/2, y:b.top+b.height/2, w:b.width, h:b.height });
     });
-    items.sort((a, b) => a.d - b.d);
-    const placed: { x: number; y: number; w: number; h: number }[] = [];
-    for (const it of items) {
-      let y = it.y;
-      if (it.on) {
-        for (let pass = 0; pass < 4; pass++) {
-          const hit = placed.find((p) => Math.abs(it.x - p.x) < (it.l.w + p.w) / 2 + 8 && Math.abs(y - p.y) < (it.l.h + p.h) / 2 + 5);
-          if (!hit) break;
-          y = hit.y - (it.l.h + hit.h) / 2 - 6;
-        }
-        placed.push({ x: it.x, y, w: it.l.w, h: it.l.h });
-      }
-      const shift = Math.round(it.y - y);
-      if (shift !== it.l.shift) {
-        it.l.shift = shift;
-        it.l.el.style.translate = shift ? `0 ${-shift}px` : "";
-      }
+    const items = [...treeLabels].map(l => {
+      l.w = l.el.offsetWidth;
+      l.h = l.el.offsetHeight;
+      v.copy(l.anchor).project(camera);
+      const priority = l.id === selected || document.activeElement === l.el;
+      return { l, x:(v.x+1)*size.width/2, y:(1-v.y)*size.height/2, priority,
+        rank: priority ? 0 : lit?.includes(l.id) ? 1 : 2, d:camera.position.distanceToSquared(l.anchor),
+        on: v.z >= -1 && v.z <= 1 && l.w > 0 && l.el.style.opacity !== "0" };
+    });
+    items.sort((a,b) => a.rank-b.rank || a.d-b.d);
+    for (const {l, x, y, priority, on} of items) {
+      const box = on && placeName({x,y,w:l.w,h:l.h},size.width,size.height,taken,priority);
+      const visibility = box ? "" : "hidden";
+      if (l.el.style.visibility !== visibility) l.el.style.visibility = visibility;
+      if (!box) continue;
+      taken.push(box);
+      const translate = `${Math.round(box.x-x)}px ${Math.round(box.y-y)}px`;
+      if (l.el.style.translate !== translate) l.el.style.translate = translate;
     }
   });
   return null;
@@ -339,10 +334,10 @@ function TreeLabel({
     (el: HTMLButtonElement | null) => {
       labelRef.current = el;
       if (entry.current) treeLabels.delete(entry.current);
-      entry.current = el ? { el, anchor: base.clone().add(new THREE.Vector3(0, anchorY, 0)), w: 0, h: 0, shift: 0 } : null;
+      entry.current = el ? { el, anchor: base.clone().add(new THREE.Vector3(0, anchorY, 0)), w: 0, h: 0, id: view.account.id } : null;
       if (entry.current) treeLabels.add(entry.current);
     },
-    [base, anchorY],
+    [base, anchorY, view.account.id],
   );
   // On foot, far labels would crowd the horizon: show the giants nearby and
   // the one under the crosshair.
@@ -369,6 +364,7 @@ function TreeLabel({
     >
       <button
         ref={setLabel}
+        title={view.account.name}
         type="button"
         className={`tree-label ${hovered ? "is-hovered" : ""} ${quiet ? "is-quiet" : ""} ${introDone ? "is-in" : ""}`}
         onClick={() => {

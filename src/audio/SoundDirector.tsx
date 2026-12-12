@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import { useExploreStore } from "@/store/useExploreStore";
+import { leaveTrail } from "./trail";
 import { useSkyStore } from "@/store/useSkyStore";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
@@ -37,6 +39,9 @@ export function SoundDirector() {
 
   useEffect(() => {
     restoreSound();
+    const unTrail = useExploreStore.subscribe((s, prev) => {
+      if (!s.active || s.nonce !== prev.nonce) leaveTrail();
+    });
 
     const sky = (r = useSkyStore.getState().readout) =>
       setAmbience({ night: r.night, wind: WIND[r.weather] ?? 0.2, rain: RAIN[r.weather] ?? 0 });
@@ -61,6 +66,8 @@ export function SoundDirector() {
     window.addEventListener("click", onClick, true);
 
     return () => {
+      unTrail();
+      leaveTrail();
       unSky();
       unLife();
       unPulse();

@@ -118,8 +118,12 @@ const SHELF = 470;
 
 export interface River {
   id: string;
-  /** Evenly spaced centreline points (x, z). */
+  /** Centreline points (x, z), sampled every 16 m before valley bends. */
   path: THREE.Vector2[];
+  /** Original distance along the stream keeps the phase of water outside the valley fixed. */
+  station: number[];
+  /** Blend into the valley current, kept clear of the falls, lake and coast. */
+  valley: number[];
   /** Water surface height at each point. */
   levels: number[];
   /** Half-width of the water at each point. */
@@ -299,7 +303,7 @@ function buildRiver(
       i = j;
     }
   }
-  return { id, path, levels, widths, open, depth: opts.depth };
+  return { id, path, levels, widths, open, depth: opts.depth, station: [], valley: [] };
 }
 
 /** The main river; its level where it crosses the lake sets the lake. */
@@ -368,6 +372,46 @@ const CREEK_RAW = (() => {
 })();
 
 export const RIVERS: River[] = [MAIN_RAW, EAST_RAW, CREEK_RAW];
+
+// Keep the source, drops, lake and confluences pinned. Shape only the runs
+// between them, after the water levels have been surveyed and before the
+// terrain, minimap, vegetation, swimmers and renderer read the same channel.
+// Each bend specifies centre station, half span (both in samples) and signed
+// metres across the original channel. Unequal, overlapping spans make a
+// broad turn give way to a short counterturn without a periodic wiggle.
+type Bend = [centre: number, span: number, offset: number];
+function shapeValley(r: River, runs: [number, number][], bends: Bend[]) {
+  const original = r.path;
+  let distance = 0;
+  r.path = original.map((p, i) => {
+    if (i) distance += Math.hypot(p.distanceTo(original[i - 1]), r.levels[i] - r.levels[i - 1]);
+    r.station.push(distance);
+    const blend = Math.max(...runs.map(([a, b]) => smooth(0, 3, Math.min(i - a, b - i))));
+    r.valley.push(blend);
+    if (!blend) return p;
+    let shift = 0;
+    for (const [centre, span, offset] of bends) {
+      const t = (i - centre) / span;
+      if (Math.abs(t) < 1) shift += offset * (1 - t * t) ** 3;
+    }
+    if (!shift) return p;
+    const direction = original[i + 1].clone().sub(original[i - 1]).normalize();
+    return p.clone().addScaledVector(new THREE.Vector2(-direction.y, direction.x), shift * blend);
+  });
+}
+
+shapeValley(MAIN_RAW, [[36, 61], [75, 86], [90, 143]], [
+  [43, 5, 19], [50, 7, -26], [56, 5, 10], [80, 5, -14],
+  [97, 7, 36], [106, 8, -43], [117, 8, 52], [126, 7, -29], [135, 8, 27],
+]);
+shapeValley(EAST_RAW, [[42, 115]], [
+  [50, 7, -8], [59, 8, 11], [88, 7, 33], [97, 8, -38], [107, 7, 24],
+]);
+shapeValley(CREEK_RAW, [[42, 94]], [
+  [48, 5, -18], [54, 5, 22], [60, 6, -37], [68, 6, 21],
+  [74, 5, -13], [81, 7, 34], [89, 5, -19],
+]);
+
 /** The main river (kept for older callers). */
 export const STREAM_PATH = MAIN_RAW.path;
 export const STREAM_LEVELS = MAIN_RAW.levels;
@@ -488,8 +532,24 @@ export function landHeight(x: number, z: number) {
   // the rock texture supplies that detail instead.
   const peaks = ridged(x * 0.0021 + 3.7, z * 0.0021 - 8.4, 5);
   const massif = fbm(x * 0.0009 + 1.3, z * 0.0009 + 5.6, 3);
-  const mountains = peaks * 760 * (0.55 + massif) + 40;
-  return escarpment(x, z, roll + mountains * m * m * (3 - 2 * m));
+  let height = roll + (peaks * 760 * (0.55 + massif) + 40) * m * m * (3 - 2 * m);
+  // Past the playable basin, shape broad overlapping ranges with long diagonal
+  // spurs. Preserve the GPU cover square, the entire east shelf and the river
+  // gap. The inner alteration starts above treeline so planting stays seeded.
+  const outer = Math.max(Math.abs(x), Math.abs(z));
+  if (outer > MAP_HALF) {
+    const shelf = smooth(600, 830, x) * smooth(-1000, -1350, z) * smooth(-2520, -1900, z);
+    const free = (1 - shelf) * smooth(0.1, 0.45, m);
+    const far = smooth(1750 * 1750, 2350 * 2350, x * x + (z + 80) * (z + 80));
+    height -= free * smooth(MAP_HALF, 1470, outer) * Math.max(0, height - 510) * 0.62;
+    if (far > 0) {
+      const folds = noise2((x + z * 0.53) * 0.0011, (z - 0.47 * x) * 0.0018);
+      const spurs = 1 - Math.abs(2 * folds - 1);
+      const alpine = 8 + 635 * massif + 278 * spurs + 298 * peaks;
+      height += (roll + alpine * m * m * (3 - 2 * m) - height) * far * free;
+    }
+  }
+  return escarpment(x, z, height);
 }
 
 /**
@@ -622,7 +682,9 @@ function gladeFactor(x: number, z: number) {
   let g = 0;
   for (const [sx, sz] of Object.values(ACCOUNT_SLOTS)) {
     const d = Math.hypot(x - sx, z - sz);
-    g = Math.max(g, 1 - smooth(GLADE_RADIUS * 0.75, GLADE_RADIUS * 1.15, d));
+    if (d > GLADE_RADIUS * 1.46) continue;
+    const edge = (fbm(x * 0.046, z * 0.046, 3) - 0.45) * 30;
+    g = Math.max(g, 1 - smooth(GLADE_RADIUS * 0.74, GLADE_RADIUS * 1.22, d + edge));
   }
   return g;
 }
@@ -656,9 +718,14 @@ export function groundCover(x: number, z: number): GroundCover {
   const patch = fbm(x * 0.02 - 5, z * 0.02 + 9, 3);
   const trees = (1 - open) * (1 - water) * treeline * (0.75 + 0.25 * fbm(x * 0.008, z * 0.008, 2));
   const wet = fallsWetness(x, z);
-  const grass = (1 - water) * (1 - wet) * Math.min(1, 0.5 + open * 0.6 + smooth(0.45, 0.7, patch) * 0.35) * (1 - smooth(380, 480, h));
-  const ferns = (1 - water) * (1 - glade) * (1 - open * 0.7) * smooth(0.3, 0.55, fbm(x * 0.013 + 3, z * 0.013 - 8, 3)) * treeline;
-  const flowers = (1 - water) * Math.max(glade * 0.8, meadow * 0.9) * smooth(0.4, 0.62, fbm(x * 0.03 + 7, z * 0.03, 2));
+  // The buttresses break the meadow into shaded root beds, grass and low fern pockets.
+  let roots = 0;
+  if (glade > 0.9) for (const [sx, sz] of ACCOUNT_SLOTS) {
+    roots = Math.max(roots, 1 - smooth(9, 27, Math.hypot(x-sx, z-sz) + (patch - 0.5) * 16));
+  }
+  const grass = (1 - roots * 0.94) * (1 - water) * (1 - wet) * Math.min(1, 0.5 + open * 0.6 + smooth(0.45, 0.7, patch) * 0.35) * (1 - smooth(380, 480, h));
+  const ferns = (1 - water) * ((1 - glade) * (1 - open * 0.7) + roots * (1 - roots) * 2.6) * smooth(0.3, 0.55, fbm(x * 0.013 + 3, z * 0.013 - 8, 3)) * treeline;
+  const flowers = (1 - roots) * (1 - water) * Math.max(glade * 0.8, meadow * 0.9) * smooth(0.4, 0.62, fbm(x * 0.03 + 7, z * 0.03, 2));
   const rock = Math.max(bank * 0.6, (1 - treeline) * 0.5);
   return {
     open,

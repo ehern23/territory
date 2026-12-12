@@ -26,6 +26,7 @@ import { installSoftShadows } from "./world/softShadows";
 import { createTimerClock } from "./timerClock";
 import { PerfProbe } from "./perf/PerfProbe";
 import { useUiStore } from "@/store/useUiStore";
+import { useGenesisStore } from "@/store/useGenesisStore";
 import { GenesisDirector } from "./genesis/GenesisDirector";
 import { genesis } from "./genesis/genesisState";
 
@@ -134,7 +135,22 @@ function AfterTheForest({ children }: { children: ReactNode }) {
   return <group ref={group}>{children}</group>;
 }
 
+// Mounted inside the world suspense boundary. Wait through complete render passes
+// (including the effects compositor) before revealing the sea or resting the GPU.
+function FirstFrames() {
+  const frames = useRef(0);
+  useFrame(({ gl }) => {
+    if (frames.current >= 6 || gl.getContext().isContextLost()) return;
+    if (++frames.current === 6) {
+      performance.mark("territory:first-scene");
+      useGenesisStore.setState({ sceneReady: true });
+    }
+  });
+  return null;
+}
+
 export function Scene() {
+  const covered = useGenesisStore((s) => s.sceneReady && !s.cosmosDone);
   const biome = useBiomeStore((s) => s.biome);
   const perf = useUiStore((s) => s.perf);
   const [dpr, setDpr] = useState(1);
@@ -162,6 +178,7 @@ export function Scene() {
 
   return (
     <Canvas
+      frameloop={covered ? "never" : "always"}
       className="territory-canvas"
       shadows={{ type: THREE.PCFShadowMap }}
       dpr={dpr}
@@ -198,6 +215,7 @@ export function Scene() {
           </AfterTheForest>
         )}
         {!OFF.has("weather") && <Precipitation />}
+        <FirstFrames />
         <CameraDirector />
         <Messenger />
         <ExploreController />

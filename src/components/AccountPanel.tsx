@@ -6,7 +6,7 @@ import { useLiquidGlass } from "./glass/Glass";
 import { LensGroup } from "./glass/Lens";
 import { useTerritoryStore, type PanelTab } from "@/store/useTerritoryStore";
 import { useGuided } from "@/store/useGuideStore";
-import { useAccountView, type AccountView } from "@/store/selectors";
+import { outreachCounts, useAccountView, type AccountView } from "@/store/selectors";
 import { HEALTH_HEX, HEALTH_LABEL, healthInk } from "@/domain/health";
 import { STAGE_BY_MATURITY, TIER_LABEL, formatDaysAgo, formatMoney } from "@/domain/commercial";
 import { MATURITY_LABEL } from "@/domain/opportunity";
@@ -166,6 +166,7 @@ function Overview({ view }: { view: AccountView }) {
   const selectProspect = useTerritoryStore((s) => s.selectProspect);
   const demoActive = useGuided();
   const { account, commercial, health, pipeline, opportunities, keyPeople, next } = view;
+  const touches = outreachCounts(account, useTerritoryStore((s) => s.activities));
   const live = opportunities.filter((o) => o.maturity);
 
   return (
@@ -279,7 +280,10 @@ function Overview({ view }: { view: AccountView }) {
                   <span className="block text-[13px] truncate">{p.name}</span>
                   <span className="block text-[11.5px] text-paper-40 truncate">{p.title}</span>
                 </span>
-                <span className="text-[11px] text-paper-60 whitespace-nowrap">{STATUS_LABEL[p.relationshipStatus]}</span>
+                <span className="flex flex-col items-end gap-1 text-[11px] text-paper-60 whitespace-nowrap">
+                  {STATUS_LABEL[p.relationshipStatus]}
+                  {p.relationshipStatus === "contacted" && <TouchDots count={touches.get(p.id) ?? 1} />}
+                </span>
               </button>
             </li>
           ))}
@@ -315,6 +319,16 @@ function Overview({ view }: { view: AccountView }) {
         tagged Live (found on the web today) or comes from your connected tools.
       </p>
     </div>
+  );
+}
+
+function TouchDots({ count }: { count: number }) {
+  const label = count === 1 ? "1 outreach touch" : `${count} outreach touches`;
+  return (
+    <span className="touch-dots" role="img" aria-label={label} title={label}>
+      {Array.from({ length: Math.min(count, 7) }, (_, i) => <i key={i} />)}
+      {count > 7 && <span>+{count - 7}</span>}
+    </span>
   );
 }
 

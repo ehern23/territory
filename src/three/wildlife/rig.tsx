@@ -7,6 +7,7 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { createRng, type Rng } from "@/lib/random";
 import { groundCover, terrainHeight } from "../layout";
 import { floraGlobals } from "../flora/floraMaterials";
+import { hoof } from "./doe";
 import { creatureMaterial, glowCreatureMaterial } from "./creatureParts";
 
 /**
@@ -65,6 +66,8 @@ export interface Rig {
   body: THREE.BufferGeometry;
   /** Head with its neck; the origin is the neck joint. */
   head?: { geometry: THREE.BufferGeometry; at: Vec3 };
+  /** Separate skull joint on the close-range browsing doe. */
+  face?: { geometry: THREE.BufferGeometry; at: Vec3 };
   /** Tail; the origin is the tail root. */
   tail?: { geometry: THREE.BufferGeometry; at: Vec3 };
   legs: Leg[];
@@ -116,6 +119,7 @@ export interface Pose {
   speed: number;
   /** 0-1: how far the head is down grazing. */
   graze: number;
+  gaze?: number;
 }
 
 export interface DriveContext {
@@ -324,6 +328,7 @@ export function Walker({ species, drive, scale = 1 }: { species: Species; drive:
     () => () => {
       rig.body.dispose();
       rig.head?.geometry.dispose();
+      rig.face?.geometry.dispose();
       rig.tail?.geometry.dispose();
       for (const l of rig.legs) {
         l.upper.dispose();
@@ -338,6 +343,7 @@ export function Walker({ species, drive, scale = 1 }: { species: Species; drive:
   useWildlifeDebug(species.id, root);
   const body = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
+  const face = useRef<THREE.Group>(null);
   const tail = useRef<THREE.Group>(null);
   const legs = useRef<{ upper: THREE.Group | null; lower: THREE.Group | null }[]>(rig.legs.map(() => ({ upper: null, lower: null })));
   const st = useRef({ phase: 0, move: 0, lookT: Math.random() * 20, roll: 0 });
@@ -358,7 +364,8 @@ export function Walker({ species, drive, scale = 1 }: { species: Species; drive:
     s.move += ((pose.speed > 0.05 ? 1 : 0) - s.move) * Math.min(1, dt * 4);
     const m = s.move;
     const y = terrainHeight(pose.x, pose.z);
-    r.position.set(pose.x, y + Math.abs(Math.sin(s.phase)) * g.bob * m * scale, pose.z);
+    const rise = Math.abs(Math.sin(s.phase)) * g.bob * m - (rig.face ? 0.09 : 0);
+    r.position.set(pose.x, y + rise * scale, pose.z);
     r.rotation.y = pose.yaw;
     if (body.current) {
       // Bipeds roll over the planted foot; everyone dips a little to graze.
@@ -368,6 +375,15 @@ export function Walker({ species, drive, scale = 1 }: { species: Species; drive:
     rig.legs.forEach((l, i) => {
       const ref = legs.current[i];
       const a = s.phase + l.phase;
+      if (rig.face && ref.upper && ref.lower) {
+        const u = l.at[0] * scale, v = l.at[2] * scale;
+        const cos = Math.cos(pose.yaw), sin = Math.sin(pose.yaw);
+        const soil = terrainHeight(pose.x + u * cos + v * sin, pose.z + v * cos - u * sin);
+        const joint = hoof(a, g.stride, m, l.at[1] + rise + (y - soil) / scale, l.knee, l.at[1] - l.knee, l.fold);
+        ref.upper.rotation.x = joint.shoulder;
+        ref.lower.rotation.x = joint.knee;
+        return;
+      }
       if (ref.upper) ref.upper.rotation.x = Math.sin(a) * g.swing * m;
       // The knee folds as the foot lifts (the back half of the swing).
       if (ref.lower) ref.lower.rotation.x = Math.max(0, -Math.cos(a)) * g.bend * m * l.fold;
@@ -377,7 +393,8 @@ export function Walker({ species, drive, scale = 1 }: { species: Species; drive:
       // Looking about runs on its own clock, slower than the steps.
       const look = (g.look ?? 0.5) * (1 - pose.graze) * Math.sin(s.lookT * 0.45) * Math.max(0, Math.sin(s.lookT * 0.17 + 1));
       const nod = Math.sin(s.phase * 2) * (g.nod ?? 0.04) * m;
-      head.current.rotation.set(pose.graze * (g.graze ?? 0) + nod - s.roll * 0.5, look * (1 - m * 0.7), -s.roll * 0.6);
+      head.current.rotation.set(pose.graze * (g.graze ?? 0) + nod - s.roll * 0.5, pose.gaze ?? look * (1 - m * 0.7), -s.roll * 0.6);
+      if (face.current) face.current.rotation.x = -1.2 * pose.graze;
     }
     if (tail.current) {
       // The tail trails the body: a quarter-cycle behind, against the roll.
@@ -394,6 +411,11 @@ export function Walker({ species, drive, scale = 1 }: { species: Species; drive:
           {rig.head && (
             <group ref={head} position={rig.head.at}>
               <mesh geometry={rig.head.geometry} material={mat} castShadow />
+              {rig.face && (
+                <group ref={face} position={rig.face.at}>
+                  <mesh geometry={rig.face.geometry} material={mat} castShadow />
+                </group>
+              )}
             </group>
           )}
           {rig.tail && (

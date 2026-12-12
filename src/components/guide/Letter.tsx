@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { editDraft, letterText, type Contact, type Draft } from "@/domain/letter";
+import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useIntelStore } from "@/store/useIntelStore";
 import { playTap } from "@/audio/sound";
 import { GlassKey } from "./GlassKey";
 import { GUIDE_EASE } from "./motion";
@@ -21,6 +23,7 @@ const GONE = 560;
 export function Letter({
   to,
   accountName,
+  accountId,
   draft: written,
   from,
   reasons,
@@ -33,6 +36,7 @@ export function Letter({
 }: {
   to: Contact;
   accountName: string;
+  accountId: string;
   draft: Draft;
   /** The seller's first name, for the sign-off. */
   from: string;
@@ -50,6 +54,10 @@ export function Letter({
 }) {
   const [draft, setDraft] = useState(written);
   const [editing, setEditing] = useState<{ subject: string; text: string; caret: number; field: "subject" | "text" } | null>(null);
+  const branch = useTerritoryStore(s => s.businessUnitsById[to.unitId]?.name);
+  const feed = useIntelStore(s => s.byAccount[accountId]);
+  const service = useIntelStore(s => s.source);
+  const unavailable = service === "static" || service === "demo" || feed?.status === "failed";
   const [why, setWhy] = useState(false);
   const [answer, setAnswer] = useState<boolean | null>(null);
   const [moving, setMoving] = useState(false);
@@ -185,6 +193,11 @@ export function Letter({
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.3, ease: GUIDE_EASE }}
             >
+              <div className="guide-origin">
+                <strong>{to.name}{branch && ` · ${branch}`}</strong>
+                <span>{source ? (feed?.cached ? "Cached web source" : "Web source") : "Demo account history"}
+                  {unavailable && !source && " · Live research unavailable"}</span>
+              </div>
               <ul>
                 {reasons.map((r) => (
                   <li key={r}>{r}</li>
@@ -195,6 +208,7 @@ export function Letter({
                   Read it at {source.label}
                 </a>
               )}
+              {to.cares && <p className="guide-hypothesis">Seller hypothesis · {to.cares}</p>}
               <dl>
                 {facts.map((f) => (
                   <div key={f.phrase}>

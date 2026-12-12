@@ -757,13 +757,6 @@ body {
 .sky-range:active::-webkit-slider-thumb {
   transform: scale(1.12);
 }
-.sky-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: #e9c77b;
-  box-shadow: 0 0 6px rgba(233, 199, 123, 0.8);
-}
 
 /* Seller onboarding ("Where do you sell?") */
 @layer components {
@@ -825,100 +818,147 @@ body {
   top: calc(max(14px, env(safe-area-inset-top)) + 50px);
 }
 
-/* The quarter under the wordmark: a hairline of booked quota with a tick at today's pace. */
+/* A clear pace marker over a softly lit, continuous booked amount. */
 .quota {
-  display: flex;
+  position: relative;
+  display: grid;
   align-items: center;
-  gap: 10px;
-  padding: 4px 0;
-  margin: -4px 0;
-  color: var(--color-paper-80);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-  text-shadow: 0 0 3px rgba(6, 10, 8, 0.55), 0 1px 3px rgba(6, 10, 8, 0.45), 0 0 14px rgba(6, 10, 8, 0.55);
+  width: 340px;
+  height: 32px;
+  padding: 0 14px;
+  color: var(--color-paper);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  font-size: 12px;
+  text-shadow: 0 1px 4px #08100988;
   cursor: pointer;
 }
+.quota.glass.glass-pill.lg-webgl { --glass-tint: rgba(10, 20, 14, .52); }
+.quota__face, .quota__detail {
+  grid-area: 1 / 1;
+  transition: opacity 150ms ease;
+  pointer-events: none;
+}
+.quota__face {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 500;
+}
+.quota__face b { font-size: 15px; font-weight: 620; }
 .quota__track {
   position: relative;
-  flex: none;
-  width: 156px;
-  height: 3px;
+  flex: 1;
+  height: 8px;
   border-radius: 999px;
-  background: rgba(242, 238, 229, 0.2);
-  box-shadow: 0 0 0 0.5px rgba(6, 10, 8, 0.35), 0 1px 6px rgba(6, 10, 8, 0.35);
+  background: rgba(242, 248, 242, .19);
+  box-shadow: inset 0 1px 3px #060f0a99, 0 1px .5px #ffffff45;
 }
 .quota__fill {
   position: absolute;
   inset: 0;
+  transform-origin: left;
   border-radius: inherit;
-  background: linear-gradient(90deg, #c9a55a, var(--color-accent));
-  transform-origin: left center;
+  background: linear-gradient(90deg, #cc8835, #ffe299);
+  box-shadow: inset 0 1px 1px #ffffff9c, inset 0 -1px 2px #673d0b50, 0 0 9px #ffc85a42;
 }
 .quota[data-ahead] .quota__fill {
-  background: linear-gradient(90deg, #7fae55, #b4d98a);
+  background: linear-gradient(90deg, #62af79, #ace67e 86%, #d3f89f);
+  box-shadow: inset 0 1px 1px #ffffffa6, inset 0 -1px 2px #18471966, 0 0 9px #b5f27552;
 }
 .quota__pace {
   position: absolute;
   top: -3px;
-  width: 1.5px;
-  height: 9px;
-  margin-left: -0.75px;
+  width: 2px;
+  height: calc(100% + 6px);
+  margin-left: -1px;
   border-radius: 1px;
-  background: var(--color-paper);
-  box-shadow: 0 0 3px rgba(6, 10, 8, 0.6);
+  background: #fffff6;
+  box-shadow: 0 0 2px 1px #09150866;
 }
-.quota__words {
-  position: relative;
-  text-align: left;
-  font-variant-numeric: tabular-nums;
-}
-.quota__words > span {
-  transition: opacity 220ms ease;
-}
-/* The dollars take the percentage's place without widening the button. */
-.quota__detail {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-}
-.quota__words b {
-  color: var(--color-paper);
-  font-weight: 600;
-}
-.quota__detail {
-  opacity: 0;
-}
-.quota[data-open] .quota__rest,
-.quota:focus-visible .quota__rest {
-  opacity: 0;
-}
-.quota[data-open] .quota__detail,
-.quota:focus-visible .quota__detail {
-  opacity: 1;
-}
+.quota__detail { opacity: 0; font-size: 11.5px; text-wrap: balance; }
+.quota[data-open] .quota__face { opacity: 0; }
+.quota[data-open] .quota__detail { opacity: 1; }
+.quota:focus-visible { outline: 2px solid var(--color-paper); outline-offset: 2px; }
 @media (hover: hover) {
-  .quota:hover .quota__rest {
-    opacity: 0;
-  }
-  .quota:hover .quota__detail {
-    opacity: 1;
-  }
-}
-.quota:focus-visible {
-  outline: none;
-}
-.quota:focus-visible .quota__track {
-  box-shadow: 0 0 0 2px rgba(242, 238, 229, 0.5);
+  .quota:not(.quota--compact):hover .quota__face { opacity: 0; }
+  .quota:not(.quota--compact):hover .quota__detail { opacity: 1; }
 }
 .quota--compact {
-  gap: 8px;
+  width: clamp(103px, calc(50vw - 78px), 204px);
   font-size: 10.5px;
+  padding: 0 9px;
 }
-.quota--compact .quota__track {
-  width: 54px;
+.quota--compact .quota__face { gap: 6px; }
+.quota--compact .quota__face b { font-size: 12px; }
+.quota--compact .quota__track { height: 6px; }
+.quota--compact:not([data-open]) .quota__detail { display: none; }
+.quota--compact[data-open] { width: min(350px, 100vw - 24px); }
+.quota--compact[data-open] .quota__face { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .quota__face, .quota__detail { transition: none; }
 }
+
+.touch-dots {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  color: #ffda79;
+  font-size: 10px;
+  line-height: 1;
+}
+.touch-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 4px #ffce5480, 0 0 1px #34240d;
+}
+
+.attention-beacon {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #f5c561;
+  box-shadow: 0 0 7px #ffc75b99;
+}
+.glass-morph__bubble .company-marks {
+  width: auto;
+  gap: 4px;
+}
+.overview-filter {
+  min-width: 0;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  text-align: left;
+}
+.overview-filter:hover, .overview-filter:focus-visible {
+  background: rgb(255 255 255 / 9%);
+}
+.overview-filter[aria-pressed="true"] {
+  background: rgb(255 255 255 / 15%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 38%);
+}
+.overview-filter[aria-pressed="true"] .eyebrow { color: var(--color-paper); }
+
+.company-marks {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  height: 25px;
+  gap: 2px;
+}
+.company-marks > span {
+  display: flex;
+  min-width: 0;
+  position: relative;
+}
+.company-marks > span:last-child { flex: none; }
+.company-marks > span:hover { z-index: 1; }
+.company-marks .company-logo { box-shadow: 0 0 0 1px #19251fb3, 0 1px 3px #09140c55; }
 
 /* The gear's menu: the tour, the opening, help, connections and reset. */
 .settings-item {
@@ -2853,9 +2893,7 @@ textarea.guide-body {
 html[data-genesis="full"] .loader-veil {
   background: #020305;
 }
-html[data-genesis="full"] .loader-veil > * {
-  visibility: hidden;
-}
+
 html[data-genesis="calm"] .loader-veil {
   background: var(--genesis-paper);
 }
@@ -2914,18 +2952,19 @@ html[data-genesis="calm"] .loader-veil .loader-bar > span {
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;
-  color: rgba(242, 238, 229, 0.62);
-  background: rgba(242, 238, 229, 0.05);
-  border: 1px solid rgba(242, 238, 229, 0.14);
+  border: 1px solid rgba(242, 238, 229, 0.22);
   transition:
     background 160ms ease,
     color 160ms ease;
-  animation: genesis-skip-in 600ms ease 900ms both;
+  animation: genesis-skip-in 160ms ease both;
+  color: #fcfaf5;
+  background: rgba(7, 15, 20, 0.62);
+  min-height: 44px;
 }
 @media (hover: hover) {
   .genesis-skip:hover {
     color: rgba(242, 238, 229, 0.92);
-    background: rgba(242, 238, 229, 0.1);
+    background: rgba(7, 15, 20, 0.82);
   }
 }
 @keyframes genesis-skip-in {
@@ -3112,4 +3151,63 @@ html[data-genesis="calm"] .loader-veil .loader-bar > span {
     border: 0;
     font-size: 14px;
   }
+}
+
+/* Keep moving names measurable even when the layout pass has hidden them. */
+.tree-label__name {
+  max-width: min(198px, 42vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-label:focus-visible .tree-label__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tree-label__meta { color: rgba(250,248,238,.8); }
+.guide-origin {
+  margin-top: 16px;
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--color-accent);
+  background: linear-gradient(95deg, rgba(7,15,12,.6), rgba(7,15,12,.16));
+  border-radius: 0 10px 10px 0;
+}
+.guide-origin span, .guide-hypothesis {
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(252,249,240,.88);
+}
+.guide-hypothesis { margin-top: 10px; font-style: italic; }
+.flight-skip {
+  pointer-events: auto;
+  align-self: flex-start;
+  border-radius: 99px;
+  padding: 0 18px;
+  margin-top: 16px;
+  background: rgba(10,17,14,.62);
+  border: 1px solid rgba(248,252,245,.28);
+  font-size: 14px;
+  min-height: 44px;
+}
+.flight-skip:hover, .flight-skip:focus-visible { background: rgba(10,17,14,.92); }
+
+/* Keep the rim clear and shade the data area on bright days and in mist. */
+html .glass.glass-morph.lg-webgl:not(.glass-pill):has(.glass-morph__content) {
+  --glass-tint: rgba(12, 20, 17, .54);
+}
+html .glass.glass-morph.lg-webgl[aria-label="Territory overview"]:not(.glass-pill) {
+  --glass-tint: rgba(12, 20, 17, .64);
+}
+.genesis-skip:active {
+  background: rgba(245, 243, 233, .94);
+  color: #12231d;
+  transition: none;
+}
+
+.guide-branch {
+  margin-top: 15px;
+  font-size: 14px;
+  color: #fffaf1;
+  text-shadow: 0 1px 8px #0f1e15;
 }

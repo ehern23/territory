@@ -94,6 +94,7 @@ export function Day() {
   const landed = useFalconStore((s) => s.arrived === s.trip);
   const stop = phase === "sent" && chore ? approved.findIndex((c) => c.id === chore.id) : -1;
   const arrived = stop >= 0 && delivered > stop;
+  const unit = useTerritoryStore(s => chore && s.businessUnitsById[chore.contact.unitId]?.name);
   const active = phase !== null;
   /** Whether the camera is already in the messenger's cave, so the next framing there is a turn, not another entrance. */
   const inCave = useRef(false);
@@ -144,7 +145,10 @@ export function Day() {
         look({ seconds: SEE_OFF + 1, move: { from: { on: "lookout", toward: chore.accountId }, to: { on: "lookout", toward: chore.accountId, close: 0.94 } } });
         seen = setTimeout(follow, SEE_OFF * 1000);
       } else follow();
-      const there = setTimeout(deliver, reduced ? 300 : trip * 1000);
+      const there = setTimeout(() => {
+        useTerritoryStore.getState().focusBusinessUnit(chore.contact.unitId || null);
+        deliver();
+      }, reduced ? 300 : trip * 1000);
       const on = setTimeout(afterDelivery, (reduced ? 0.3 : trip) * 1000 + WATCH * 1000);
       return () => {
         clearTimeout(there);
@@ -190,6 +194,7 @@ export function Day() {
             <Said id="letters" label="Your day" brisk reading line={chore.line} sub={chore.sub}>
               <Letter
                 key={chore.id}
+                accountId={chore.accountId}
                 to={chore.contact}
                 accountName={chore.accountName}
                 draft={chore.draft}
@@ -212,7 +217,11 @@ export function Day() {
               line={arrived ? chore.done.line : `On its way to ${chore.contact.first}.`}
               sub={arrived ? chore.done.sub : approved.length > 1 ? `Letter ${countWord(stop + 1)} of ${countWord(approved.length)}.` : undefined}
             >
+              {arrived && unit && <p className="guide-branch">{chore.accountName} · {unit} · {chore.contact.name}</p>}
               <Health key={chore.accountId} accountId={chore.accountId} />
+              <button className="flight-skip" type="button" onClick={afterDelivery}>
+                {stop + 1 < approved.length ? "Next delivery" : "Finish flight"}
+              </button>
             </Said>
           )}
           {phase === "trust" && offer && (

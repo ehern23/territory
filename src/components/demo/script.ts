@@ -339,7 +339,7 @@ export const MOVIE_SCENES: MovieScene[] = [
     seconds: 8,
     kicker: "The letter",
     asks: "letter",
-    caption: ({ plan }) => ({ line: plan.tour ? `I’ve written to ${plan.tour.rescue.contact.first} for you.` : "I’ve written the note for you." }),
+    caption: ({ plan }) => ({ line: plan.tour ? `A draft for ${plan.tour.rescue.contact.first}.` : "Your draft is ready." }),
     // It brings the letter to the tree itself, and waits on a branch with it while the viewer decides.
     shot: (p) => ({ from: tree(quietId(p), "whole", 0.08, 1.08, true), to: { on: "landing", accountId: quietId(p), unitId: null, close: 1.5, aside: true } }),
     fly: (p) => ({ to: { at: "tree", accountId: quietId(p) }, seconds: 3.4, letter: true }),
@@ -357,7 +357,8 @@ export const MOVIE_SCENES: MovieScene[] = [
     after: ({ plan, approved }) => {
       const r = plan.tour?.rescue;
       if (approved === false) return { line: "Then it waits.", sub: "Nothing goes out unless you say so." };
-      return { line: "And the leaves come back.", sub: r ? `${r.contact.first} replied. One note, and ${r.accountName} is healthy again.` : "One note was enough." };
+      const unit = r && S().businessUnitsById[r.contact.unitId];
+      return { line: "And the leaves come back.", sub: r ? `In this demo, ${r.contact.first} replied${unit ? " from " + unit.name : ""}. Watch the health score for ${r.accountName}.` : "A simulated reply renews the relationship." };
     },
     stats: ({ quiet, approved }) => (quiet && approved !== false ? [{ label: "Health", value: quiet.health.score, format: "number", tone: HEALTH_HEX[quiet.health.band] }] : []),
     // Sent: in to where it lands, with the leaves coming back round it. Kept: the tree as it is.
@@ -377,7 +378,9 @@ export const MOVIE_SCENES: MovieScene[] = [
       at: 4,
       run: (p) => {
         if (useTourStore.getState().approved === false || !p.tour) return;
-        replied(p.tour.rescue.accountId, p.tour.rescue.contact.id);
+        const { contact } = p.tour.rescue;
+        S().focusBusinessUnit(contact.unitId || null);
+        replied(p.tour.rescue.accountId, contact.id);
         S().pulseAccount(p.tour.rescue.accountId, "growth");
       },
     },

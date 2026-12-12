@@ -8,7 +8,8 @@ import * as THREE from "three";
  * crisp detail instead of stretched texels.
  */
 
-const SIZE = 512;
+export const ROCK_SIZE = 512;
+const SIZE = ROCK_SIZE;
 
 function hash(ix: number, iy: number, period: number, seed: number) {
   const x = ((ix % period) + period) % period;
@@ -78,6 +79,10 @@ let cached: { color: THREE.DataTexture; normal: THREE.DataTexture } | null = nul
 
 export function getRockTextures() {
   if (cached) return cached;
+  return installRock(sampleRock());
+}
+
+export function sampleRock() {
   const height = new Float32Array(SIZE * SIZE);
   const tint = new Float32Array(SIZE * SIZE);
   const lichen = new Float32Array(SIZE * SIZE);
@@ -86,12 +91,14 @@ export function getRockTextures() {
       const u = i / SIZE;
       const v = j / SIZE;
       const r = ridged(u, v, 6, 11);
-      const big = cracks(u, v, 7, 3);
-      const small = cracks(u + 0.37, v + 0.11, 19, 5);
-      const strata = 0.5 + 0.5 * Math.sin((v * 9 + vnoise(u * 8, v * 8, 8, 21) * 0.9) * Math.PI * 2);
-      let h = r * 0.75 + strata * 0.12;
-      h -= (1 - Math.min(1, big / 0.06)) * 0.45;
-      h -= (1 - Math.min(1, small / 0.04)) * 0.18;
+      const warp = vnoise(u * 4, v * 4, 4, 37);
+      const bed = v + 0.075 * warp;
+      const big = cracks(u + 0.09 * warp, bed, 4, 3);
+      const small = cracks(u + 0.37, bed + 0.11, 19, 5);
+      const strata = 0.5 + 0.5 * Math.sin((bed * 17 + vnoise(u * 8, v * 8, 8, 21) * 0.9) * Math.PI * 2);
+      let h = r * 0.75 + strata * 0.065;
+      h -= (1 - Math.min(1, big / 0.028)) * 0.15;
+      h -= (1 - Math.min(1, small / 0.02)) * 0.06;
       const idx = j * SIZE + i;
       height[idx] = h;
       tint[idx] = vnoise(u * 5, v * 5, 5, 31);
@@ -108,7 +115,7 @@ export function getRockTextures() {
   const color = new Uint8Array(SIZE * SIZE * 4);
   const normal = new Uint8Array(SIZE * SIZE * 4);
   const at = (i: number, j: number) => height[((j + SIZE) % SIZE) * SIZE + ((i + SIZE) % SIZE)];
-  const strength = 5.5;
+  const strength = 3.3;
   for (let j = 0; j < SIZE; j++) {
     for (let i = 0; i < SIZE; i++) {
       const idx = j * SIZE + i;
@@ -137,6 +144,10 @@ export function getRockTextures() {
       normal[idx * 4 + 3] = 255;
     }
   }
+  return { color, normal };
+}
+
+export function installRock({ color, normal }: ReturnType<typeof sampleRock>) {
   const make = (data: Uint8Array, srgb: boolean) => {
     const tex = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGBAFormat);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

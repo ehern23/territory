@@ -16,8 +16,8 @@ import { WildlifePicker } from "./WildlifePicker";
 import { placeSkyPill } from "./skyPlace";
 
 /**
- * The sky over the territory. A quiet pill shows the seller's time of day and
- * the weather; opening it lets them scrub through the day, run it as a
+ * The sky over the territory. A sun or moon sits beside the time.
+ * Opening the clock lets sellers scrub through the day, run it as a
  * time-lapse, return to their own clock, or pin the weather.
  */
 
@@ -214,19 +214,12 @@ export function SkyControl() {
               className="glass glass-pill flex items-center gap-2 h-9 px-3.5 text-[12.5px] text-paper"
               onClick={() => show(!open)}
               aria-expanded={open}
-              aria-label={`Sky: ${readout.label}, ${WEATHER_LABEL[readout.weather]}. Change time and weather`}
+              aria-label={`${formatTime(readout.hours)}. Change time and weather`}
             >
               <span className="text-paper-80">
-                <SkyIcon weather={readout.weather} night={readout.night} />
+                <SkyIcon weather="clear" night={readout.night} />
               </span>
               <span className="num font-medium">{formatTime(readout.hours)}</span>
-              {!isCompact && (
-                <>
-                  <span className="text-paper-40">·</span>
-                  <span className="text-paper-60">{readout.weather === "clear" || readout.weather === "fair" ? readout.label : WEATHER_LABEL[readout.weather]}</span>
-                </>
-              )}
-              {timeMode !== "live" && <span className="sky-dot" aria-hidden />}
             </button>
 
             <AnimatePresence onExitComplete={() => setPanelLive(false)}>

@@ -176,8 +176,17 @@ export function CameraDirector() {
   const demoActive = useTerritoryStore((s) => s.demo.active);
   const demoStep = useTerritoryStore((s) => s.demo.step);
   const demoPaused = useTerritoryStore((s) => s.demoPaused);
-  const accounts = useTerritoryStore((s) => s.accounts);
   const guideShot = useGuideStore((s) => s.shot);
+  // The same lookout sees the forest regrow. Changing sellers must never
+  // rewind the camera to its starting point out over the valley.
+  const lookout = guideShot?.move.from.on === "lookout" && guideShot.move.to.on === "lookout";
+  const accounts = useTerritoryStore((s) => lookout ? null : s.accounts);
+  const lastLookout = useRef<typeof guideShot>(null);
+  const wordsTop = useGuideStore((s) =>
+    lookout && size.width < 940 && size.height > 500 && s.captionTop !== undefined
+      ? Math.min(0.36, s.captionTop)
+      : undefined,
+  );
 
   const movie = useRef<MovieMove | null>(null);
   const intro = useRef<{ path: GenesisPath | null; to: Shot } | null>(null);
@@ -438,7 +447,7 @@ export function CameraDirector() {
     }
 
     // Idle drift in the overview.
-    if (mode === "forest" && !reducedMotion && performance.now() - lastInput.current > 14000) {
+    if (mode === "forest" && !guideShot && !reducedMotion && performance.now() - lastInput.current > 14000) {
       c.azimuthAngle += dt * (demoActive ? 0.02 : 0.008);
     }
   });
@@ -482,13 +491,14 @@ export function CameraDirector() {
     if (!c) return;
     if (!demoActive && !guideShot) {
       movie.current = null;
+      lastLookout.current = null;
       c.maxPolarAngle = MAX_POLAR;
       return;
     }
     const scene = demoActive ? MOVIE_SCENES[demoStep] : null;
     const ask = scene ? scene.shot(demoPlan()) : guideShot?.move;
     const seconds = scene?.seconds ?? guideShot?.seconds ?? 8;
-    const shot = ask && resolveMovieShot(ask, aspect, isCompact);
+    const shot = ask && resolveMovieShot(ask, aspect, isCompact, lookout ? wordsTop : undefined);
     if (!shot) return;
     // (Starting the film ends the establishing shot first: see "Skip the intro" above.)
     flight.current = null;
@@ -503,8 +513,18 @@ export function CameraDirector() {
     }
     // Backwards into the guide's cave: in quickly, then still, whatever the scene's length (see CAVE_GLIDE_S).
     const intoCave = ask.from.on === "lookout" && (ask.from.outside ?? 0) > 0;
-    movie.current = startMove(c, shot.from, shot.to, intoCave ? Math.min(seconds, CAVE_GLIDE_S) : seconds, false);
-  }, [demoActive, demoStep, guideShot, aspect, isCompact, reducedMotion, accounts]);
+    const previous = movie.current;
+    const move = startMove(c, shot.from, shot.to, intoCave ? Math.min(seconds, CAVE_GLIDE_S) : seconds, false);
+    // The keyboard, an orientation change or a newly wrapped line can
+    // recompose this same shot. Keep its playhead and settle from here.
+    if (lookout && previous && lastLookout.current === guideShot) {
+      move.t = previous.t;
+      move.blendSeconds = .36;
+      move.arc = 0;
+    }
+    lastLookout.current = lookout ? guideShot : null;
+    movie.current = move;
+  }, [demoActive, demoStep, guideShot, aspect, isCompact, reducedMotion, accounts, lookout, wordsTop]);
 
   // Playing again after a pause: pick the move up from wherever the viewer left the camera.
   useEffect(() => {

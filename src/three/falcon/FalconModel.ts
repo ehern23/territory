@@ -33,6 +33,10 @@ export class FalconModel implements GuideBody {
   /** Where a letter hangs, in the talons. */
   readonly grip = new THREE.Group();
   breath = 0;
+  onStone = false;
+  compression = 0;
+  private branchFoot: THREE.BufferGeometry;
+  private stoneFoot: THREE.BufferGeometry;
 
   private head = { value: new THREE.Vector4(0, 0, 0, 1) };
   private breathU = { value: 0 };
@@ -71,7 +75,8 @@ export class FalconModel implements GuideBody {
 
     const armGeo = keep(armGeometry());
     const thigh = keep(thighGeometry());
-    const foot = keep(footGeometry());
+    const foot = this.branchFoot = keep(footGeometry());
+    this.stoneFoot = keep(footGeometry(true));
     const band = keep(new THREE.TorusGeometry(0.024, 0.0075, 10, 28));
     band.rotateX(Math.PI / 2);
     band.translate(0, 0.1, -0.015);
@@ -168,6 +173,10 @@ export class FalconModel implements GuideBody {
       const lunge = v3.set(0.11 * side, -0.4, 0.3);
       ground.lerp(lunge, p.reach);
       const foot = this.feet[i];
+      foot.geometry = this.onStone ? this.stoneFoot : this.branchFoot;
+      // Absorb the landing with the legs. Both planted toes stay at the
+      // stone surface even when the breast dips.
+      if (this.onStone) ground.addScaledVector(v3.copy(UP).applyQuaternion(qi), this.compression);
       foot.position.set(0.07 * side, -0.17, -0.42).lerp(ground, p.stand);
       q2.setFromAxisAngle(v3.set(1, 0, 0), 1.25);
       q1.copy(ql);

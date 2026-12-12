@@ -51,11 +51,12 @@ export function getGrassAtlas() {
   if (!ctx) return null;
   const rng = createRng(77);
   ctx.lineCap = "round";
-  for (let i = 0; i < 240; i++) {
-    const x = rng.range(14, W - 14);
-    const h = H * rng.range(0.4, 0.97);
-    const lean = rng.gauss() * 40;
-    const w = rng.range(2.5, 5);
+  for (let i = 0; i < 145; i++) {
+    const root = rng.range(-1,1);
+    const x = W * (0.5 + root*0.36);
+    const h = H * rng.range(0.43, 0.985) * (1 - 0.38*root*root);
+    const lean = root * 60 + rng.gauss() * 34;
+    const w = rng.range(2.8, 5.7);
     const v = rng.range(0.72, 1.0);
     const dry = rng.chance(0.1);
     const r = Math.round(255 * v * (dry ? 0.98 : 0.78));
@@ -97,7 +98,8 @@ export function getGrassAtlas() {
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  // Canvas rows run top-down; flip so blades grow up from v = 0.
+  // Canvas rows run top-down. The base of each grass card uses v = 1.
+  tex.anisotropy = 4;
   tex.flipY = false;
   tex.needsUpdate = true;
   grassTex = tex;

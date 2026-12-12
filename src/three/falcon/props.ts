@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createRng } from "@/lib/random";
 import { fbm, noise2 } from "../layout";
 import type { Prey } from "@/store/useFalconStore";
-import { getRockTextures } from "../world/rockTexture";
+import { getFbmTexture } from "../world/noiseTexture";
 import { cone, creatureMaterial, ellipsoid, limb, merge } from "../wildlife/creatureParts";
 
 /** What the messenger carries and catches, and the stone of its cave. */
@@ -37,28 +37,60 @@ export function letterMesh(): THREE.Group {
   return g;
 }
 
-/** The mountains' own stone, for rocks built by hand. `scale` is how many metres one tile covers. */
-export function stoneMaterial(): THREE.MeshStandardMaterial {
-  const { color, normal } = getRockTextures();
-  return new THREE.MeshStandardMaterial({ color: "#8f8b84", map: color, normalMap: normal, normalScale: new THREE.Vector2(1.1, 1.1), vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.6, side: THREE.DoubleSide });
-}
-
-/** Lay the stone texture on a shape from whichever side each face looks. */
-export function boxUv(g: THREE.BufferGeometry, scale: number) {
-  g.computeVertexNormals();
-  const p = g.attributes.position;
-  const n = g.attributes.normal;
-  const uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) {
-    const ax = Math.abs(n.getX(i));
-    const ay = Math.abs(n.getY(i));
-    const az = Math.abs(n.getZ(i));
-    const [a, b] = ay > ax && ay > az ? [p.getX(i), p.getZ(i)] : ax > az ? [p.getZ(i), p.getY(i)] : [p.getX(i), p.getY(i)];
-    uv[i * 2] = a / scale;
-    uv[i * 2 + 1] = b / scale;
-  }
-  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  return g;
+/** A single continuous mineral field across arch, sill and cliff face.
+ * Slanted bedding follows the rock in 3-D, even where the lip rolls over.
+ * The noise atlas is already in memory for the mountains and atmosphere.
+ */
+export function stoneMaterial(contact: THREE.Vector4): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .93, envMapIntensity: .55, side: THREE.DoubleSide,
+  });
+  m.onBeforeCompile = shader => {
+    shader.uniforms.uMineral = { value: getFbmTexture() };
+    shader.uniforms.uFeet = { value: contact };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vStone;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvStone = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", /* glsl */ `#include <common>
+        varying vec3 vStone;
+        uniform sampler2D uMineral;
+        uniform vec4 uFeet;
+        float grain(vec2 q) { return texture2D(uMineral,q / 32.).r; }
+      `)
+      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        vec2 q = vStone.xz + vStone.y * vec2(-.73, .61);
+        float warp = grain(q*.8);
+        float level = vStone.y + q.x*.105 + q.y*.22 + .23*warp;
+        vec2 seam = vec2(q.x*.87 - q.y*.41, level*8.);
+        float bed = grain(seam);
+        float grit = grain(q*54.);
+        float fleck = grain(q.yx*133.);
+        float vein = grain(seam*vec2(3.2,5.7) + .28*grit);
+        float chip = smoothstep(.48,.74,grit + .32*fleck);
+        float patina = smoothstep(.36,.72,warp + .23*(grit-.5));
+        vec3 rock = mix(vec3(.082,.091,.101),vec3(.228,.179,.124),patina);
+        rock *= (.44 + bed*bed*1.55 + .47*vein) * (.61 + grit*.65 + fleck*.29);
+        rock += vec3(.088,.077,.061)*chip*smoothstep(.53,.89,vein);
+        // The anchor is in local rock coordinates. Resolve separate toe
+        // shadows and a wider penumbra without another draw or shadow map.
+        vec2 d = vStone.xz - uFeet.xy;
+        d.x = abs(d.x)-.135;
+        float ao = .70*exp(-dot(d,d)*66.) + .26*exp(-dot(d,d)*6.);
+        diffuseColor.rgb *= rock * (1.-uFeet.z*ao);
+      `)
+      .replace("#include <normal_fragment_maps>", /* glsl */ `#include <normal_fragment_maps>
+        // Surface gradient of small chips, evaluated at screen resolution.
+        vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+        vec3 r1 = cross(dy,normal), r2 = cross(normal,dx);
+        float det = dot(dx,r1);
+        float relief = .022*bed + .009*vein + .006*grit + .002*fleck;
+        vec3 bump = dFdx(relief)*r1 + dFdy(relief)*r2;
+        normal = normalize(max(abs(det),1e-9)*normal - sign(det)*bump);
+      `);
+  };
+  m.customProgramCacheKey = () => "territory-lair-schist-v1";
+  return m;
 }
 
 /** A lump of rock: a sphere broken up by noise, flattened on top where something stands. */

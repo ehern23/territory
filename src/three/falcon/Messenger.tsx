@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import { playWingbeat } from "@/audio/sound";
 import { createRng } from "@/lib/random";
 import { useFalconStore, type Perch, type Prey } from "@/store/useFalconStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
@@ -51,16 +52,17 @@ const build: Record<GuideKind, () => GuideBody> = {
 export function Messenger() {
   const fauna = useWildlifeStore((s) => s.fauna);
   const kind = GUIDE_OF[fauna];
+  const contact = useMemo(() => new THREE.Vector4(), [kind]);
   return (
     <>
-      <Guide key={kind} kind={kind} />
+      <Guide key={kind} kind={kind} contact={contact} />
       <Routine key={`${kind}-day`} kind={kind} />
-      <Lair nest={kind === "quetzal"} />
+      <Lair nest={kind === "quetzal"} contact={contact} />
     </>
   );
 }
 
-function Guide({ kind }: { kind: GuideKind }) {
+function Guide({ kind, contact }: { kind: GuideKind; contact: THREE.Vector4 }) {
   const habit = HABITS[kind];
   const body = useMemo(() => build[kind](), [kind]);
   const props = useMemo(() => ({ letter: letterMesh(), splash: splashMesh() }), []);
@@ -144,6 +146,7 @@ function Guide({ kind }: { kind: GuideKind }) {
     const { flight, trip } = useFalconStore.getState();
     const { reducedMotion } = useTerritoryStore.getState();
     st.clock += dt;
+    contact.z = 0;
     const scale = habit.wild;
 
     // The viewer's frame, level with the horizon.
@@ -239,6 +242,7 @@ function Guide({ kind }: { kind: GuideKind }) {
     body.root.visible = true;
 
     const pose = body.pose;
+    const lastFlap = pose.flap;
     let attitude: THREE.Quaternion;
     const standingNow = () => {
       const shift = reducedMotion ? 0 : Math.sin(st.clock * 0.6) * 0.02;
@@ -412,13 +416,14 @@ function Guide({ kind }: { kind: GuideKind }) {
         // Takes the landing in its legs.
         const give = reducedMotion ? 0 : -0.1 * Math.exp(-st.since * 5) * Math.sin(st.since * 13) * (habit.stand / 0.5);
         st.pos.copy(v.aim).addScaledVector(UP, (habit.stand + give) * scale);
+        if (body instanceof FalconModel) body.compression = -give;
         // Holds its balance a moment, then closes its wings, one last shrug as they settle.
-        const shut = smoothstep(st.since, 0.12, 0.95 * (kind === "quetzal" ? 1.7 : 1));
-        const shrug = Math.exp(-Math.pow((st.since - 1.25) / 0.16, 2)) * 0.07;
+        const shut = reducedMotion ? 1 : smoothstep(st.since, 0.09, .81 * (kind === "quetzal" ? 1.7 : 1));
+        const shrug = reducedMotion || st.to.at === "lookout" ? 0 : Math.exp(-Math.pow((st.since - 1.25) / 0.16, 2)) * 0.07;
         mixPose(v.stop, v.rest, shut, pose);
         pose.fold = clamp(shut - shrug, 0, 1);
-        pose.reach = 1 - smoothstep(st.since, 0, 0.22);
-        pose.flap = lerp(v.stop.flap, 0, smoothstep(st.since, 0, 0.6));
+        pose.reach = reducedMotion ? 0 : 1 - smoothstep(st.since, 0, 0.22);
+        pose.flap = reducedMotion ? 0 : lerp(v.stop.flap, 0, smoothstep(st.since, 0, 0.6));
         // Now and then it rouses its feathers.
         const rouse = reducedMotion ? 0 : smoothstep(Math.sin(st.clock * 0.31 + 2), 0.985, 1);
         pose.fold -= rouse * 0.05 * (0.6 + 0.4 * Math.sin(st.clock * 38));
@@ -458,6 +463,12 @@ function Guide({ kind }: { kind: GuideKind }) {
       // On a branch it watches the forest in front of it, unless it has something to say to the viewer.
       if (still && st.eyes === "viewer" && v.eye.distanceTo(st.pos) < 160) v.a.subVectors(v.eye, st.pos);
       else v.a.copy(st.heading);
+      if (kind === "falcon" && still && st.to.at === "lookout") {
+        // Meet the visitor at eye level, turned enough to catch light on
+        // the near eye instead of staring down the centre of the bill.
+        v.a.y -= .48;
+        v.a.applyAxisAngle(UP, .21);
+      }
       v.a.normalize();
       v.e.set(-Math.asin(clamp(v.a.y, -1, 1)) + st.glance.y, Math.atan2(v.a.x, v.a.z) + st.glance.x * (still ? 1 : 0.2), reducedMotion ? 0 : st.glance.z);
     }
@@ -487,6 +498,22 @@ function Guide({ kind }: { kind: GuideKind }) {
       (props.splash.material as THREE.MeshBasicMaterial).opacity = (1 - w) * 0.75;
     }
 
+    if (body instanceof FalconModel) {
+      // The flare at touchdown never crosses neutral. Count its own
+      // mid-stroke instead of playing sounds by a separate timer.
+      const middle = pose.reach > .65 ? .57 : .1;
+      if (!reducedMotion && !still && lastFlap > middle && pose.flap <= middle && st.power > .17) {
+        v.a.subVectors(st.pos, v.eye);
+        const distance = v.a.length();
+        if (distance < 18) playWingbeat(distance, v.a.normalize().dot(v.right));
+      }
+      body.onStone = still && st.to.at === "lookout";
+      if (body.onStone && st.stand) {
+        const { mouth, yaw } = lairSite();
+        v.a.subVectors(st.stand.point, mouth).applyAxisAngle(UP, -yaw);
+        contact.set(v.a.x, v.a.z, reducedMotion ? 1 : smoothstep(st.since, 0, .18), 0);
+      }
+    }
     body.update({ dt, beat: st.beat, power: st.power, speed: st.speed });
   });
 

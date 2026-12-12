@@ -4,13 +4,14 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { GlassMorph, FoldButton } from "./glass/GlassMorph";
 import { useUiStore } from "@/store/useUiStore";
 import { LensGroup } from "./glass/Lens";
-import { useTerritoryStore, type TerritoryFilter } from "@/store/useTerritoryStore";
+import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useGuided } from "@/store/useGuideStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { IntelStatus } from "./IntelStatus";
-import { FILTER_LABEL, matchesFilter, summarize, useAccountViews } from "@/store/selectors";
+import { FILTER_LABEL, overviewCompanies, summarize, useAccountViews, type TerritorySummary } from "@/store/selectors";
 import { formatMoney } from "@/domain/commercial";
 import { HEALTH_HEX, healthBand, healthInk } from "@/domain/health";
+import { CompanyLogo } from "./logo/CompanyLogo";
 import { CountUp } from "./CountUp";
 
 /**
@@ -18,7 +19,7 @@ import { CountUp } from "./CountUp";
  * that re-light the forest, and a ranked list of where to go next.
  */
 
-const FILTERS: TerritoryFilter[] = ["all", "attention", "growth", "pipeline", "tier1"];
+const FILTERS = ["pipeline", "tier1"] as const;
 
 export function TerritoryPanel() {
   const mode = useTerritoryStore((s) => s.mode);
@@ -38,16 +39,20 @@ export function TerritoryPanel() {
   const setPanel = useUiStore((s) => s.setPanel);
   const views = useAccountViews();
   const sum = summarize(views);
-  const band = healthBand(sum.health);
-  // Folded, the panel is a glass bubble with the one number that matters.
+  const companies = overviewCompanies(views);
+  const cooling = companies.attention;
+  const bubbleDescription = `Health ${sum.health} out of 100. ` +
+    (cooling.length ? `Needs attention: ${cooling.join(", ")}.` : "No accounts need attention.");
   const bubble = (
     <>
-      <span className="dot" style={{ background: HEALTH_HEX[band] }} aria-hidden />
-      <span className="num font-semibold" style={{ color: healthInk(band) }}>
-        {sum.health}
-      </span>
-      <span className="text-paper-80">Territory</span>
-      {sum.attention > 0 && <span className="text-paper-40 num">· {sum.attention} need attention</span>}
+      <HealthRing score={sum.health} small />
+      {cooling.length > 0 && (
+        <>
+          <span className="attention-beacon motion-safe:animate-pulse" aria-hidden />
+          {cooling.length > 10 ? <span className="num">{cooling.length}</span> :
+            <CompanyMarks names={cooling} total={cooling.length} compact={false} />}
+        </>
+      )}
     </>
   );
 
@@ -75,6 +80,7 @@ export function TerritoryPanel() {
               panelClassName="glass-strong w-full max-h-[62vh]"
               strength={48}
               bubble={bubble}
+              bubbleDescription={bubbleDescription}
             >
               <div className="relative flex items-center justify-center pt-2 pb-1 w-full">
                 <button
@@ -91,10 +97,9 @@ export function TerritoryPanel() {
                 </span>
               </div>
               <div className="scroll px-4 pb-4">
-                <Summary compact />
+                <Summary compact summary={sum} companies={companies} showFilters={overviewOpen} />
                 {overviewOpen && (
                   <div className="mt-4 flex flex-col gap-4">
-                    <Filters />
                     <Priorities />
                   </div>
                 )}
@@ -116,7 +121,7 @@ export function TerritoryPanel() {
           animate="shown"
           exit="hidden"
           data-under="side"
-          className="absolute left-4 top-[76px] z-30 max-h-[calc(100%-170px)] flex"
+          className="absolute left-4 top-[98px] z-30 max-h-[calc(100%-192px)] flex"
         >
           <GlassMorph
             open={panelOpen}
@@ -125,14 +130,14 @@ export function TerritoryPanel() {
             className="flex flex-col max-h-full"
             panelClassName="w-[340px]"
             bubble={bubble}
+            bubbleDescription={bubbleDescription}
           >
             <div className="scroll p-5 flex flex-col gap-5 relative">
               <span className="absolute right-4 top-4 z-10">
                 <FoldButton onClick={() => setPanel("overview", false)} label="Hide the territory overview (H hides everything)" />
               </span>
-              <Summary />
+              <Summary summary={sum} companies={companies} showFilters />
               <IntelStatus />
-              <Filters />
               {!demoActive && <Priorities />}
             </div>
           </GlassMorph>
@@ -142,29 +147,97 @@ export function TerritoryPanel() {
   );
 }
 
-function Summary({ compact = false }: { compact?: boolean }) {
-  const views = useAccountViews();
-  const s = summarize(views);
-  const band = healthBand(s.health);
+function Summary({ compact = false, summary: s, companies, showFilters }: {
+  compact?: boolean;
+  summary: TerritorySummary;
+  companies: ReturnType<typeof overviewCompanies>;
+  showFilters: boolean;
+}) {
+  const filter = useTerritoryStore((s) => s.filter);
+  const setFilter = useTerritoryStore((s) => s.setFilter);
+  const marks = (names: string[], fallback: string | number) =>
+    s.accounts > 10 || !names.length || names.length > 10 ? fallback :
+      <CompanyMarks names={names} total={fallback} compact={compact} />;
+  const ring = <HealthRing score={s.health} />;
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <div className="eyebrow">Territory health</div>
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <CountUp value={s.health} className="display num text-[38px]" style={{ color: HEALTH_HEX[band] }} />
-            <span className="text-paper-40 text-[12px]">weighted by potential</span>
+    <div className={`grid gap-x-4 gap-y-3 ${compact ? "grid-cols-3" : "grid-cols-2"}`}>
+      {compact ? (
+        <div className="col-span-3 flex items-center gap-3 pr-7">
+          {ring}
+          <div className="flex-1">
+            <div className="eyebrow">Territory health</div>
+            <div className="text-[11px] text-paper-40">weighted by potential</div>
           </div>
+          <HealthStrip />
         </div>
-        <HealthStrip />
-      </div>
-      <div className={`grid ${compact ? "grid-cols-3" : "grid-cols-2"} gap-x-4 gap-y-3`}>
-        <Kpi label={compact ? "Pipeline" : "Open pipeline"} value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
-        <Kpi label={compact ? "Attention" : "Needs attention"} value={`${s.attention} of ${s.accounts}`} sub="accounts cooling" warn={s.attention > 0} />
-        <Kpi label="Active opps" value={<CountUp value={s.activeOpportunities} />} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
-        {!compact && <Kpi label="Accounts" value={<CountUp value={s.accounts} />} sub="strategic book" />}
-      </div>
+      ) : (
+        <Kpi label="Territory health" large value={
+          <span className="flex items-center gap-3">{ring}<HealthStrip /></span>
+        } sub="weighted by potential" />
+      )}
+      <Kpi label={compact ? "Pipeline" : "Open pipeline"} large={!compact}
+        value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
+      <Kpi label={compact ? "Attention" : "Needs attention"} value={marks(companies.attention, `${s.attention} of ${s.accounts}`)} sub="accounts cooling" />
+      <Kpi label="Active opps" value={marks(companies.opportunities, s.activeOpportunities)} sub={`${formatMoney(s.potential)} potential`} />
+      {showFilters && (
+        <div className="col-span-full grid grid-cols-2 gap-x-4 gap-y-2" role="group" aria-label="Filter accounts">
+          {FILTERS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className="overview-filter"
+              aria-pressed={filter === id}
+              title={filter === id ? "Clear filter" : `Highlight ${FILTER_LABEL[id]} accounts`}
+              onClick={() => setFilter(id)}
+            >
+              <Kpi label={FILTER_LABEL[id]} value={marks(companies[id], companies[id].length)} />
+            </button>
+          ))}
+          {(filter === "attention" || filter === "growth") && (
+            <button type="button" className="col-span-full text-left text-xs" onClick={() => setFilter("all")}>
+              Clear filter · {FILTER_LABEL[filter]} ×
+            </button>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+function HealthRing({ score, small = false }: { score: number; small?: boolean }) {
+  const band = healthBand(score);
+  return (
+    <span
+      role="meter"
+      aria-label="Territory health weighted by potential"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={score}
+      aria-valuetext={`${score} out of 100`}
+      className={`relative grid shrink-0 place-items-center ${small ? "size-[30px]" : "size-[46px]"}`}
+    >
+      <svg viewBox="0 0 46 46" className="absolute inset-0 -rotate-90" fill="none" strokeWidth="3.5" aria-hidden>
+        <circle cx="23" cy="23" r="20.5" stroke="rgba(255,255,255,.15)" />
+        <circle cx="23" cy="23" r="20.5" pathLength="100" stroke={HEALTH_HEX[band]}
+          strokeLinecap={score ? "round" : "butt"} strokeDasharray="100" strokeDashoffset={100 - score}
+          className="motion-safe:transition-[stroke-dashoffset,stroke] motion-safe:duration-500" />
+      </svg>
+      <CountUp value={score} className={`num font-semibold leading-none ${small ? "text-[12px]" : "text-[17px]"}`} style={{ color: healthInk(band) }} />
+    </span>
+  );
+}
+
+function CompanyMarks({ names, total, compact }: { names: string[]; total: number | string; compact: boolean }) {
+  const label = `${total} · ${names.join(", ")}`;
+  const size = compact ? 14 : 16;
+  return (
+    <span className="company-marks" role="img" aria-label={label} title={label}>
+      {names.map((name, i) => (
+        <span key={i} title={name}>
+          <CompanyLogo name={name} size={size} radius={compact ? 4 : 5} />
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -174,7 +247,7 @@ function HealthStrip() {
   const setHovered = useTerritoryStore((s) => s.setHovered);
   const hovered = useTerritoryStore((s) => s.hoveredAccountId);
   return (
-    <div className="flex items-end gap-1 pb-2" aria-hidden>
+    <span className="flex items-end gap-1" aria-hidden>
       {views.map((v) => (
         <span
           key={v.account.id}
@@ -188,49 +261,19 @@ function HealthStrip() {
           }}
         />
       ))}
-    </div>
+    </span>
   );
 }
 
-function Kpi({ label, value, sub, warn }: { label: string; value: React.ReactNode; sub?: string; warn?: boolean }) {
+function Kpi({ label, value, sub, large }: { label: string; value: React.ReactNode; sub?: string; large?: boolean }) {
   return (
-    <div className="flex flex-col min-w-0">
+    <span className="flex min-w-0 flex-col gap-1">
       <span className="eyebrow truncate">{label}</span>
-      <span className="num text-[20px] font-semibold leading-tight mt-1" style={warn ? { color: "var(--color-cooling)" } : undefined}>
+      <span className={`num flex items-center font-semibold leading-none ${large ? "h-[46px] text-[27px]" : "h-[25px] text-[20px]"}`}>
         {value}
       </span>
       {sub && <span className="text-[11px] text-paper-40 truncate">{sub}</span>}
-    </div>
-  );
-}
-
-function Filters() {
-  const filter = useTerritoryStore((s) => s.filter);
-  const setFilter = useTerritoryStore((s) => s.setFilter);
-  const views = useAccountViews();
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="eyebrow">Light up the forest</span>
-      <LensGroup className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filter accounts">
-        {FILTERS.map((f) => {
-          const n = views.filter((v) => matchesFilter(v, f)).length;
-          return (
-            <button
-              key={f}
-              type="button"
-              role="radio"
-              aria-checked={filter === f}
-              data-lens
-              className={`chip ${filter === f ? "is-active" : ""}`}
-              onClick={() => setFilter(f)}
-            >
-              {FILTER_LABEL[f]}
-              <span className="num opacity-90">{n}</span>
-            </button>
-          );
-        })}
-      </LensGroup>
-    </div>
+    </span>
   );
 }
 

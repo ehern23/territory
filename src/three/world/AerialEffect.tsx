@@ -72,13 +72,19 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // Aerial perspective toward the sky just above the horizon in this direction.
   vec3 toSky = normalize(vec3(dir.x, max(dir.y, 0.0) * 0.35 + 0.03, dir.z));
   // Squared falloff: the valley stays clear and the haze gathers on the ranges.
-  float haze = 1.0 - exp(-pow(dist * uHaze, 2.0));
+  // A shallow bank of cooler air in the folds of the foothills softens
+  // the foot of each ridge. Retain clear air in the immediate glade.
+  float basin = smoothstep(240.0, 1300.0, dist) * (1.0 - smoothstep(90.0, 540.0, wp.y));
+  float haze = 1.0 - exp(-pow(dist * uHaze * (1.12 + 0.27 * basin), 2.0));
   // Thin haze over nearby forest is far dimmer than the open sky; only the
   // farthest ridges reach the sky's own brightness. A low sun lights the air
   // itself: the haze glows instead of dulling to brown.
   float sunY = normalize(uSunDir).y;
   float lowSun = (1.0 - smoothstep(0.1, 0.5, sunY)) * smoothstep(-0.02, 0.12, sunY);
   vec3 air = skyGradient(toSky) * mix(mix(0.5, 0.85, lowSun), 1.0, haze);
+  float facing = max(dot(dir, normalize(uSunDir)), 0.0);
+  float blue = (1.0 - 0.95 * facing * facing) * (1.0 - uNight) * (1.0 - 0.86 * uCloudCover);
+  air = mix(air, uZenith * vec3(0.56, 0.72, 0.76), blue * (0.32 + 0.30 * basin) * (1.0 - haze));
   col = mix(col, air, haze);
 
   // Valley mist: density falls off exponentially with height, integrated

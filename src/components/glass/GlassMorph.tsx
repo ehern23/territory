@@ -47,6 +47,7 @@ export function GlassMorph({
   blur = 9,
   enabled = true,
   bubble,
+  bubbleDescription,
   children,
   label,
   onOpen,
@@ -64,6 +65,7 @@ export function GlassMorph({
   enabled?: boolean;
   /** What the folded bubble shows. */
   bubble: ReactNode;
+  bubbleDescription?: string;
   children: ReactNode;
   label: string;
   onOpen: () => void;
@@ -140,6 +142,7 @@ export function GlassMorph({
             onClick={onOpen}
             className="glass-morph__bubble"
             aria-label={`Show ${label.toLowerCase()}`}
+            aria-description={bubbleDescription}
             aria-expanded={false}
           >
             {bubble}

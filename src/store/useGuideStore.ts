@@ -15,7 +15,9 @@ interface GuideStore {
   stage: GuideStage | null;
   /** The camera move under way. A new object starts a new move; null leaves the camera alone. */
   shot: { move: MovieShot; seconds: number } | null;
-  set: (patch: Partial<Pick<GuideStore, "stage" | "shot">>) => void;
+  /** Vertical space above the current caption, as a fraction of the viewport. */
+  captionTop?: number;
+  set: (patch: Partial<Pick<GuideStore, "stage" | "shot" | "captionTop">>) => void;
 }
 
 export const useGuideStore = create<GuideStore>((set) => ({

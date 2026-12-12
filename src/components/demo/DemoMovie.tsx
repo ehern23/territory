@@ -294,7 +294,7 @@ function Asking({ scene, context, landed }: { scene: (typeof MOVIE_SCENES)[numbe
     if (!ready) return null;
     return (
       <>
-        <Letter to={r.contact} accountName={r.accountName} draft={draft} from={name} reasons={r.reasons} onAnswer={(yes) => answerTour(yes)} />
+        <Letter accountId={r.accountId} to={r.contact} accountName={r.accountName} draft={draft} from={name} reasons={r.reasons} onAnswer={(yes) => answerTour(yes)} />
         <p className="guide-note">This is demo data. No email leaves this page.</p>
       </>
     );

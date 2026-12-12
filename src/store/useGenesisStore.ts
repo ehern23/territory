@@ -13,6 +13,7 @@ interface GenesisStore {
   mode: GenesisMode;
   /** The loading veil has lifted: the film may start. */
   curtainUp: boolean;
+  sceneReady: boolean;
   /** The prologue (Big Bang to the young Earth) has handed over, or is not playing: the film may start. */
   cosmosDone: boolean;
   running: boolean;
@@ -81,6 +82,7 @@ genesis.running = mode !== "off";
 export const useGenesisStore = create<GenesisStore>((set) => ({
   mode: "off",
   curtainUp: false,
+  sceneReady: false,
   cosmosDone: true,
   running: false,
   beat: null,

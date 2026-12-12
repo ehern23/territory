@@ -76,6 +76,23 @@ type Slice = Pick<
   crm?: Record<string, AccountContext>;
 };
 
+/** Starting Contacted status establishes one known touch. The immutable
+ * roster stays separate from status edits, so the first send isn't counted twice. */
+export function outreachCounts(account: Account, activities: Activity[]) {
+  const counts = new Map<string, number>();
+  for (const unit of account.businessUnits) {
+    for (const team of unit.teams) {
+      for (const p of team.prospects) if (p.relationshipStatus === "contacted") counts.set(p.id, 1);
+    }
+  }
+  for (const a of activities) {
+    if (a.accountId === account.id && a.kind === "contacted" && a.prospectId) {
+      counts.set(a.prospectId, (counts.get(a.prospectId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 function isRich(p: Prospect) {
   return !/\.[pl]\d+$/.test(p.id);
 }
@@ -330,6 +347,19 @@ export function matchesFilter(v: AccountView, filter: TerritoryFilter): boolean 
     default:
       return true;
   }
+}
+
+/** Keep the overview logos in dock order, independent of the active filter. */
+export function overviewCompanies(views: AccountView[]) {
+  const names = (filter: TerritoryFilter) =>
+    views.filter((v) => matchesFilter(v, filter)).map((v) => v.account.name);
+  return {
+    attention: names("attention"),
+    pipeline: names("pipeline"),
+    tier1: names("tier1"),
+    // A company with two live deals appears twice in Active opps.
+    opportunities: views.flatMap((v) => Array<string>(v.pipeline.count).fill(v.account.name)),
+  };
 }
 
 export const FILTER_LABEL: Record<TerritoryFilter, string> = {

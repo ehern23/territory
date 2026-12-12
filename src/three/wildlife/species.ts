@@ -144,6 +144,74 @@ export const DEER: Species = {
   gait: { speed: 1.2, stride: 1.3, swing: 0.45, bend: 0.9, bob: 0.025, nod: 0.06, tail: 0.25, graze: 2.0, look: 0.9 },
 };
 
+/** Continuous cross sections from rump to brisket. The dorsal line
+ * dips between the hips and shoulder and the belly tucks beside the flank. */
+function doeBody() {
+  const sections = [
+    [-.76, .02, .06, 1.06],[-.70,.15,.19,1.09],[-.55,.237,.282,1.1],
+    [-.40,.246,.29,1.085],[-.24,.213,.257,1.08],[-.02,.223,.276,1.04],
+    [.20,.243,.32,1.015],[.39,.236,.346,1.03],[.51,.211,.32,1.06],
+    [.63,.144,.232,1.09],[.695,.073,.126,1.12],[.71,.003,.005,1.125]
+  ];
+  const count = 32, positions: number[] = [], colors: number[] = [], faces: number[] = [];
+  const coat = new THREE.Color("#8a674c"), belly = new THREE.Color("#cbb89a"), spine = new THREE.Color("#493527");
+  sections.forEach(([z,w,h,y],i) => {
+    for (let j = 0; j < count; j++) {
+      const a = j*2*Math.PI/count, up = Math.sin(a);
+      positions.push(Math.cos(a)*w*(1-.1*up), y+h*up,z);
+      const c = coat.clone().lerp(belly,THREE.MathUtils.smoothstep(-up,.46,.95));
+      c.lerp(spine, THREE.MathUtils.smoothstep(up,.55,1)*.78);
+      if (z < -.55) c.lerp(belly,THREE.MathUtils.smoothstep(-z,.57,.75)*.86);
+      colors.push(c.r,c.g,c.b);
+      if (!i) continue;
+      const b=i*count+j, next=i*count+(j+1)%count;
+      faces.push(b-count,next-count,b, b,next-count,next);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(colors,3));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The doe nearest the walk-in path has a separate poll joint so that
+ * lowering the neck to browse does not turn the entire head upside down. */
+export const DOE: Species = {
+  id: "doe",
+  gait: { ...DEER.gait, graze: 2.33, stride: 1.22 },
+  build() {
+    const rig = DEER.build();
+    rig.body.dispose();
+    rig.body = doeBody();
+    rig.head?.geometry.dispose();
+    rig.head = {
+      at: [0, 1.09, 0.45],
+      geometry: merge([
+        limb(V(0, 0, 0), V(0, 0.52, 0.36), 0.175, 0.09, "#917150", 14),
+        ellipsoid([0.12, 0.26, 0.1], [0, 0.22, 0.24], "#d7b790", { rot: [0.55, 0, 0] }),
+      ]),
+    };
+    rig.face = {
+      at: [0, 0.52, 0.36],
+      geometry: merge([
+        ellipsoid([0.11, 0.13, 0.17], [0, 0.035, 0.07], "#93724f", { under: "#e3ceb0" }),
+        ellipsoid([0.072, 0.075, 0.16], [0, -0.02, 0.225], "#926c46", { rot: [0.38, 0, 0], under: "#dfc795" }),
+        ellipsoid([0.058, 0.041, 0.049], [0, -0.05, 0.36], "#201b16"),
+        ...[-1, 1].flatMap(s => [
+          ellipsoid([0.067, 0.165, 0.033], [s * 0.13, 0.195, -0.01], "#816040", { rot: [-0.15, 0, -s * 0.55] }),
+          ellipsoid([0.049, 0.136, 0.012], [s * 0.13, 0.2, 0.016], "#dcc2a1", { rot: [-0.15, 0, -s * 0.55] }),
+          ellipsoid([0.028, 0.034, 0.042], [s * 0.083, 0.067, 0.148], "#dbb584"),
+          ellipsoid([0.02, 0.024, 0.034], [s * 0.095, 0.066, 0.15], "#120e0b"),
+          ellipsoid([0.005, 0.005, 0.005], [s * 0.112, 0.075, 0.164], "#f6eece"),
+        ]),
+      ]),
+    };
+    return rig;
+  },
+};
+
 export const BUCK: Species = {
   id: "buck",
   build: () => cervid({ coat: "#7c5e40", belly: "#ddd0b8", neck: "#6e5238", rump: "#efe8da", legs: "#6e5238", antlers: "deer" }),
