@@ -2,6 +2,7 @@
 
 import { useIntelStore } from "@/store/useIntelStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 
 /**
  * One honest line on where the account signals come from: live web research
@@ -12,7 +13,7 @@ export function IntelStatus({ accountId }: { accountId?: string }) {
   const source = useIntelStore((s) => s.source);
   const note = useIntelStore((s) => s.note);
   const byAccount = useIntelStore((s) => s.byAccount);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const total = useTerritoryStore((s) => s.accounts.length);
 
   let tone: "live" | "busy" | "demo" = "demo";

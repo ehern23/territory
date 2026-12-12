@@ -180,7 +180,8 @@ const frag = /* glsl */ `
       float mm;
       vec3 moon = moonDisc(d, mm);
       float moonVis = smoothstep(-0.02, 0.06, uMoonDir.y) * (0.25 + 0.75 * uNight) * clear;
-      col = mix(col, moon + col * 0.25, mm * moonVis);
+      // By day the part in shadow is simply the sky in front of it.
+      col = mix(col, moon + col * mix(1.0, 0.25, uNight), mm * moonVis);
       col += vec3(0.55, 0.62, 0.8) * pow(moonDot, 300.0) * 0.35 * uMoonIllum * moonVis;
       col += vec3(0.4, 0.46, 0.62) * pow(moonDot, 18.0) * 0.12 * uMoonIllum * uNight * clear;
 

@@ -24,7 +24,7 @@ const LOGOS: Record<string, CompanyLogo> = {
   "airbnb": { src: "/logos/airbnb.png" },
   "allstate": { text: "A", color: "#0033A0" },
   "americanexpress": { src: "/logos/americanexpress.png" },
-  "anthropic": { src: "/logos/anthropic.png" },
+  "anthropic": { src: "/logos/anthropic.svg" },
   "atandt": { src: "/logos/atandt.svg" },
   "atlassian": { src: "/logos/atlassian.png" },
   "bankofamerica": { src: "/logos/bankofamerica.png" },
@@ -155,6 +155,11 @@ function initials(name: string) {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
+/** What stands in for a logo: the company's initials on a colour of its own. */
+export function monogram(name: string) {
+  return { text: initials(name), color: hashColor(name) };
+}
+
 export function companyLogo(name: string): CompanyLogo {
-  return LOGOS[logoKey(name)] ?? { text: initials(name), color: hashColor(name) };
+  return LOGOS[logoKey(name)] ?? monogram(name);
 }

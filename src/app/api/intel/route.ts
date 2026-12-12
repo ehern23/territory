@@ -84,7 +84,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!exaConfigured()) {
-    return error(501, "Live intelligence is not configured on this deployment. Showing demo signals.");
+    return error(501, "Live web research is switched off here. Showing demo signals.");
   }
 
   let parsed: z.infer<typeof Body>;

@@ -8,6 +8,7 @@ import CameraControlsImpl from "camera-controls";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { useUiStore } from "@/store/useUiStore";
+import { useGuideStore } from "@/store/useGuideStore";
 import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "./layout";
 import { sky } from "./sky/skyState";
 import { getAccountTree } from "./flora/accountTrees";
@@ -18,6 +19,7 @@ import { mixPose, resolveMovieShot, type MoviePose } from "./movieShots";
 import { useSkyStore } from "@/store/useSkyStore";
 import { celestial, clockFromDate } from "./sky/celestial";
 import { genesis } from "./genesis/genesisState";
+import { CAVE_GLIDE_S, lookoutFloor } from "./falcon/lair";
 import { genesisPath, type GenesisPath } from "./genesis/genesisCamera";
 import { GENESIS_SECONDS } from "./genesis/timeline";
 
@@ -38,12 +40,15 @@ import { GENESIS_SECONDS } from "./genesis/timeline";
  *
  * The demo film has its own channel: each scene is one continuous move
  * (see `MovieMove`), and the state-driven flights stand down while it plays.
+ * Start my day borrows the same channel through `useGuideStore`.
  */
 
 const FOV = 38;
 /** The hero frame looks slightly up at the flagship, past the usual limit. */
 const HERO_POLAR = 1.56;
 const MAX_POLAR = 1.5;
+/** The film's limit: a little above level. */
+const FILM_POLAR = 1.75;
 const BOUNDS = new THREE.Box3(new THREE.Vector3(-1500, -60, -1750), new THREE.Vector3(1500, 1600, 1350));
 
 interface Shot {
@@ -172,10 +177,13 @@ export function CameraDirector() {
   const demoStep = useTerritoryStore((s) => s.demo.step);
   const demoPaused = useTerritoryStore((s) => s.demoPaused);
   const accounts = useTerritoryStore((s) => s.accounts);
+  const guideShot = useGuideStore((s) => s.shot);
 
   const movie = useRef<MovieMove | null>(null);
   const intro = useRef<{ path: GenesisPath | null; to: Shot } | null>(null);
   const flight = useRef<Flight | null>(null);
+  /** The viewer took the camera out of the tour's hands: leave it where they have it. */
+  const takenOver = useRef(false);
   const lastInput = useRef(performance.now());
   const keys = useRef(new Set<string>());
 
@@ -212,9 +220,13 @@ export function CameraDirector() {
       // which has no clock, simply lets go.
       const st = useTerritoryStore.getState();
       if (movie.current && st.demo.active) {
-        if (st.demo.step >= LAST_SCENE) releaseMovie(c, movie);
-        else if (!st.demoPaused) st.setDemoPaused(true);
-      }
+        // The last scene is already the viewer's own forest: a hand on it takes over, then and there.
+        if (st.demo.step >= LAST_SCENE) {
+          releaseMovie(c, movie);
+          takenOver.current = true;
+          st.exitDemo();
+        } else if (!st.demoPaused) st.setDemoPaused(true);
+      } else if (movie.current) releaseMovie(c, movie);
     };
     c.addEventListener("controlstart", mark);
     return () => c.removeEventListener("controlstart", mark);
@@ -263,7 +275,7 @@ export function CameraDirector() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const tmp = useRef({ target: new THREE.Vector3(), fwd: new THREE.Vector3(), right: new THREE.Vector3(), lean: new THREE.Vector3() });
+  const tmp = useRef({ target: new THREE.Vector3(), fwd: new THREE.Vector3(), right: new THREE.Vector3(), lean: new THREE.Vector3(), want: new THREE.Vector3() });
   const leanRef = useRef({ x: 0, y: 0, applied: false });
 
   useFrame(({ camera }, rawDt) => {
@@ -305,9 +317,11 @@ export function CameraDirector() {
       return;
     }
 
+    // Where a move asked the camera to be this frame: the camera itself only gets there when the controls next update.
+    let asked = false;
     // The demo film: one move per scene, held while the film is paused.
     const m = movie.current;
-    if (m && demoActive && !demoPaused) {
+    if (m && (demoActive ? !demoPaused : guideShot)) {
       // Follows the film's clock rather than the frame rate, so a slow device stays in step.
       const step = Math.min(rawDt, 0.25);
       m.t = Math.min(m.seconds, m.t + step);
@@ -316,9 +330,13 @@ export function CameraDirector() {
       mixPose(m.from, m.to, Math.sin((m.t / m.seconds) * (Math.PI / 2)), m.along);
       // Its first moments are blended in from wherever the camera was.
       mixPose(m.here, m.along, easeInOut(m.blend), m.pose);
+      // Between two trees it goes over the crowns, not through them.
+      if (m.arc) m.pose.polar -= m.arc * Math.sin(Math.PI * easeInOut(m.blend));
       const t = tmp.current;
       t.fwd.setFromSphericalCoords(m.pose.distance, m.pose.polar, m.pose.azimuth).add(m.pose.target);
       void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, m.pose.target.x, m.pose.target.y, m.pose.target.z, false);
+      t.want.copy(t.fwd);
+      asked = true;
       if (m.release && m.t >= m.seconds && m.blend >= 1) {
         releaseMovie(c, movie);
         // The forest keeps turning slowly under the last caption.
@@ -338,6 +356,8 @@ export function CameraDirector() {
       const azimuth = THREE.MathUtils.lerp(f.from.azimuth ?? 0, f.to.azimuth ?? 0, k);
       t.fwd.setFromSphericalCoords(distance, polar, azimuth).add(t.target);
       void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, t.target.x, t.target.y, t.target.z, false);
+      t.want.copy(t.fwd);
+      asked = true;
       if (f.t >= 1) {
         flight.current = null;
         c.minDistance = f.to.minDistance;
@@ -366,18 +386,25 @@ export function CameraDirector() {
     }
 
     // Never below the ground, nor nose-to-rock against a slope: clear the
-    // highest ground in a small ring around the camera.
-    const cx = camera.position.x;
-    const cz = camera.position.z;
-    let ground = terrainHeight(cx, cz);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ground = Math.max(ground, terrainHeight(cx + Math.cos(a) * 28, cz + Math.sin(a) * 28) - 6);
+    // highest ground in a small ring around the camera. (Judged where a move
+    // has just sent it, not where it was: otherwise a move that dips once
+    // would be held there for good.)
+    const at = asked ? tmp.current.want : camera.position;
+    const cx = at.x;
+    const cz = at.z;
+    // In and just out from the messenger's cave, its own floor is the ground: the camera is meant to be close to the rock there.
+    const cave = lookoutFloor(cx, cz);
+    let ground = cave ?? terrainHeight(cx, cz);
+    if (cave === null) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        ground = Math.max(ground, terrainHeight(cx + Math.cos(a) * 28, cz + Math.sin(a) * 28) - 6);
+      }
+      ground += 6;
     }
-    ground += 6;
-    if (camera.position.y < ground) {
+    if (at.y < ground) {
       c.getTarget(tmp.current.target);
-      void c.setLookAt(camera.position.x, ground, camera.position.z, tmp.current.target.x, tmp.current.target.y, tmp.current.target.z, false);
+      void c.setLookAt(cx, ground, cz, tmp.current.target.x, tmp.current.target.y, tmp.current.target.z, false);
     }
 
     // Pointing at a logo in the rail leans the view a little toward its tree, and back when the pointer moves on.
@@ -435,44 +462,57 @@ export function CameraDirector() {
     const c = controlsRef.current;
     if (!c || intro.current) return;
     // The film directs its own camera (below).
-    if (demoActive) return;
+    if (demoActive || guideShot) return;
     lastInput.current = performance.now();
+    if (takenOver.current) {
+      takenOver.current = false;
+      return;
+    }
     const shot = computeShot({ mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, aspect, isCompact });
     if (reducedMotion || floraDebug.settle) {
       flight.current = null;
       applyShot(c, shot, false, true);
     } else flight.current = startFlight(c, shot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, cameraNonce, aspect, isCompact, reducedMotion, demoActive]);
+  }, [mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, cameraNonce, aspect, isCompact, reducedMotion, demoActive, guideShot]);
 
   // The demo film: every scene starts one move.
   useEffect(() => {
     const c = controlsRef.current;
     if (!c) return;
-    if (!demoActive) {
+    if (!demoActive && !guideShot) {
       movie.current = null;
+      c.maxPolarAngle = MAX_POLAR;
       return;
     }
-    const scene = MOVIE_SCENES[demoStep];
-    const shot = scene && resolveMovieShot(scene.shot(demoPlan({ accounts })), aspect, isCompact);
+    const scene = demoActive ? MOVIE_SCENES[demoStep] : null;
+    const ask = scene ? scene.shot(demoPlan()) : guideShot?.move;
+    const seconds = scene?.seconds ?? guideShot?.seconds ?? 8;
+    const shot = ask && resolveMovieShot(ask, aspect, isCompact);
     if (!shot) return;
     // (Starting the film ends the establishing shot first: see "Skip the intro" above.)
     flight.current = null;
     lastInput.current = performance.now();
+    // The film may look level, or up at the messenger from inside its cave.
+    c.maxPolarAngle = FILM_POLAR;
     if (reducedMotion || floraDebug.settle) {
       // No travelling: cut to the frame the scene is about.
       movie.current = null;
       applyShot(c, { ...shot.to, minDistance: 14, maxDistance: 2600 }, false, true);
       return;
     }
-    movie.current = startMove(c, shot.from, shot.to, scene.seconds, demoStep >= LAST_SCENE);
-  }, [demoActive, demoStep, aspect, isCompact, reducedMotion, accounts]);
+    // Backwards into the guide's cave: in quickly, then still, whatever the scene's length (see CAVE_GLIDE_S).
+    const intoCave = ask.from.on === "lookout" && (ask.from.outside ?? 0) > 0;
+    movie.current = startMove(c, shot.from, shot.to, intoCave ? Math.min(seconds, CAVE_GLIDE_S) : seconds, false);
+  }, [demoActive, demoStep, guideShot, aspect, isCompact, reducedMotion, accounts]);
 
   // Playing again after a pause: pick the move up from wherever the viewer left the camera.
   useEffect(() => {
     const c = controlsRef.current;
     const m = movie.current;
-    if (!c || !m || demoPaused) return;
+    // A move that has not started has nothing to resume (this also runs once on load).
+    if (!c || !m || demoPaused || m.t === 0) return;
+    m.arc = 0;
     readPose(c, m.here);
     m.here.azimuth = m.along.azimuth + Math.atan2(Math.sin(m.here.azimuth - m.along.azimuth), Math.cos(m.here.azimuth - m.along.azimuth));
     m.blend = 0;
@@ -513,6 +553,8 @@ interface MovieMove {
   /** 0 → 1 as the camera joins the move. */
   blend: number;
   blendSeconds: number;
+  /** How far the camera rises on its way to join, radians. */
+  arc: number;
   /** Hand the camera back when the move ends (the film's last scene). */
   release: boolean;
   along: MoviePose;
@@ -550,6 +592,8 @@ function startMove(c: CameraControlsImpl, from: MoviePose, to: MoviePose, second
     t: 0,
     blend: 0,
     blendSeconds: THREE.MathUtils.clamp(1.2 + travel / 700, 1.4, Math.min(3.4, seconds * 0.5)),
+    // Only when the subject changes: moving on the same tree needs no detour.
+    arc: here.target.distanceTo(from.target) > 160 && here.distance < 700 && from.distance < 700 ? THREE.MathUtils.clamp(travel / 1100, 0.16, 0.42) : 0,
     release,
     along: blankPose(),
     pose: blankPose(),
@@ -559,6 +603,7 @@ function startMove(c: CameraControlsImpl, from: MoviePose, to: MoviePose, second
 /** The film lets go of the camera: the viewer's limits return. */
 function releaseMovie(c: CameraControlsImpl, movie: { current: MovieMove | null }) {
   movie.current = null;
+  c.maxPolarAngle = MAX_POLAR;
   c.minDistance = 30;
   c.maxDistance = 2600;
 }
@@ -606,7 +651,7 @@ function applyShot(c: CameraControlsImpl, shot: Shot, animate: boolean, setLimit
   }
   const azimuth = shot.azimuth ?? c.azimuthAngle;
   const pos = new THREE.Vector3().setFromSphericalCoords(shot.distance, shot.polar, azimuth).add(shot.target);
-  const ground = terrainHeight(pos.x, pos.z) + 6;
+  const ground = lookoutFloor(pos.x, pos.z) ?? terrainHeight(pos.x, pos.z) + 6;
   if (pos.y < ground) pos.y = ground;
   void c.setLookAt(pos.x, pos.y, pos.z, shot.target.x, shot.target.y, shot.target.z, animate);
 }

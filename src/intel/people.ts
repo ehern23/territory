@@ -27,7 +27,7 @@ export async function findPeople(accountId: string) {
     });
     const data = (await res.json().catch(() => null)) as { leads?: PersonLead[]; fetchedAt?: string; error?: string } | null;
     if (res.status === 501 || res.status === 404 || res.status === 405) {
-      people.setSearch(accountId, { status: "unavailable", leads: [], error: data?.error ?? "People search isn't configured here." });
+      people.setSearch(accountId, { status: "unavailable", leads: [], error: data?.error ?? "People search is switched off in this demo." });
     } else if (!res.ok || !data?.leads) {
       people.setSearch(accountId, { status: "failed", leads: [], error: data?.error ?? `Error ${res.status}` });
     } else {

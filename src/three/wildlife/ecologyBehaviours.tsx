@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { createRng } from "@/lib/random";
-import { accountIds, accountPosition, riverAt, terrainHeight } from "../layout";
-import { getAccountTree } from "../flora/accountTrees";
+import { terrainHeight } from "../layout";
 import { floraGlobals } from "../flora/floraMaterials";
 import { cone, creatureMaterial, ellipsoid, limb, merge } from "./creatureParts";
 import { Walker, type Driver } from "./rig";
 import { BLACK_BEAR } from "./species";
+import { eagleTree } from "../falcon/perches";
 import { salmonSites } from "./salmon";
 
 /**
@@ -162,29 +162,15 @@ function perchedEagleGeometry() {
   };
 }
 
-/** The tallest account tree near a river: where eagles would choose to nest. */
-function nestTree(): { id: string; top: THREE.Vector3 } | null {
-  let best: { id: string; top: THREE.Vector3; score: number } | null = null;
-  for (const id of accountIds()) {
-    const model = getAccountTree(id);
-    if (!model) continue;
-    const p = accountPosition(id);
-    const water = riverAt(p.x, p.z).d;
-    const score = model.shape.crownTop - Math.max(0, water - 60) * 0.35;
-    if (!best || score > best.score) best = { id, top: p.clone().add(new THREE.Vector3(0, model.shape.crownTop - 3.5, 0)), score };
-  }
-  return best ? { id: best.id, top: best.top } : null;
-}
-
 const NEST_SCALE = 3;
 
 /**
- * The nest sits at the top of a tall crown by the water. In nesting season a
+ * The nest sits in the highest strong fork of a tall tree by the water. In nesting season a
  * pair tends it: one sits low in the bowl, the other stands on the rim and
  * keeps watch. Out of season a lone eagle stops by now and then.
  */
 export function EagleNest({ nesting }: { nesting: boolean }) {
-  const site = useMemo(nestTree, []);
+  const site = useMemo(() => eagleTree()?.at, []);
   const nest = useMemo(nestGeometry, []);
   const eagle = useMemo(perchedEagleGeometry, []);
   useEffect(
@@ -209,7 +195,7 @@ export function EagleNest({ nesting }: { nesting: boolean }) {
   });
   if (!site) return null;
   return (
-    <group position={site.top} scale={NEST_SCALE}>
+    <group position={site} userData={{ nest: true }} scale={NEST_SCALE}>
       <mesh geometry={nest} material={mat} castShadow />
       <group ref={watcher} position={[0.9, 0.42, 0.1]} rotation={[0, -0.6, 0]}>
         <mesh geometry={eagle.body} material={mat} castShadow />

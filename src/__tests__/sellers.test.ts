@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { buildAccountView, summarize } from "@/store/selectors";
-import { MOVIE_SCENES, applyDemoStep, demoPlan, lastMeetingAt, movieContext } from "@/components/demo/script";
+import { MOVIE_SCENES, answerTour, applyDemoStep, demoPlan, movieContext, tourDraft } from "@/components/demo/script";
 import { DEFAULT_PROFILE, STARTER_PROFILE, archetypeProfile, archetypeSeeds, presetById, resolveTerritory } from "@/data/profiles";
+import { useTourStore } from "@/store/useTourStore";
 import { accountIds, accountPosition, accountSlotIndex } from "@/three/layout";
 import { researchToTerritory, type ResearchOutput } from "@/data/profiles/research";
 import { POST } from "@/app/api/territory/route";
@@ -117,7 +118,7 @@ describe("demo film for any seller", () => {
   const context = () => {
     const s = S();
     const views = s.accounts.map((a) => buildAccountView(s, a.id)!);
-    return movieContext(s, views, summarize(views));
+    return movieContext(s, views, summarize(views), useTourStore.getState());
   };
 
   it.each(sellers)("%s: the story plays on its flagship and every caption reads", (_, load) => {
@@ -127,39 +128,46 @@ describe("demo film for any seller", () => {
     expect(plan.expansionOppId).toBeTruthy();
     expect(plan.dormantUnitId).toBeTruthy();
 
-    applyDemoStep(at("tree"));
+    const tour = plan.tour!;
+    expect(tour).toBeTruthy();
+
+    applyDemoStep(at("height"));
     expect(S().activeAccountId).toBe(plan.focusId);
-    const start = view(plan.focusId);
+    expect(MOVIE_SCENES[at("height")].caption(context()).sub).toContain(S().accounts[0].name);
 
-    play("cold");
-    expect(view(plan.focusId).health.score).toBeLessThan(start.health.score - 30);
+    // Someone real to write to, at an account that has cooled, and a different one to celebrate.
+    expect(tour.deal.accountId).not.toBe(tour.rescue.accountId);
+    expect(S().prospectsById[tour.rescue.contact.id].accountId).toBe(tour.rescue.accountId);
+    const draft = tourDraft(tour);
+    // Every underlined fact has to be in the letter, or it can't be underlined.
+    for (const fact of draft.facts) expect(draft.paragraphs.join(" ")).toContain(fact.phrase);
 
-    play("meeting");
-    expect(lastMeetingAt(S(), plan.focusId)?.influence).toBe(5);
-    expect(view(plan.focusId).opportunities.find((o) => o.opportunity.id === plan.expansionOppId)?.maturity).not.toBeNull();
-    expect(view(plan.focusId).health.score).toBeGreaterThan(start.health.score - 30);
+    applyDemoStep(at("letter"));
+    const cold = view(tour.rescue.accountId).health;
+    expect(cold.band).not.toBe("thriving");
+    answerTour(true);
+    play("sent");
+    expect(view(tour.rescue.accountId).health.score).toBeGreaterThan(cold.score);
+    // The caption says "healthy again", so it has to be.
+    expect(["healthy", "thriving"]).toContain(view(tour.rescue.accountId).health.band);
 
-    play("fruit");
-    expect(view(plan.focusId).pipeline.open).toBeGreaterThan(start.pipeline.open);
-
-    play("signal");
-    expect(S().businessUnitsById[plan.dormantUnitId!].status).toBe("reactivating");
-    expect(context().signalTitle).toBeTruthy();
-
-    for (let i = 0; i < MOVIE_SCENES.length; i++) {
-      const scene = MOVIE_SCENES[i];
-      applyDemoStep(i);
-      const captions = [scene.caption(context())];
-      scene.cue?.run(demoPlan());
-      if (scene.after) captions.push(scene.after(context()));
-      for (const c of captions) {
-        expect(c.line.length).toBeGreaterThan(10);
-        expect(c.sub.length).toBeGreaterThan(20);
-        expect(`${c.line} ${c.sub}`).not.toMatch(/JPMorgan|Engineer's Platform|Thea Halloran|undefined|NaN|null|\$0\b/);
+    for (const yes of [true, false]) {
+      useTourStore.setState({ approved: yes, trusted: yes });
+      for (let i = 0; i < MOVIE_SCENES.length; i++) {
+        const scene = MOVIE_SCENES[i];
+        applyDemoStep(i);
+        const captions = [scene.caption(context())];
+        scene.cue?.run(demoPlan());
+        if (scene.after) captions.push(scene.after(context()));
+        for (const c of captions) {
+          expect(c.line.length).toBeGreaterThan(10);
+          // Only a letter speaks for itself.
+          if (scene.asks !== "letter") expect(c.sub?.length).toBeGreaterThan(10);
+          expect(`${c.line} ${c.sub ?? ""}`).not.toMatch(/JPMorgan|Engineer's Platform|Thea Halloran|undefined|NaN|null|\$0\b/);
+        }
+        for (const st of scene.stats?.(context()) ?? []) expect(Number.isFinite(st.value)).toBe(true);
       }
-      for (const st of scene.stats?.(context()) ?? []) expect(Number.isFinite(st.value)).toBe(true);
     }
-    expect(MOVIE_SCENES[at("tree")].caption(context()).sub).toContain(S().accounts[0].name);
     S().exitDemo();
   });
 });

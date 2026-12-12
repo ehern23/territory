@@ -6,7 +6,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Environment } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
-import { floraGlobals, updateSunView } from "../flora/floraMaterials";
+import { floraGlobals, updateSunlitLeaf, updateSunView } from "../flora/floraMaterials";
 import { SUN_DIR, WORLD_CENTER } from "../layout";
 import { SkyDome } from "../sky/SkyDome";
 import { SkyController } from "../sky/SkyController";
@@ -32,6 +32,7 @@ function FloraClock() {
     const k = Math.min(2.2, sky.wind);
     floraGlobals.uWind.value.copy(base).multiplyScalar(k);
     floraGlobals.uSunColor.value.copy(sky.lightColor).multiplyScalar(Math.min(1, sky.lightIntensity / 3.1) * 0.95 + 0.05);
+    updateSunlitLeaf(sky.sunElevationDeg, sky.night);
     updateSunView(sky.lightDir, camera);
   });
   return null;

@@ -55,6 +55,13 @@ interface UiStore extends Panels {
   /** The account whose logo is under the pointer in the rail: its tree is spotlit and the camera leans toward it. */
   railHover: string | null;
   setRailHover: (id: string | null) => void;
+  /** The command bar (⌘K) is open. */
+  command: boolean;
+  /** The trees a question in the command bar is about; the rest go quiet while it is on screen. */
+  lit: string[] | null;
+  /** "How to read it" is open. */
+  legend: boolean;
+  setLegend: (open: boolean) => void;
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
@@ -62,6 +69,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   perf: loadPerf(),
   railHover: null,
   setRailHover: (railHover) => set({ railHover }),
+  command: false,
+  lit: null,
+  legend: false,
+  setLegend: (legend) => set({ legend }),
   setPerf: (perf) => {
     set({ perf });
     try {

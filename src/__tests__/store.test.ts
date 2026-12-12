@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { buildAccountView, summarize } from "@/store/selectors";
-import { LAST_SCENE, MOVIE_KEY, MOVIE_SCENES, MOVIE_SECONDS, advanceDemo, applyDemoStep, demoPlan, taughtBy } from "@/components/demo/script";
+import { LAST_SCENE, MOVIE_KEY, MOVIE_SCENES, MOVIE_SECONDS, advanceDemo, answerTour, applyDemoStep, demoPlan, sentThisWeek, taughtBy } from "@/components/demo/script";
+import { useTourStore } from "@/store/useTourStore";
+import { useTrustStore } from "@/store/useTrustStore";
 import { presetById } from "@/data/profiles";
 
 const S = () => useTerritoryStore.getState();
@@ -83,7 +85,8 @@ describe("demo film", () => {
   });
 
   it("teaches the whole key, one idea at a time", () => {
-    expect(taughtBy(0)).toEqual([]);
+    for (let i = 1; i < MOVIE_SCENES.length; i++) expect(taughtBy(i).length - taughtBy(i - 1).length).toBeLessThanOrEqual(1);
+    expect(taughtBy(0)).toEqual([MOVIE_KEY[0].id]);
     expect(taughtBy(LAST_SCENE)).toEqual(MOVIE_KEY.map((k) => k.id));
   });
 
@@ -114,33 +117,73 @@ describe("demo film", () => {
   });
 
   it("makes the forest answer the business", () => {
-    applyDemoStep(at("cold"));
-    const healthy = view("jpmc").health.score;
-    MOVIE_SCENES[at("cold")].cue!.run(demoPlan());
-    expect(view("jpmc").health.score).toBeLessThan(healthy - 40);
+    const { rescue, deal } = demoPlan().tour!;
+
+    applyDemoStep(at("branches"));
+    MOVIE_SCENES[at("branches")].cue!.run(demoPlan());
+    expect(S().focusBusinessUnitId).toBe(demoPlan().branchUnitId);
+
+    // The quiet tree is quiet in the data, not only in the words.
+    applyDemoStep(at("quiet"));
+    expect(S().activeAccountId).toBe(rescue.accountId);
+    MOVIE_SCENES[at("quiet")].cue!.run(demoPlan());
     expect(S().pulses.at(-1)?.kind).toBe("wither");
+    const cold = view(rescue.accountId).health.score;
 
-    advanceDemo();
-    const before = view("jpmc").pipeline.open;
-    MOVIE_SCENES[at("meeting")].cue!.run(demoPlan());
-    expect(view("jpmc").health.score).toBeGreaterThan(healthy - 20);
-    expect(view("jpmc").opportunities.find((o) => o.opportunity.id === "jpmc.opp.dx-standard")?.maturity).not.toBeNull();
-    expect(view("jpmc").pipeline.open).toBeGreaterThan(before);
+    // A yes is what brings the leaves back, and only once the letter lands.
+    applyDemoStep(at("letter"));
+    answerTour(true);
+    applyDemoStep(at("sent"));
+    expect(view(rescue.accountId).health.score).toBe(cold);
+    MOVIE_SCENES[at("sent")].cue!.run(demoPlan());
+    expect(view(rescue.accountId).health.score).toBeGreaterThan(cold + 15);
+    expect(["healthy", "thriving"]).toContain(view(rescue.accountId).health.band);
 
-    advanceDemo();
-    const bud = view("jpmc").opportunities.find((o) => o.opportunity.id === "jpmc.opp.dx-standard")!.strength;
+    applyDemoStep(at("fruit"));
+    const ripeness = () => view(deal.accountId).opportunities.find((o) => o.opportunity.id === deal.dealId)!;
+    const before = ripeness().maturity;
     MOVIE_SCENES[at("fruit")].cue!.run(demoPlan());
-    expect(view("jpmc").opportunities.find((o) => o.opportunity.id === "jpmc.opp.dx-standard")!.strength).toBeGreaterThan(bud);
+    expect(ripeness().maturity).not.toBe(before);
     expect(S().pulses.some((p) => p.kind === "fruit")).toBe(true);
 
-    advanceDemo();
-    MOVIE_SCENES[at("signal")].cue!.run(demoPlan());
-    expect(S().businessUnitsById["jpmc.awm"].status).toBe("reactivating");
-
-    advanceDemo();
+    applyDemoStep(LAST_SCENE);
     expect(S().mode).toBe("forest");
-    MOVIE_SCENES[at("forest")].cue!.run(demoPlan());
     expect(S().filter).toBe("attention");
+  });
+
+  it("sends nothing the viewer said no to", () => {
+    const { rescue } = demoPlan().tour!;
+    applyDemoStep(at("letter"));
+    const cold = view(rescue.accountId).health.score;
+    answerTour(false);
+    applyDemoStep(at("sent"));
+    MOVIE_SCENES[at("sent")].cue!.run(demoPlan());
+    expect(view(rescue.accountId).health.score).toBe(cold);
+    // …and it is not among the receipts either.
+    expect(sentThisWeek(demoPlan(), false).map((x) => x.accountId)).not.toContain(rescue.accountId);
+    expect(sentThisWeek(demoPlan(), true).map((x) => x.accountId)).toContain(rescue.accountId);
+    applyDemoStep(at("receipts"));
+    MOVIE_SCENES[at("receipts")].cue!.run(demoPlan());
+    expect(view(rescue.accountId).health.score).toBe(cold);
+    S().exitDemo();
+  });
+
+  it("asks twice, and only a yes hands anything over", () => {
+    expect(MOVIE_SCENES.filter((sc) => sc.asks).map((sc) => sc.asks)).toEqual(["letter", "trust"]);
+    useTrustStore.setState({ yes: {}, declinedAt: {}, handles: [] });
+    applyDemoStep(at("trust"));
+    answerTour(false);
+    expect(useTourStore.getState().trusted).toBe(false);
+    expect(useTrustStore.getState().handles).toEqual([]);
+    applyDemoStep(at("trust"));
+    answerTour(true);
+    expect(useTrustStore.getState().handles).toEqual(["follow-up"]);
+    useTrustStore.setState({ yes: {}, declinedAt: {}, handles: [] });
+    S().exitDemo();
+    // Pressing play again starts with nothing answered.
+    applyDemoStep(0);
+    expect([useTourStore.getState().approved, useTourStore.getState().trusted]).toEqual([null, null]);
+    S().exitDemo();
   });
 
   it("leaves the territory exactly as the viewer had it", () => {
@@ -170,8 +213,8 @@ describe("demo film", () => {
     // Left half-way, after scrubbing about.
     applyDemoStep(at("fruit"));
     MOVIE_SCENES[at("fruit")].cue!.run(demoPlan());
-    applyDemoStep(at("canopy"));
-    applyDemoStep(at("signal"));
+    applyDemoStep(at("quiet"));
+    applyDemoStep(at("receipts"));
     S().setDemoPaused(true);
     S().exitDemo();
     data().forEach((d, i) => expect(d).toBe(mine[i]));

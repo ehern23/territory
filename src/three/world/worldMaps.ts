@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MAP_HALF, groundCover, terrainHeight } from "../layout";
+import { overCave } from "../falcon/lair";
 
 /**
  * World data on the GPU.
@@ -32,7 +33,8 @@ export function getWorldMaps(lowRes = false): WorldMaps {
       heights[k] = THREE.DataUtils.toHalfFloat(terrainHeight(x, z));
       // On low-power devices cover is sampled on every other texel and copied.
       if (!lowRes || ((i & 1) === 0 && (j & 1) === 0)) {
-        const c = groundCover(x, z);
+        // Nothing grows on the roof of the messenger's cave, where it would hang down inside.
+        const c = overCave(x, z) ? { grass: 0, ferns: 0, flowers: 0, water: 0 } : groundCover(x, z);
         const o = k * 4;
         cover[o] = Math.round(c.grass * 255);
         cover[o + 1] = Math.round(c.ferns * 255);

@@ -5,36 +5,47 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { summarize, useAccountViews } from "@/store/selectors";
 import { formatMoney } from "@/domain/commercial";
+import type { Draft } from "@/domain/letter";
 import { CountUp } from "../CountUp";
+import { useFalconStore } from "@/store/useFalconStore";
+import { useTourStore } from "@/store/useTourStore";
+import { unbroken } from "../guide/motion";
+import { GlassKey } from "../guide/GlassKey";
+import { Answers, Letter } from "../guide/Letter";
+import { Receipts } from "../guide/Receipts";
 import {
   LAST_SCENE,
   MOVIE_KEY,
   MOVIE_SCENES,
   advanceDemo,
+  answerTour,
+  sentThisWeek,
   applyDemoStep,
   demoPlan,
   movieContext,
   taughtBy,
+  tourDraft,
   type KeyId,
+  type MovieContext,
   type MovieStat,
 } from "./script";
 
 /**
- * The demo film's screen: captions across the foot of the frame, a key in the
- * top corner that lights up as each idea is taught, and a player bar (previous, play or pause,
- * next, a scrubber with one segment per scene, exit).
+ * The guided tour's screen: one line at a time at the foot of the frame, the
+ * thing being asked when there is one, and controls that keep out of the way.
  *
- * This component is also the film's clock. It counts each scene's seconds,
- * fires the scene's cue, and moves on when the scene is over; the camera
- * director reads the same scene and pause state from the store.
+ * This component is also the tour's clock. It counts each scene's seconds,
+ * fires the scene's cue, sends the falcon where the scene wants it, and moves
+ * on when the scene is over or has been answered; the camera director reads
+ * the same scene and pause state from the store. When the last scene ends the
+ * tour simply stops being there: the camera is already where the app rests.
  *
- * Space plays and pauses, ← and → step between scenes, Esc exits. Dragging
- * the forest pauses the film so the viewer can look around.
+ * Space plays and pauses, ← and → step between scenes, Esc leaves. Dragging
+ * the forest pauses the tour so the viewer can look around.
  */
 
 const EASE = [0.2, 0.8, 0.2, 1] as const;
-const SHADOW_LINE = "0 2px 28px rgba(6,10,8,0.6), 0 1px 3px rgba(6,10,8,0.5)";
-const SHADOW_SUB = "0 1px 14px rgba(6,10,8,0.7), 0 1px 2px rgba(6,10,8,0.55)";
+const STATIC_BUILD = process.env.NEXT_PUBLIC_TERRITORY_STATIC === "1";
 
 const FORMAT: Record<MovieStat["format"], (n: number) => string> = {
   number: (n) => String(Math.round(n)),
@@ -47,7 +58,6 @@ export function DemoMovie() {
   const paused = useTerritoryStore((s) => s.demoPaused);
   const setPaused = useTerritoryStore((s) => s.setDemoPaused);
   const exitDemo = useTerritoryStore((s) => s.exitDemo);
-  const isCompact = useTerritoryStore((s) => s.isCompact);
   const reduce = useReducedMotion();
   const views = useAccountViews();
   const state = useTerritoryStore();
@@ -57,16 +67,21 @@ export function DemoMovie() {
   const clock = useRef<{ visit: object | null; t: number; fired: boolean }>({ visit: null, t: 0, fired: false });
   const [firedVisit, setFiredVisit] = useState<object | null>(null);
   const fired = firedVisit === demo;
+  const answers = useTourStore();
+  const landed = useFalconStore((s) => s.arrived === s.trip);
   const fill = useRef<HTMLSpanElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
 
   const scene = demo.active ? MOVIE_SCENES[demo.step] : undefined;
-  const last = demo.step >= LAST_SCENE;
 
   const go = useCallback((step: number) => {
     const s = useTerritoryStore.getState();
     const target = Math.max(0, Math.min(LAST_SCENE, step));
     const here = MOVIE_SCENES[s.demo.step];
+    // Past the end there is only the forest.
+    if (step > LAST_SCENE) return s.exitDemo();
+    // Stepping past a question is not a yes.
+    if (target === s.demo.step + 1 && here.asks) return answerTour(false);
     // Stepping forward once the cue has played carries straight on; anything
     // else (skipping a cue, going back, jumping) replays the story to there.
     if (target === s.demo.step + 1 && (!here.cue || clock.current.fired)) advanceDemo();
@@ -93,20 +108,21 @@ export function DemoMovie() {
         c.fired = false;
       }
       const current = MOVIE_SCENES[s.demo.step];
-      const holding = s.demo.step >= LAST_SCENE;
-      if (!s.demoPaused && !holding) {
-        c.t += dt;
+      if (!s.demoPaused) {
+        // A question keeps its place on the timeline for as long as it takes to answer.
+        c.t = current.asks ? Math.min(current.seconds, c.t + dt) : c.t + dt;
         if (current.cue && !c.fired && c.t >= current.cue.at) {
           c.fired = true;
           current.cue.run(demoPlan());
           setFiredVisit(s.demo);
         }
-        if (c.t >= current.seconds) {
-          advanceDemo();
+        if (c.t >= current.seconds && !current.asks) {
+          if (s.demo.step >= LAST_SCENE) s.exitDemo();
+          else advanceDemo();
           return;
         }
       }
-      if (fill.current) fill.current.style.transform = `scaleX(${holding ? 1 : Math.min(1, c.t / current.seconds)})`;
+      if (fill.current) fill.current.style.transform = `scaleX(${Math.min(1, c.t / current.seconds)})`;
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
@@ -123,7 +139,7 @@ export function DemoMovie() {
       if (e.key === " " || e.key === "k") {
         if (el?.tagName === "BUTTON" && e.key === " ") return;
         e.preventDefault();
-        if (s.demo.step < LAST_SCENE) s.setDemoPaused(!s.demoPaused);
+        s.setDemoPaused(!s.demoPaused);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
         go(s.demo.step + 1);
@@ -138,12 +154,26 @@ export function DemoMovie() {
     return () => window.removeEventListener("keydown", onKey);
   }, [demo.active, go]);
 
-  // Keyboard users land on the player when the film starts.
+  // Keyboard users land on the player when the tour starts.
   useEffect(() => {
     if (demo.active) playButton.current?.focus({ preventScroll: true });
   }, [demo.active]);
 
-  const context = useMemo(() => (demo.active ? movieContext(state, views, summarize(views)) : null), [demo.active, state, views]);
+  const context = useMemo(() => (demo.active ? movieContext(state, views, summarize(views), answers) : null), [demo.active, state, views, answers]);
+
+  // The falcon goes where the scene goes: once per visit, and never again for a number that changed.
+  const flown = useRef<object | null>(null);
+  useEffect(() => {
+    if (!demo.active) {
+      flown.current = null;
+      return;
+    }
+    if (!context || !scene || flown.current === demo) return;
+    flown.current = demo;
+    useFalconStore.getState().fly(scene.fly(context.plan, context));
+  }, [demo, context, scene]);
+  useClaudeDraft(demo.active);
+  const awake = useAwake(demo.active);
   const caption = scene && context ? (fired && scene.after ? scene.after(context) : scene.caption(context)) : null;
   const stats = scene && context ? (scene.stats?.(context) ?? []) : [];
   const taught = useMemo(() => new Set(taughtBy(demo.step)), [demo.step]);
@@ -160,185 +190,181 @@ export function DemoMovie() {
           transition={{ duration: reduce ? 0.01 : 0.6 }}
           data-demo-scene={scene.id}
           data-demo-step={demo.step}
-          data-demo-state={last ? "ended" : paused ? "paused" : "playing"}
+          data-demo-state={paused ? "paused" : scene.asks ? "asking" : "playing"}
           data-demo-cue={fired ? "fired" : "waiting"}
         >
-          {/* A cinema vignette: the forest keeps the middle of the frame, the words get a dark foot to stand on. */}
-          <div className="movie-vignette" aria-hidden />
+          <div className={`movie-shade ${scene.asks || scene.receipts ? "is-reading" : ""}`} aria-hidden />
 
-          {!last && (
-            <div
-              className={`absolute ${
-                isCompact ? "left-3 top-[calc(max(14px,env(safe-area-inset-top))+52px)]" : "left-10 top-[calc(max(14px,env(safe-area-inset-top))+62px)]"
-              }`}
-            >
-              <Key taught={taught} now={scene.teaches} />
-            </div>
-          )}
-
-          <section
-            role="region"
-            aria-label="Demo film"
-            className={`absolute inset-x-0 bottom-0 flex flex-col ${
-              isCompact ? "gap-3 px-4 pb-[max(10px,env(safe-area-inset-bottom))]" : "gap-5 px-10 pb-6"
-            }`}
-          >
-            <div className={isCompact ? "" : "max-w-[720px]"}>
-              {last && <Key taught={taught} full />}
-              <div aria-live="polite">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={`${scene.id}:${fired && scene.after ? "after" : "before"}`}
-                    initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE }}
-                  >
-                    <div className="movie-kicker">
-                      <span className="movie-kicker__rule" aria-hidden />
-                      {scene.kicker}
-                    </div>
-                    <h2
-                      className={`display text-balance ${isCompact ? "text-[25px] mt-2" : "text-[42px] mt-3"}`}
-                      style={{ textShadow: SHADOW_LINE, lineHeight: 1.08 }}
+          <section role="region" aria-label="Guided tour" className="movie-words">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={scene.id}
+                className="movie-said"
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16, filter: "blur(8px)" }}
+                animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8, filter: "blur(6px)" }}
+                transition={{ duration: reduce ? 0.15 : 0.55, ease: EASE }}
+              >
+                <div aria-live="polite">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={fired && caption.line !== scene.caption(context!).line ? "after" : "before"}
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10, filter: "blur(6px)" }}
+                      animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: reduce ? 0.15 : 0.5, ease: EASE }}
                     >
-                      {caption.line}
-                    </h2>
-                    <p
-                      className={`text-pretty text-paper-80 ${isCompact ? "text-[14px] mt-2 leading-snug" : "text-[17px] mt-3 leading-relaxed max-w-[600px]"}`}
-                      style={{ textShadow: SHADOW_SUB }}
-                    >
-                      {caption.sub}
-                    </p>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-
-              {stats.length > 0 && (
-                <dl className={`flex items-end ${isCompact ? "gap-5 mt-3" : "gap-8 mt-5"}`}>
-                  {stats.map((st) => (
-                    <div key={`${scene.id}:${st.label}`}>
-                      <dt className="eyebrow !text-paper-60">{st.label}</dt>
-                      <dd className={`num font-semibold ${isCompact ? "text-[22px]" : "text-[28px]"}`} style={{ textShadow: SHADOW_LINE, color: st.tone }}>
-                        <CountUp value={st.value} format={FORMAT[st.format]} />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-
-              {last && (
-                <div className="flex flex-wrap items-center gap-2 mt-5 pointer-events-auto">
-                  <button type="button" className="btn btn-primary" onClick={exitDemo}>
-                    Explore the forest
-                  </button>
-                  <button type="button" className="btn" onClick={() => applyDemoStep(0)}>
-                    Watch again
-                  </button>
+                      <h2 className="movie-line display">{unbroken(caption.line)}</h2>
+                      {caption.sub && <p className="movie-sub">{caption.sub}</p>}
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
-              )}
-            </div>
-
-            <div className="movie-bar glass glass-pill pointer-events-auto">
-              <button type="button" className="movie-btn" onClick={() => go(demo.step - 1)} aria-label="Previous scene">
-                <Icon d="M6 5v14M19 5.5v13L9 12z" />
-              </button>
-              {last ? (
-                <button ref={playButton} type="button" className="movie-btn" onClick={() => applyDemoStep(0)} aria-label="Watch again">
-                  <Icon d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" stroke />
-                </button>
-              ) : (
-                <button
-                  ref={playButton}
-                  type="button"
-                  className="movie-btn movie-btn--main"
-                  onClick={() => setPaused(!paused)}
-                  aria-label={paused ? "Play" : "Pause"}
-                  aria-pressed={paused}
-                >
-                  <Icon d={paused ? "M7 4.5v15l12.5-7.5z" : "M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"} />
-                </button>
-              )}
-              <button type="button" className="movie-btn" onClick={() => go(demo.step + 1)} disabled={last} aria-label="Next scene">
-                <Icon d="M18 5v14M5 5.5v13L15 12z" />
-              </button>
-
-              <ol className="movie-track" aria-label="Scenes">
-                {MOVIE_SCENES.map((sc, i) => (
-                  <li key={sc.id} style={{ flexGrow: i === LAST_SCENE ? 2.5 : sc.seconds }}>
-                    <button
-                      type="button"
-                      onClick={() => go(i)}
-                      aria-label={`Scene ${i + 1} of ${MOVIE_SCENES.length}: ${sc.kicker}`}
-                      aria-current={i === demo.step ? "step" : undefined}
-                      title={sc.kicker}
-                    >
-                      <span className="movie-track__rail">
-                        <span
-                          ref={i === demo.step ? fill : undefined}
-                          className="movie-track__fill"
-                          style={{ transform: `scaleX(${i < demo.step ? 1 : 0})` }}
-                        />
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-
-              {!isCompact && !last && (
-                <span className="text-[11px] text-paper-40 hidden lg:inline-flex items-center gap-1 mr-1" aria-hidden>
-                  <span className="kbd">Space</span>
-                  <span className="kbd">←</span>
-                  <span className="kbd">→</span>
-                </span>
-              )}
-              <button type="button" className="movie-btn movie-btn--text" onClick={exitDemo} aria-label="Exit the demo film">
-                {isCompact ? <Icon d="M6 6l12 12M18 6L6 18" stroke /> : "Exit"}
-              </button>
-            </div>
+                {stats.length > 0 && (
+                  <dl className="movie-stats">
+                    {stats.map((st) => (
+                      <div key={st.label}>
+                        <dt>{st.label}</dt>
+                        <dd className="num" style={{ color: st.tone }}>
+                          <CountUp value={st.value} format={FORMAT[st.format]} />
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                <Asking scene={scene} context={context!} landed={landed || !!reduce} />
+              </motion.div>
+            </AnimatePresence>
           </section>
 
-          {/* Paused: say so, and say how to carry on. */}
-          <AnimatePresence>
-            {paused && !last && (
-              <motion.div
-                className="absolute left-1/2 -translate-x-1/2 top-[calc(max(14px,env(safe-area-inset-top))+56px)] glass glass-pill px-4 py-2 text-[12.5px] text-paper-80"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.25 }}
-                role="status"
-              >
-                Paused. Look around, then press play.
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className="movie-controls" data-awake={awake || paused || undefined}>
+            <GlassKey onClick={() => go(demo.step - 1)} disabled={demo.step === 0} aria-label="Previous scene">
+              <Icon d="M7 6v12M18 6.2v11.6L9.2 12z" />
+            </GlassKey>
+            <GlassKey big ref={playButton} onClick={() => setPaused(!paused)} aria-label={paused ? "Play" : "Pause"} aria-pressed={paused}>
+              <Icon d={paused ? "M8 5.2v13.6L18.6 12z" : "M8 5.5h2.6v13H8zM13.4 5.5H16v13h-2.6z"} />
+            </GlassKey>
+            <GlassKey onClick={() => go(demo.step + 1)} aria-label="Next scene">
+              <Icon d="M17 6v12M6 6.2v11.6l8.8-5.8z" />
+            </GlassKey>
+            <ol className="movie-track" aria-label="Scenes">
+              {MOVIE_SCENES.map((sc, i) => (
+                <li key={sc.id} style={{ flexGrow: sc.seconds }}>
+                  <button
+                    type="button"
+                    onClick={() => go(i)}
+                    aria-label={`Scene ${i + 1} of ${MOVIE_SCENES.length}: ${sc.kicker}`}
+                    aria-current={i === demo.step ? "step" : undefined}
+                    title={sc.kicker}
+                  >
+                    <span className="movie-track__rail">
+                      <span ref={i === demo.step ? fill : undefined} className="movie-track__fill" style={{ transform: `scaleX(${i < demo.step ? 1 : 0})` }} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <GlassKey onClick={exitDemo} aria-label="Leave the tour">
+              <Icon d="M7 7l10 10M17 7L7 17" stroke />
+            </GlassKey>
+          </div>
+
+          <Key taught={taught} now={scene.teaches} />
         </motion.div>
       )}
     </AnimatePresence>
   );
 }
 
-/** The key: five signs and what they mean, filled in as the film teaches them. */
-function Key({ taught, now, full = false }: { taught: Set<KeyId>; now?: KeyId; full?: boolean }) {
+/** What the scene puts in the viewer's hands, once the falcon has brought it. */
+function Asking({ scene, context, landed }: { scene: (typeof MOVIE_SCENES)[number]; context: MovieContext; landed: boolean }) {
+  const name = useTerritoryStore((s) => s.viewerName);
+  const tour = context.plan.tour;
+  // The letter on screen never changes under someone who is reading it.
+  const [draft] = useState(() => (scene.asks === "letter" && tour ? tourDraft(tour) : null));
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (landed) setReady(true);
+    // The falcon may have been held up (a hidden tab, a very slow device): never keep the question from anyone.
+    const t = setTimeout(() => setReady(true), 5000);
+    return () => clearTimeout(t);
+  }, [landed]);
+
+  if (scene.asks === "letter" && tour && draft) {
+    const r = tour.rescue;
+    if (!ready) return null;
+    return (
+      <>
+        <Letter to={r.contact} accountName={r.accountName} draft={draft} from={name} reasons={r.reasons} onAnswer={(yes) => answerTour(yes)} />
+        <p className="guide-note">This is demo data. No email leaves this page.</p>
+      </>
+    );
+  }
+  if (scene.asks) return ready ? <Answers yes={scene.asks === "trust" ? "Yes, handle them" : "Send it"} no={scene.asks === "trust" ? "Keep asking me" : "Not now"} onYes={() => answerTour(true)} onNo={() => answerTour(false)} /> : null;
+  if (scene.receipts && tour) {
+    return (
+      <Receipts
+        label="What was sent this week"
+        rows={sentThisWeek(context.plan, context.approved).map((s) => ({ id: s.accountId, accountName: s.accountName, who: s.contact.name, what: "follow-up", status: s.replied ? "Replied" : "Sent", good: s.replied }))}
+      />
+    );
+  }
+  return null;
+}
+
+/** Ask Claude for the letter as the tour opens; the built-in one stands until it arrives, and whenever it doesn't. */
+function useClaudeDraft(active: boolean) {
+  const seller = useTerritoryStore((s) => s.profile.id);
+  const source = useTerritoryStore((s) => s.profile.source);
+  useEffect(() => {
+    if (!active || STATIC_BUILD || source === "researched" || useTourStore.getState().draftFor === seller) return;
+    const stop = new AbortController();
+    fetch("/api/followup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seller }), signal: stop.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<Draft>) : null))
+      .then((draft) => draft && useTourStore.setState({ draft, draftFor: seller }))
+      .catch(() => {});
+    return () => stop.abort();
+  }, [active, seller, source]);
+}
+
+/** True for a moment after the pointer moves or a key is pressed: the controls fade back when nobody is using them. */
+function useAwake(active: boolean) {
+  const [awake, setAwake] = useState(true);
+  useEffect(() => {
+    if (!active) return;
+    let t = 0;
+    const wake = () => {
+      setAwake(true);
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setAwake(false), 2600);
+    };
+    wake();
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("pointerdown", wake, { passive: true });
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [active]);
+  return awake;
+}
+
+/** The five signs of the forest, lit as the tour teaches them. Only the one on screen is spelled out. */
+function Key({ taught, now }: { taught: Set<KeyId>; now?: KeyId }) {
   return (
-    <ul className={`movie-key ${full ? "is-full" : ""}`} aria-label="How to read the forest">
-      {MOVIE_KEY.map((k) => {
-        const known = taught.has(k.id);
-        // While the film runs, only the idea on screen is spelled out; the
-        // rest are lit signs. The recap under the last caption spells them all.
-        const spell = known && (full || now === k.id);
-        return (
-          <li key={k.id} className={`${known ? "is-known" : ""} ${now === k.id ? "is-now" : ""}`} aria-hidden={!known}>
-            <KeyGlyph id={k.id} />
-            {spell && (
-              <span>
-                <b>{k.sign}</b> is {k.means}
-              </span>
-            )}
-          </li>
-        );
-      })}
+    <ul className="movie-key" aria-label="How to read the forest">
+      {MOVIE_KEY.map((k) => (
+        <li key={k.id} className={`${taught.has(k.id) ? "is-known" : ""} ${now === k.id ? "is-now" : ""}`} aria-hidden={!taught.has(k.id)}>
+          <KeyGlyph id={k.id} />
+          {now === k.id && (
+            <span>
+              {k.sign} = {k.means}
+            </span>
+          )}
+        </li>
+      ))}
     </ul>
   );
 }

@@ -3,21 +3,27 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useSkyStore } from "@/store/useSkyStore";
+import { guided } from "@/store/useGuideStore";
+import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { BIOMES } from "../biomes/biomes";
 import { floraDebug } from "../flora/floraMaterials";
-import { celestial, clockFromDate, partOfDay, type Celestial } from "./celestial";
+import { celestial, clockFromDate, dstOffsetHours, partOfDay, type Celestial } from "./celestial";
 import { composeSky, sky, syncSkyUniforms } from "./skyState";
 import { auroraTonight, nightIndex } from "./aurora";
 import { genesis } from "../genesis/genesisState";
-import { skyOffsetHours } from "../genesis/timeline";
+import { guideOffsetHours, skyOffsetHours } from "../genesis/timeline";
 import { WEATHER, autoWeather, emptyWeather, type WeatherKind, type WeatherParams } from "./weather";
 
 /**
  * Drives the sky once per frame: the seller's clock (or a scrubbed hour, or a
  * time-lapse) places the sun and moon, the forecast (or a pinned condition)
  * sets the weather, and the two are composed into the shared sky state.
+ *
+ * While the falcon is leading, a visitor on their own clock is shown the
+ * forest in slanting morning or afternoon sun, and the sky turns to their
+ * real hour as they are set free. An hour they picked themselves is left alone.
  *
  * Weather changes ease over several seconds; lightning comes in short,
  * irregular bursts during storms.
@@ -40,6 +46,8 @@ export function SkyController() {
     strikes: 0,
     first: true,
     aurora: 0,
+    /** 1 while the falcon is leading and the sky is held at its hour. */
+    held: 0,
   });
 
   useFrame((_, rawDt) => {
@@ -71,7 +79,19 @@ export function SkyController() {
     // Genesis: the world is built in daylight, and the sky turns to this hour as the forest grows.
     const building = genesis.running && genesis.mode === "full";
     const ownHours = hours;
-    if (building) hours = (hours + skyOffsetHours(hours, genesis.frame.ownSky) + 24) % 24;
+    const grown = building ? genesis.frame.ownSky : 1;
+    const hold = timeMode === "live" && guided() ? 1 : 0;
+    const snap = s.first || floraDebug.settle || useTerritoryStore.getState().reducedMotion;
+    s.held = snap ? hold : s.held + Math.sign(hold - s.held) * Math.min(Math.abs(hold - s.held), dt / (hold ? 3 : 9));
+    const held = s.held * s.held * (3 - 2 * s.held);
+    let turn = building ? skyOffsetHours(hours, grown) : 0;
+    if (held > 0) {
+      const lead = guideOffsetHours(hours, dstOffsetHours(now)) * held;
+      // Both the same way round the clock, or the build would pass through the night between them.
+      if (turn * lead < 0 && Math.abs(turn - lead) > 12) turn += 24 * Math.sign(lead);
+      turn += lead * grown;
+    }
+    if (turn) hours = (((hours + turn) % 24) + 24) % 24;
 
     const clock = clockFromDate(now, hours);
     cel.current = celestial(clock, cel.current ?? undefined);
@@ -90,7 +110,7 @@ export function SkyController() {
     s.first = false;
 
     // Lightning: bursts of one to three strikes, a few seconds apart.
-    if (current.lightning > 0.5 && !building) {
+    if (current.lightning > 0.5 && !building && s.held === 0) {
       s.nextStrike -= dt;
       if (s.nextStrike <= 0) {
         sky.flash = 0.7 + Math.random() * 0.5;
@@ -109,9 +129,9 @@ export function SkyController() {
     // The biome's own air: redwood fog, sea haze.
     Object.assign(composed, current);
     composed.haze = Math.min(1, current.haze + BIOMES[useBiomeStore.getState().biome].haze);
-    if (building) {
+    if (building || held > 0) {
       // …and under a clear sky: the weather arrives with the visitor's hour.
-      const own = genesis.frame.ownSky;
+      const own = grown * (1 - held);
       for (const k of Object.keys(composed) as (keyof WeatherParams)[]) composed[k] = WEATHER.clear[k] + (composed[k] - WEATHER.clear[k]) * own;
     }
     composeSky(cel.current, composed);

@@ -25,7 +25,7 @@ export function Effects() {
       <Aerial />
       <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={0.4} mipmapBlur />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      <HueSaturation saturation={0.05} />
+      <HueSaturation saturation={-0.06} />
       <BrightnessContrast brightness={0} contrast={0.04} />
       <Vignette offset={0.3} darkness={0.36} />
       <GenesisVeil />

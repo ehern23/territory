@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { useUiStore } from "@/store/useUiStore";
 import { exploreBridge } from "@/three/explore/ExploreController";
@@ -28,7 +29,7 @@ export function ExploreHud() {
   const dismissHint = useExploreStore((s) => s.dismissHint);
   const mode = useTerritoryStore((s) => s.mode);
   const introDone = useTerritoryStore((s) => s.introDone);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const isTouch = useTerritoryStore((s) => s.isTouch);
   const aimName = useTerritoryStore((s) => (aim ? s.accountsById[aim]?.name : null));
   const mapOpen = useUiStore((s) => s.map);
@@ -59,6 +60,7 @@ export function ExploreHud() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.35 }}
+            data-under="corner"
             className={`glass glass-pill absolute right-4 z-30 flex items-center gap-2 h-9 pl-3.5 pr-2 text-[12.5px] text-paper transition-[bottom] duration-500 ${mapOpen ? "bottom-[272px]" : "bottom-[72px]"}`}
             onClick={() => enter("ground")}
             title="Walk the forest. W A S D to move, the mouse to look."

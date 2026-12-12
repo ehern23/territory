@@ -65,9 +65,9 @@ export function GenesisDirector() {
       genesisUniforms.uGenOrigin.value.set(p.x, p.z);
     }
 
-    // The film waits for the loading veil, and for the first frames (shader compiles) to pass.
+    // The film waits for the loading veil and the prologue (components/Cosmos), and for the first frames (shader compiles) to pass.
     c.frames++;
-    const waiting = !store.curtainUp || c.frames < 6;
+    const waiting = !store.curtainUp || !store.cosmosDone || c.frames < 6;
     if (territory.introDone && !c.skipping) {
       c.skipping = true;
       c.rate = Math.max(c.rate, (c.end - c.t) / SKIP_SECONDS);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BIOMES, BIOME_ORDER, speciesIndex } from "@/three/biomes/biomes";
 import { seededRng } from "@/lib/random";
 import { WEATHER, autoWeather, emptyWeather, forecastBlock } from "@/three/sky/weather";
-import { celestial, clockFromDate, moonIllumination } from "@/three/sky/celestial";
+import { celestial, clockFromDate, dstOffsetHours, moonIllumination } from "@/three/sky/celestial";
 
 describe("biomes", () => {
   it("every biome picks valid species everywhere", () => {
@@ -57,6 +57,46 @@ describe("sky", () => {
       expect(el).toBeGreaterThan(2);
       expect(el).toBeLessThan(10);
     }
+  });
+
+  describe("the moon", () => {
+    const DEG = Math.PI / 180;
+    const d = new Date(2026, 11, 11, 12, 0, 0);
+    const dst = dstOffsetHours(d);
+    const at = (solar: number) => celestial(clockFromDate(d, solar + dst));
+
+    it("comes up in the east as the sun goes down in the west, and lasts the night", () => {
+      const sunset = at(18.1);
+      expect(sunset.sunElevation / DEG).toBeLessThan(0);
+      expect(sunset.sun.x).toBeLessThan(-0.9);
+      const rising = at(19);
+      expect(rising.moonElevation / DEG).toBeGreaterThan(2);
+      expect(rising.moon.x).toBeGreaterThan(0.9);
+      // Up all night, highest near midnight.
+      for (let h = 19; h <= 29.5; h += 0.5) expect(at(h % 24).moonElevation, `${h % 24}h`).toBeGreaterThan(0);
+      const heights = Array.from({ length: 24 }, (_, h) => at(h).moonElevation);
+      expect([23, 0, 1]).toContain(heights.indexOf(Math.max(...heights)));
+      // …and in the west by morning.
+      expect(at(6).moon.x).toBeLessThan(-0.8);
+      expect(at(12).moonElevation).toBeLessThan(0);
+    });
+
+    it("keeps to the far side of the sky from the sun, whatever the date", () => {
+      for (const day of [new Date(2026, 8, 26), new Date(2026, 11, 11), new Date(2027, 2, 3)])
+        for (let h = 0; h < 24; h++) {
+          const c = celestial(clockFromDate(day, h));
+          expect(c.sun.angleTo(c.moon) / DEG).toBeGreaterThan(160);
+          expect(c.moonIllumination).toBeGreaterThan(0.97);
+        }
+    });
+
+    it("rides with the sun when new and follows it by a quarter turn at first quarter", () => {
+      const sky = (moonAge: number) => celestial({ dayOfYear: 265, solarHours: 15, moonAge });
+      const apart = (moonAge: number) => sky(moonAge).sun.angleTo(sky(moonAge).moon) / DEG;
+      expect(apart(0)).toBeLessThan(6);
+      expect(apart(29.530588853 / 4)).toBeGreaterThan(84);
+      expect(apart(29.530588853 / 4)).toBeLessThan(96);
+    });
   });
 
   it("moon phase runs from new to full", () => {

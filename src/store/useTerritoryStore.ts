@@ -12,7 +12,7 @@ import type {
 import { STATUS_LABEL } from "@/domain/relationship";
 import { evaluateOpportunity, type OpportunityState } from "@/domain/opportunity";
 import { STAGE_BY_MATURITY, formatMoney, type AccountCommercial } from "@/domain/commercial";
-import type { AccountSeed, SellerProfile } from "@/domain/profile";
+import type { AccountSeed, SellerProfile, SellerRole } from "@/domain/profile";
 import { ARCHETYPE_LABEL, DEFAULT_TERRITORY, resolveTerritory, type ActiveTerritory } from "@/data/profiles";
 import { cleanName, saveSeller, saveViewerName } from "./persistence";
 
@@ -139,6 +139,8 @@ interface TerritoryState {
   loadProfile: (profile: SellerProfile, seeds?: AccountSeed[] | null, opts?: { persist?: boolean; announce?: boolean }) => void;
   setOnboardingOpen: (open: boolean) => void;
   setViewerName: (name: string, opts?: { persist?: boolean }) => void;
+  /** The seller's own role, without regrowing the territory. */
+  setRole: (role: SellerRole) => void;
   welcome: () => void;
   setResearch: (research: { status: ResearchStatus; company: string | null }) => void;
 
@@ -165,6 +167,8 @@ interface TerritoryState {
   // relationship lifecycle
   setProspectStatus: (id: string, status: RelationshipStatus, opts?: { silent?: boolean }) => void;
   undo: () => void;
+  /** A note has gone to someone on this account: it counts as a touch today. */
+  recordNote: (prospectId: string, message?: string) => void;
 
   // territory simulation
   runActivity: (accountId: string, kind: SampleActivity) => void;
@@ -355,6 +359,11 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     const viewerName = cleanName(name);
     set({ viewerName });
     if (opts.persist !== false) saveViewerName(viewerName);
+  },
+  setRole: (role) => {
+    set((s) => ({ profile: { ...s.profile, role } }));
+    const s = get();
+    saveSeller(s.profile, s.profile.source === "researched" ? s.profileSeeds : null);
   },
   welcome: () => set((s) => ({ welcomeNonce: s.welcomeNonce + 1 })),
   setResearch: (research) => set({ research }),
@@ -548,6 +557,21 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
       activities: s.activities.slice(0, entry.activitiesLength),
       daysSince: entry.daysSince,
       undoStack: s.undoStack.slice(0, -1),
+    });
+  },
+
+  recordNote: (prospectId, message) => {
+    const s = get();
+    const p = s.prospectsById[prospectId];
+    if (!p) return;
+    set({
+      daysSince: { ...s.daysSince, [p.accountId]: 0 },
+      activities: [...s.activities, makeActivity(p.accountId, "contacted", message ?? `Note sent to ${p.name}, ${p.title}`, { prospectId, businessUnitId: p.businessUnitId })],
+      undoStack: [
+        ...s.undoStack.slice(-19),
+        { label: "Undo note", prospects: s.prospectsById, activitiesLength: s.activities.length, daysSince: s.daysSince },
+      ],
+      pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId: p.accountId, kind: "growth", startedAt: performance.now() }],
     });
   },
 

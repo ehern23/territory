@@ -16,17 +16,20 @@ import { FruitCluster, type FruitSpec } from "./flora/Fruit";
 import { MAX_LIMBS } from "./flora/floraMaterials";
 import { pruneAccountTrees, type AccountTreeModel } from "./flora/accountTrees";
 import { LAST_SCENE, MOVIE_SCENES } from "@/components/demo/script";
+import { useGuideStore } from "@/store/useGuideStore";
 import { accountPosition } from "./layout";
 
 /**
- * While the demo film plays, the forest is for watching: trees, limbs and
+ * While the falcon leads (the arrival, the tour, the day), the forest is for watching: trees, limbs and
  * fruit don't answer a click. Its last scene hands the territory over, so
  * there a click on a tree ends the film and opens the account.
  */
 function useDemoGate() {
-  const locked = useTerritoryStore((s) => s.demo.active && s.demo.step < LAST_SCENE);
+  const leading = useGuideStore((s) => s.stage !== null);
+  const locked = useTerritoryStore((s) => s.demo.active && s.demo.step < LAST_SCENE) || leading;
   const pass = useCallback((then: () => void) => {
     const s = useTerritoryStore.getState();
+    if (useGuideStore.getState().stage) return;
     if (s.demo.active) {
       if (s.demo.step < LAST_SCENE) return;
       s.exitDemo();
@@ -60,7 +63,9 @@ function ForestTree({ view }: { view: AccountView }) {
   const position = useMemo(() => accountPosition(accountId), [accountId]);
   const active = mode === "account" && activeAccountId === accountId;
   const hovered = hoveredAccountId === accountId;
-  const matches = matchesFilter(view, filter);
+  // A question in the command bar lights the trees it is about, in place of the filter.
+  const lit = useUiStore((s) => s.lit);
+  const matches = lit ? lit.includes(accountId) : matchesFilter(view, filter);
 
   const stateRef = useRef<TreeVisualState>({
     vitality: view.health.vitality,
@@ -345,6 +350,12 @@ function TreeLabel({
     const el = labelRef.current;
     if (!el) return;
     const ex = useExploreStore.getState();
+    const { demo } = useTerritoryStore.getState();
+    // While the falcon leads, names appear only where they are the point.
+    if (useGuideStore.getState().stage || (demo.active && !MOVIE_SCENES[demo.step]?.treeLabels)) {
+      if (el.style.opacity !== "0") el.style.opacity = "0";
+      return;
+    }
     const show = !ex.active || ex.aimAccountId === view.account.id || camera.position.distanceTo(base) < 420;
     const o = show ? "" : "0";
     if (el.style.opacity !== o) el.style.opacity = o;
@@ -387,7 +398,8 @@ function LimbLabels({ view, model }: { view: AccountView; model: AccountTreeMode
   const gate = useDemoGate();
   // The demo film names the limbs only in the scenes that are about them.
   const offscreen = useTerritoryStore((s) => s.demo.active && !MOVIE_SCENES[s.demo.step]?.limbLabels);
-  if (isCompact || offscreen) return null;
+  const leading = useGuideStore((s) => s.stage !== null);
+  if (isCompact || offscreen || leading) return null;
   return (
     <>
       {view.units.map((u, i) => {

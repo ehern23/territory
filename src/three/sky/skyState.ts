@@ -161,8 +161,14 @@ export const skyUniforms = {
   uAurora: { value: 0 },
 };
 
-/** Direct sunlight at midday. */
-const SUN_INTENSITY = 3.4;
+/**
+ * Direct sunlight at midday, and the sky's fill beside it. On a clear day the
+ * sun is several times brighter than the blue shade; with the two nearly
+ * level the valley read as overcast at every hour.
+ */
+const SUN_INTENSITY = 4.5;
+const DAY_FILL = 1.0;
+const NIGHT_FILL = 1.75;
 
 const tmp = new THREE.Color();
 const grey = new THREE.Color();
@@ -218,8 +224,9 @@ export function composeSky(cel: Celestial, weather: WeatherParams, out: SkyState
     if (out.lightDir.y < 0.06) out.lightDir.y = 0.06;
     out.lightDir.normalize();
     sample(el, (k) => k.key, out.lightColor);
-    // A low sun keeps most of its strength: the camera exposes for it.
-    out.lightIntensity = SUN_INTENSITY * sunUp * (0.86 + 0.14 * smooth(2, 25, el));
+    // A camera opens up a little as the sun drops. Leaves gain far more than
+    // that from a low sun, which shines through them (see updateSunlitLeaf).
+    out.lightIntensity = SUN_INTENSITY * sunUp * (1.2 - 0.2 * smooth(6, 36, el));
   }
 
   // Weather: cloud dims the direct light and greys the sky.
@@ -227,8 +234,9 @@ export function composeSky(cel: Celestial, weather: WeatherParams, out: SkyState
   // At night cloud mostly hides the moon's disc, not the forest: keep a floor
   // so a rainy night still reads as moonlit rather than black.
   out.lightIntensity *= 1 - w.dim * (1 - 0.55 * out.night);
-  out.hemiIntensity = (1.75 - 0.4 * day - 0.08 * out.golden) * (1 + w.dim * 0.15);
-  out.envIntensity = 0.12 + 0.88 * day;
+  // Cloud hands the sun's light to the whole sky: less key, more fill.
+  out.hemiIntensity = (NIGHT_FILL + (DAY_FILL - NIGHT_FILL) * day * (1 - 0.35 * (1 - smooth(8, 30, el)))) * (1 + w.dim * (0.15 + 0.75 * day));
+  out.envIntensity = 0.12 + (0.5 + 0.38 * w.dim) * day;
   const lum = 0.08 + 0.92 * day;
   grey.setRGB(0.42, 0.45, 0.49).multiplyScalar(lum);
   const g = w.heavy * 0.85 + w.dim * 0.15;
@@ -240,7 +248,7 @@ export function composeSky(cel: Celestial, weather: WeatherParams, out: SkyState
   // The air (see world/AerialEffect). Distance haze softens the ranges but
   // never hides the territory: from the overview, about a kilometre out, well
   // over three quarters of the forest's contrast survives.
-  out.haze = Math.min(0.0007, 0.00028 * (1 + w.haze * 1.5 + w.rain * 0.5) * (1 - out.golden * 0.15));
+  out.haze = Math.min(0.0007, 0.00024 * (1 + w.haze * 1.5 + w.rain * 0.5) * (1 - out.golden * 0.15));
   // Mist pools on the valley floor at first light, lingers thinly through a
   // clear evening and night, and burns off by mid-morning.
   const morning = cel.sun.x > 0 ? 1 : 0.15;
@@ -282,7 +290,7 @@ function overMidday(col: THREE.Color) {
 
 /** Midday scene light: sky fill plus direct sun, in the proportions the shaders above assume. */
 const MIDDAY = c("#c8dcf4")
-  .multiplyScalar(1.35 * 0.46)
+  .multiplyScalar(DAY_FILL * 0.46)
   .add(c("#fff4e2").multiplyScalar(SUN_INTENSITY * 0.2));
 
 export function syncSkyUniforms() {

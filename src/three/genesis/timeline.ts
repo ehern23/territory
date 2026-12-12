@@ -7,12 +7,18 @@
  * skip is the same film played fast, and the last frame is exactly the
  * territory the app normally shows.
  *
- *   0  white space
- *   1  plates slide in and lock together
- *   5  the collision heaves the ranges up, glowing along every seam
- *   8  volcanoes erupt; ash darkens the crust into soil
- *  13  first flowers, then a meadow; water finds the valley
- *  16  saplings, then a forest
+ * On a first visit it follows the prologue (cosmos.ts: the Big Bang to the
+ * young Earth), which ends on the open sea these plates arrive over.
+ *
+ *   0  the open sea (on a reduced-motion visit, white space)
+ *   1  under it, plates converge, glowing along their seams
+ *   5  the collision crumples and thickens the crust: the ranges heave up
+ *      and breach the surface first, a chain of islands, then the whole
+ *      block rises and the sea drains off it
+ *   8  volcanoes erupt on the new land; ash darkens the crust into soil
+ *  13  life comes ashore in the order it did: a green film over the
+ *      ground (mosses and their kin), ferns, the first forests, then
+ *      flowers, then grass; water finds the valley
  *  19  the account trees, one at a time
  *  28  the territory
  */
@@ -22,15 +28,17 @@ export type GenesisMode = "full" | "short" | "calm" | "off";
 /** Length of the full film, seconds. */
 export const GENESIS_SECONDS = 28;
 /** A returning visitor joins the film here (the forest goes up, then the accounts)… */
-export const SHORT_START = 16.2;
+export const SHORT_START = 14.1;
 /** …and watches it this much faster: about seven seconds. */
-export const SHORT_RATE = 1.7;
+export const SHORT_RATE = 2.0;
 /** Reduced motion: a still frame of the territory clears from white, the greeting reads, done. */
 export const CALM_SECONDS = 7.5;
 /** A skip plays whatever is left of the film in about this long. */
 export const SKIP_SECONDS = 1.3;
 
 export const STORAGE_KEY = "territory.genesis.v1";
+/** Set for one reload by "Watch the opening again": the full film plays even though it has been seen. */
+export const REPLAY_KEY = "territory.genesis.replay";
 
 export function clamp01(x: number) {
   return x < 0 ? 0 : x > 1 ? 1 : x;
@@ -55,10 +63,10 @@ export function overshoot(x: number, amount = 1.4) {
 }
 
 /** What plays, given what is known about the visitor before the first frame. */
-export function planGenesis(input: { flag: string | null; settle: boolean; reducedMotion: boolean; seen: boolean }): GenesisMode {
+export function planGenesis(input: { flag: string | null; settle: boolean; reducedMotion: boolean; seen: boolean; replay?: boolean }): GenesisMode {
   if (input.flag === "off" || input.settle) return "off";
   if (input.reducedMotion) return "calm";
-  if (input.flag === "full") return "full";
+  if (input.flag === "full" || input.replay) return "full";
   if (input.flag === "short" || input.seen) return "short";
   return "full";
 }
@@ -67,7 +75,7 @@ export function planGenesis(input: { flag: string | null; settle: boolean; reduc
  * The same decision as a script for the document head, so the loading veil is
  * the right colour from the first paint (white space for a first visit).
  */
-export const GENESIS_BOOT_SCRIPT = `(function(){var m="full";try{var q=new URLSearchParams(location.search),f=q.get("genesis");if(f==="off"||q.has("settle"))m="off";else if(matchMedia("(prefers-reduced-motion: reduce)").matches)m="calm";else if(f==="full")m="full";else if(f==="short"||localStorage.getItem("${STORAGE_KEY}")==="1")m="short"}catch(e){}document.documentElement.dataset.genesis=m})()`;
+export const GENESIS_BOOT_SCRIPT = `(function(){var m="full",r=false;try{r=sessionStorage.getItem("${REPLAY_KEY}")==="1";if(r)sessionStorage.removeItem("${REPLAY_KEY}")}catch(e){}try{var q=new URLSearchParams(location.search),f=q.get("genesis");if(f==="off"||q.has("settle"))m="off";else if(matchMedia("(prefers-reduced-motion: reduce)").matches)m="calm";else if(f==="full"||r)m="full";else if(f==="short"||localStorage.getItem("${STORAGE_KEY}")==="1")m="short"}catch(e){}document.documentElement.dataset.genesis=m})()`;
 
 /** Where the clock starts and how fast it runs. */
 export function genesisClock(mode: GenesisMode): { start: number; rate: number; end: number } {
@@ -109,7 +117,25 @@ export interface GenesisFrame {
   ownSky: number;
   /** Animals arrive once there is a forest to live in. */
   wildlife: number;
+  /** How low the crust still sits, 1 on the sea floor (SINK_DEPTH below where it ends up) … 0 risen: it comes up through the surface. */
+  sink: number;
+  /** The sea: 1 while there is open water round the rising land … 0 gone. */
+  sea: number;
 }
+
+/**
+ * The sea's surface: at first just above the floor of the finished valley, so
+ * that when the ranges have broken through and the block has risen, the sea
+ * still lies in the basin between them; then, as the land keeps rising, the
+ * sea falls back (SEA_DRAINED, below the lowest ground) and the floor emerges.
+ */
+export const SEA_LEVEL = 2;
+export const SEA_DRAINED = -60;
+/** How deep the crust starts below its final height: the plates converge under about 100 m of water. */
+export const SINK_DEPTH = 95;
+
+/** Where the sea's surface stands, for a frame's `sea` (1 the full sea … 0 drained). */
+export const seaLevel = (sea: number) => SEA_DRAINED + (SEA_LEVEL - SEA_DRAINED) * sea;
 
 export const FINISHED: GenesisFrame = {
   veil: 0,
@@ -129,6 +155,8 @@ export const FINISHED: GenesisFrame = {
   forest: 1,
   ownSky: 1,
   wildlife: 1,
+  sink: 0,
+  sea: 0,
 };
 
 /** The plates take this long to lock, from this second. */
@@ -147,14 +175,20 @@ export function genesisFrame(t: number, out: GenesisFrame = { ...FINISHED }): Ge
   out.erupt = smooth(ramp(t, ERUPT_AT, ERUPT_AT + 0.7)) * (1 - smooth(ramp(t, 11.4, ERUPT_UNTIL)));
   out.eruptAge = ramp(t, ERUPT_AT, ERUPT_UNTIL);
   out.soil = ramp(t, 9.4, 13.6);
-  out.life = ramp(t, 12.8, 18.2);
+  // Life on land, in the order it came: a green film first (mosses, ~470 million years ago),
+  // ferns, the first forests (~385 million), flowers (~130 million), grass (the last ~60 million).
+  out.life = ramp(t, 12.6, 17.8);
   out.water = smooth(ramp(t, 13.4, 17));
   out.rocks = ramp(t, 10.4, 13.8);
-  out.flowers = ramp(t, 13.0, 15.6);
-  out.bloom = 1 - smooth(ramp(t, 17.5, 24.5));
-  out.grass = ramp(t, 14.4, 17.4);
-  out.ferns = ramp(t, 15.4, 18.4);
-  out.forest = ramp(t, 16.2, 22.6);
+  out.ferns = ramp(t, 13.7, 16.0);
+  out.forest = ramp(t, 14.2, 21.6);
+  out.flowers = ramp(t, 15.6, 17.7);
+  out.bloom = 1 - smooth(ramp(t, 18.6, 25));
+  out.grass = ramp(t, 16.4, 18.9);
+  // Uplift: the crust rises off the sea floor as the plates crumple it. The ranges, tallest, break the surface
+  // first (about 6 s); the valley floor is out by about 7; the last water drains from the lake's bed by about 8.
+  out.sink = 1 - smooth(ramp(t, 4.6, 8.6));
+  out.sea = 1 - smooth(ramp(t, 9.0, 12.4));
   out.ownSky = smoother(ramp(t, 9, 22));
   out.wildlife = t >= 24 ? 1 : 0;
   return out;
@@ -194,20 +228,20 @@ export interface Beat {
   id: BeatId;
   from: number;
   to: number;
-  line: string;
 }
 
 /**
- * The words. Short lines under the building; the greeting itself (IntroTitle)
- * takes over once the accounts start to rise.
+ * The film's chapters. Nothing is written over them: the film is a wordless
+ * time-lapse, and these only mark where it is (the accounts rising, from
+ * "greeting", is when someone coming back is said hello to).
  */
 export const BEATS: Beat[] = [
-  { id: "space", from: 0.2, to: 4.4, line: "Every territory starts as white space." },
-  { id: "plates", from: 4.9, to: 8.4, line: "Then the ground moves. Pressure raises mountains." },
-  { id: "fire", from: 8.9, to: 12.6, line: "Fire feeds the soil." },
-  { id: "meadow", from: 13.1, to: 16.3, line: "The first flowers. Then a meadow." },
-  { id: "saplings", from: 16.8, to: 19.8, line: "Saplings take root, and a forest follows." },
-  { id: "greeting", from: 20.3, to: GENESIS_SECONDS, line: "" },
+  { id: "space", from: 0.2, to: 4.4 },
+  { id: "plates", from: 4.9, to: 8.4 },
+  { id: "fire", from: 8.9, to: 12.6 },
+  { id: "meadow", from: 13.1, to: 16.3 },
+  { id: "saplings", from: 16.8, to: 19.8 },
+  { id: "greeting", from: 20.3, to: GENESIS_SECONDS },
 ];
 
 export function beatAt(mode: GenesisMode, t: number): BeatId | null {
@@ -239,4 +273,24 @@ export function skyOffsetHours(clockHours: number, ownSky: number): number {
   if (d > 12) d -= 24;
   if (d < -12) d += 24;
   return d * (1 - clamp01(ownSky));
+}
+
+/**
+ * The two hours the falcon shows the forest in, by the sun: mid-morning and
+ * mid-afternoon, when it stands about 25 degrees up. It comes from the side,
+ * so every crown has a lit face and a shaded one, and there is still plenty
+ * of it to read leaf colour by. At midday it stands behind the camera and the
+ * valley goes flat.
+ */
+export const GUIDE_HOURS = { morning: 8.2, afternoon: 16 };
+
+/**
+ * How far to turn the sky, in hours, while the falcon is leading: to the
+ * nearer of the two. `dst` is how far the clock runs ahead of the sun.
+ */
+export function guideOffsetHours(clockHours: number, dst = 0): number {
+  const wrap = (d: number) => (d > 12 ? d - 24 : d < -12 ? d + 24 : d);
+  const morning = wrap(GUIDE_HOURS.morning + dst - clockHours);
+  const afternoon = wrap(GUIDE_HOURS.afternoon + dst - clockHours);
+  return Math.abs(morning) < Math.abs(afternoon) ? morning : afternoon;
 }

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { STORAGE_KEY, planGenesis, type BeatId, type GenesisMode } from "@/three/genesis/timeline";
+import { REPLAY_KEY, STORAGE_KEY, planGenesis, type BeatId, type GenesisMode } from "@/three/genesis/timeline";
 import { genesis } from "@/three/genesis/genesisState";
 
 /**
@@ -13,6 +13,8 @@ interface GenesisStore {
   mode: GenesisMode;
   /** The loading veil has lifted: the film may start. */
   curtainUp: boolean;
+  /** The prologue (Big Bang to the young Earth) has handed over, or is not playing: the film may start. */
+  cosmosDone: boolean;
   running: boolean;
   beat: BeatId | null;
   /** The frame is mostly white space. */
@@ -20,6 +22,7 @@ interface GenesisStore {
   /** Called once the page has hydrated: until then the store reads as "no film", like the server's. */
   boot: () => void;
   raiseCurtain: () => void;
+  endCosmos: () => void;
   set: (patch: Partial<Pick<GenesisStore, "running" | "beat" | "paper">>) => void;
 }
 
@@ -43,6 +46,25 @@ function initialMode(): GenesisMode {
   return planGenesis({ flag: q.get("genesis"), settle: q.has("settle"), reducedMotion, seen });
 }
 
+/**
+ * "Watch the opening again": reload into the full film. The app assumes the
+ * opening plays once per page, so a fresh page is the honest way to see it
+ * exactly as a first visitor does. The visitor's data and seller are kept;
+ * the address loses only the flags that would stop the film.
+ */
+export function replayOpening() {
+  const url = new URL(window.location.href);
+  for (const k of ["genesis", "genesisAt", "settle"]) url.searchParams.delete(k);
+  try {
+    window.sessionStorage.setItem(REPLAY_KEY, "1");
+  } catch {
+    // No session storage: ask for the film in the address instead.
+    url.searchParams.set("genesis", "full");
+  }
+  if (url.href === window.location.href) window.location.reload();
+  else window.location.replace(url.href);
+}
+
 /** Remember that this visitor has watched (or skipped) the film. */
 export function markGenesisSeen() {
   try {
@@ -59,10 +81,12 @@ genesis.running = mode !== "off";
 export const useGenesisStore = create<GenesisStore>((set) => ({
   mode: "off",
   curtainUp: false,
+  cosmosDone: true,
   running: false,
   beat: null,
   paper: false,
-  boot: () => set({ mode, running: genesis.running, paper: genesis.running && (mode === "full" || mode === "calm") }),
+  boot: () => set({ mode, running: genesis.running, paper: genesis.running && (mode === "full" || mode === "calm"), cosmosDone: mode !== "full" }),
   raiseCurtain: () => set({ curtainUp: true }),
+  endCosmos: () => set({ cosmosDone: true }),
   set: (patch) => set(patch),
 }));

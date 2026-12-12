@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useLiquidGlass } from "./glass/Glass";
 
 const TONE: Record<string, string> = {
@@ -18,11 +19,10 @@ export function Notices() {
   const dismiss = useTerritoryStore((s) => s.dismissNotice);
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const mode = useTerritoryStore((s) => s.mode);
-  // The demo film hides the account panel, so its notices keep to the edge.
-  const beside = useTerritoryStore((s) => s.mode === "account" && !s.demo.active);
+  const beside = mode === "account";
   const reduce = useReducedMotion();
-  // On a phone the film's captions say what happened; a toast would cover the tree.
-  const muted = useTerritoryStore((s) => s.demo.active && s.isCompact);
+  // While the falcon leads, its own words say what happened.
+  const muted = useGuided();
 
   useEffect(() => {
     if (notices.length === 0) return;

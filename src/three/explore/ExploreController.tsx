@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import type CameraControlsImpl from "camera-controls";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { guided } from "@/store/useGuideStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "../layout";
 import { getAccountTree } from "../flora/accountTrees";
@@ -169,7 +170,7 @@ export function ExploreController() {
       }
       if (!ex.active) {
         // Moving keys in the overview step into the world.
-        if (["w", "a", "s", "d"].includes(k) && t.mode === "forest" && t.introDone && !t.demo.active && !t.isTouch) {
+        if (["w", "a", "s", "d"].includes(k) && t.mode === "forest" && t.introDone && !guided() && !t.isTouch) {
           ex.enter("here");
           keys.current.add(k);
         }

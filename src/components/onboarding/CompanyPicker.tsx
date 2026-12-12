@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useAnimationFrame, useReducedMotion } from "motion/react";
 import { CompanyLogo } from "../logo/CompanyLogo";
 import { companyLogo } from "@/data/logos";
+import { CUBE_LOGOS } from "@/data/cubeLogos";
 
 export interface PickerCompany {
   id: string;
@@ -132,58 +133,10 @@ function cornerTransform(sign: Vec, half: number, bevel: number): string {
   return `matrix3d(${cols.map((x) => +x.toFixed(5)).join(",")})`;
 }
 
-/**
- * The colour around a logo's mark, read from the edges of its image (corners
- * skipped, since some icons have them rounded off), so a cube's bevelled
- * edges and corners are the logo's own colour rather than a seam.
- */
-const edgeCache = new Map<string, string>();
-function useEdgeColor(name: string): string {
+/** The colour around a logo's mark, so a cube's bevelled edges and corners are the logo's own colour rather than a seam. */
+function edgeColor(name: string): string {
   const logo = companyLogo(name);
-  const key = "src" in logo ? logo.src : logo.color;
-  const [color, setColor] = useState(() => ("src" in logo ? (edgeCache.get(key) ?? "#ffffff") : logo.color));
-  useEffect(() => {
-    if (!("src" in logo)) return setColor(logo.color);
-    const hit = edgeCache.get(key);
-    if (hit) return setColor(hit);
-    let live = true;
-    const img = new Image();
-    img.src = key;
-    img
-      .decode()
-      .then(() => {
-        const n = 32;
-        const c = document.createElement("canvas");
-        c.width = c.height = n;
-        const g = c.getContext("2d", { willReadFrequently: true });
-        if (!g) return;
-        g.drawImage(img, 0, 0, n, n);
-        const d = g.getImageData(0, 0, n, n).data;
-        let r = 0, gr = 0, b = 0, w = 0;
-        for (let y = 0; y < n; y++)
-          for (let x = 0; x < n; x++) {
-            const edge = x < 2 || y < 2 || x >= n - 2 || y >= n - 2;
-            const corner = (x < 6 || x >= n - 6) && (y < 6 || y >= n - 6);
-            if (!edge || corner) continue;
-            const i = (y * n + x) * 4;
-            const a = d[i + 3] / 255;
-            // Transparent edges sit on the white tile behind the image.
-            r += d[i] * a + 255 * (1 - a);
-            gr += d[i + 1] * a + 255 * (1 - a);
-            b += d[i + 2] * a + 255 * (1 - a);
-            w++;
-          }
-        const hex = "#" + [r, gr, b].map((v) => Math.round(v / w).toString(16).padStart(2, "0")).join("");
-        edgeCache.set(key, hex);
-        if (live) setColor(hex);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return color;
+  return "src" in logo ? (CUBE_LOGOS[logo.src]?.edge ?? "#ffffff") : logo.color;
 }
 
 /** Radians per pixel dragged. */
@@ -307,7 +260,7 @@ function Cube({ company, spin, size, active, onPick }: { company: PickerCompany;
   const lap = 0.6;
   const along = face + 2 * lap;
   const across = bevel * Math.SQRT2 + 2 * lap;
-  const edge = useEdgeColor(company.name);
+  const edge = edgeColor(company.name);
 
   useEffect(() => () => {
     spin.body = null;

@@ -9,6 +9,7 @@ import type { AccountSeed, SellerProfile } from "@/domain/profile";
 
 const SELLER_KEY = "territory.seller.v1";
 const ONBOARDED_KEY = "territory.onboarded.v1";
+const TOURED_KEY = "territory.toured.v1";
 const NAME_KEY = "territory.name.v1";
 
 export interface SavedSeller {
@@ -57,6 +58,23 @@ export function hasOnboarded(): boolean {
 export function markOnboarded() {
   try {
     storage()?.setItem(ONBOARDED_KEY, "1");
+  } catch {
+    // ignore
+  }
+}
+
+/** Shown around already, on a shared link. Kept apart from onboarding: a link never answers "who do you sell for?" for them. */
+export function hasToured(): boolean {
+  try {
+    return storage()?.getItem(TOURED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markToured() {
+  try {
+    storage()?.setItem(TOURED_KEY, "1");
   } catch {
     // ignore
   }

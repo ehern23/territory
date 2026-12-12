@@ -37,6 +37,7 @@ export function Legend({ onClose }: { onClose: () => void }) {
       exit={{ opacity: 0, y: -6 }}
       transition={{ duration: 0.2 }}
       className="glass glass-strong absolute right-0 top-[calc(100%+10px)] w-[min(340px,calc(100vw-32px))] max-h-[calc(100dvh-96px)] overflow-y-auto p-5 flex flex-col gap-4"
+      data-over="corner"
       role="dialog"
       aria-label="How to read the forest"
     >
