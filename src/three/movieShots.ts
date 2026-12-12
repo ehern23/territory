@@ -70,7 +70,18 @@ function tree(frame: Extract<MovieFrame, { on: "tree" }>, aspect: number, compac
 
   if (frame.part === "crown") {
     const distance = fit(spread * 2.5, crownRadii.y * 2.9, aspect) * close;
-    return clearCaption({ target: base.clone().add(crownCenter).setY(base.y + crownCenter.y + crownRadii.y * 0.2), distance, polar: 1.3, azimuth }, compact);
+    return clearCaption(
+      {
+        target: base
+          .clone()
+          .add(crownCenter)
+          .setY(base.y + crownCenter.y + crownRadii.y * 0.2),
+        distance,
+        polar: 1.3,
+        azimuth,
+      },
+      compact,
+    );
   }
 
   // Headroom for the falcon, which likes the very top.
@@ -78,11 +89,28 @@ function tree(frame: Extract<MovieFrame, { on: "tree" }>, aspect: number, compac
   if (frame.part === "rise") {
     // Level with the surrounding treetops, looking across at the trunk as it
     // goes on up past them: the start of the move that shows how tall it is.
-    return clearCaption({ target: base.clone().add(new THREE.Vector3(0, crownTop * 0.5, 0)), distance: whole * close, polar: 1.5, azimuth }, compact, 0.6);
+    return clearCaption(
+      { target: base.clone().add(new THREE.Vector3(0, crownTop * 0.5, 0)), distance: whole * close, polar: 1.5, azimuth },
+      compact,
+      0.6,
+    );
   }
   // A phone's letter covers the lower half and more: the tree stands above it.
   const room = compact && frame.aside ? 1.9 : 1;
-  return stepAside(clearCaption({ target: base.clone().add(new THREE.Vector3(0, crownTop * 0.55, 0)), distance: whole * close * (compact && frame.aside ? 1.25 : 1), polar: 1.36, azimuth }, compact, room), aspect, frame.aside);
+  return stepAside(
+    clearCaption(
+      {
+        target: base.clone().add(new THREE.Vector3(0, crownTop * 0.55, 0)),
+        distance: whole * close * (compact && frame.aside ? 1.25 : 1),
+        polar: 1.36,
+        azimuth,
+      },
+      compact,
+      room,
+    ),
+    aspect,
+    frame.aside,
+  );
 }
 
 function limb(frame: Extract<MovieFrame, { on: "limb" }>, aspect: number, compact: boolean): MoviePose | null {
@@ -107,27 +135,69 @@ function fruit(frame: Extract<MovieFrame, { on: "fruit" }>, aspect: number, comp
   const base = accountPosition(frame.accountId);
   const azimuth = fruitAzimuth(frame.accountId, hang);
   const distance = (aspect < 0.9 ? 64 : 52) * (frame.close ?? 1);
-  return clearCaption({ target: base.clone().add(hang).add(new THREE.Vector3(0, -4, 0)), distance, polar: 1.42, azimuth }, compact);
+  return clearCaption(
+    {
+      target: base
+        .clone()
+        .add(hang)
+        .add(new THREE.Vector3(0, -4, 0)),
+      distance,
+      polar: 1.42,
+      azimuth,
+    },
+    compact,
+  );
 }
 
 function landing(frame: Extract<MovieFrame, { on: "landing" }>, aspect: number, compact: boolean): MoviePose | null {
   const kind = GUIDE_OF[useWildlifeStore.getState().fauna];
   const stand = standFor({ at: "limb", accountId: frame.accountId, unitId: frame.unitId });
   // One that goes round the crown needs the whole of it in view.
-  if (!stand || kind === "quetzal") return tree({ on: "tree", accountId: frame.accountId, part: "crown", turn: frame.turn, close: 1.35 * (frame.close ?? 1) }, aspect, compact);
+  if (!stand || kind === "quetzal")
+    return tree({ on: "tree", accountId: frame.accountId, part: "crown", turn: frame.turn, close: 1.35 * (frame.close ?? 1) }, aspect, compact);
   const target = kind === "medusa" ? besideTree(frame.accountId, stand.point) : stand.point.clone().add(new THREE.Vector3(0, 1, 0));
-  const pose = { target, distance: (aspect < 0.9 ? 60 : 48) * (kind === "medusa" ? 1.3 : 1) * (frame.close ?? 1), polar: 1.36, azimuth: accountApproachAzimuth(frame.accountId) + (frame.turn ?? 0) };
+  const pose = {
+    target,
+    distance: (aspect < 0.9 ? 60 : 48) * (kind === "medusa" ? 1.3 : 1) * (frame.close ?? 1),
+    polar: 1.36,
+    azimuth: accountApproachAzimuth(frame.accountId) + (frame.turn ?? 0),
+  };
   // From the side the perch was chosen for, where fewest leaves hang in front of it, or as near to that as keeps the fruit out of the way.
   const base = accountPosition(frame.accountId);
-  const fruit = Object.values(getAccountTree(frame.accountId)?.fruitHang ?? {}).map((h) => h.clone().add(base));
+  const model = getAccountTree(frame.accountId);
+  const fruit = Object.values(model?.fruitHang ?? {}).map((h) => h.clone().add(base));
   const sight = new THREE.Line3(target.clone(), new THREE.Vector3());
   const on = new THREE.Vector3();
-  const open = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6].find((by) => {
-    sight.end.setFromSphericalCoords(pose.distance, pose.polar, pose.azimuth + by).add(target);
-    return fruit.every((f) => sight.closestPointToPoint(f, true, on).distanceTo(f) > 6);
-  });
-  // Room for a letter: to the left of it on a wide screen, below it on a phone.
-  return stepAside(clearCaption({ ...pose, azimuth: pose.azimuth + (open ?? 0) }, compact, compact && frame.aside ? 1.9 : 1), aspect, frame.aside);
+  const point = new THREE.Vector3();
+  let best = Infinity;
+  let angle = pose.azimuth;
+  // Score the real sightline, including the shift needed for a caption. The
+  // perch is fixed. Only turn around it if there is foliage between us.
+  for (const by of [0, 0.24, -0.24, 0.52, -0.52, 0.87, -0.87, 1.26, -1.26]) {
+    const azimuth = pose.azimuth + by;
+    const candidate = stepAside(
+      clearCaption({ ...pose, target: target.clone(), azimuth }, compact, compact && frame.aside ? 1.9 : 1),
+      aspect,
+      frame.aside,
+    );
+    sight.end.setFromSphericalCoords(pose.distance, pose.polar, azimuth).add(candidate.target);
+    let score = Math.abs(by) * 1.6;
+    for (const f of fruit) if (sight.closestPointToPoint(f, true, on).distanceToSquared(f) < 36) score += 18;
+    for (const card of model?.shape.cards ?? []) {
+      if (score >= best) break;
+      point.copy(card.center).add(base);
+      const radius = card.size * 0.52 + 1.25;
+      if (sight.closestPointToPoint(point, true, on).distanceToSquared(point) < radius * radius) {
+        score += on.distanceToSquared(sight.end) < 100 ? 5 : 1;
+      }
+    }
+    if (score < best) {
+      best = score;
+      angle = azimuth;
+    }
+    if (best === 0) break;
+  }
+  return stepAside(clearCaption({ ...pose, azimuth: angle }, compact, compact && frame.aside ? 1.9 : 1), aspect, frame.aside);
 }
 
 /**
@@ -142,7 +212,7 @@ function landing(frame: Extract<MovieFrame, { on: "landing" }>, aspect: number, 
  * through the mouth, backwards, and never through the mountain.
  */
 const LOOK_AHEAD = 320;
-function lookout(frame: Extract<MovieFrame, { on: "lookout" }>, aspect: number): MoviePose {
+function lookout(frame: Extract<MovieFrame, { on: "lookout" }>, aspect: number, top?: number): MoviePose {
   const kind = GUIDE_OF[useWildlifeStore.getState().fauna];
   const place = lookoutPlace(kind, HABITS[kind].wild);
   const { mouth, yaw } = lairSite();
@@ -152,15 +222,31 @@ function lookout(frame: Extract<MovieFrame, { on: "lookout" }>, aspect: number):
     const want = Math.atan2(p.x - mouth.x, p.z - mouth.z);
     swing += THREE.MathUtils.clamp(Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)), -0.35, 0.35) * 0.25;
   }
-  // Nearer the animal (or further back), and a step to one side.
-  const portrait = aspect < 0.9;
-  // A phone's words cover most of the picture: stand further back, so the animal is whole above them.
-  const room = portrait ? (kind === "quetzal" ? 1.3 : 1.15) : 1;
-  const back = place.eye.clone().sub(place.subject).multiplyScalar(room / (frame.close ?? 1));
+  // The tallest feature in the folded pose is the crown. Reserve space
+  // above the measured headline for the crown, feet and contact shadow.
+  // On a narrow screen keep the head away from the two upper controls.
+  const portrait = aspect < 0.9 || top !== undefined;
+  const headroom = Math.max(0.16, Math.min(0.38, top ?? 0.31));
+  const height = kind === "falcon" ? 1.63 : kind === "quetzal" ? 14 : 8.8;
+  // Never put the camera behind the back wall of the cave.
+  const room = portrait
+    ? THREE.MathUtils.clamp(
+        height / (2 * TAN * place.eye.distanceTo(place.subject) * (headroom - 0.066)),
+        1,
+        kind === "quetzal" ? 1.29 : kind === "medusa" ? 1.65 : 2.2,
+      )
+    : 1;
+  const back = place.eye
+    .clone()
+    .sub(place.subject)
+    .multiplyScalar(room / (frame.close ?? 1));
   back.applyAxisAngle(new THREE.Vector3(0, 1, 0), swing);
   const eye = place.subject.clone().add(back);
   // A Quetzalcoatlus, seen from deep in the cave, keeps clear of the arch.
-  const [sx, sy] = portrait ? [0.14, 0.3] : [kind === "quetzal" ? 0.3 : 0.42, -0.04];
+  const inset = kind === "falcon" ? Math.max(0.018, (headroom - 0.19) * 0.34) : 0.018;
+  const [sx, sy] = portrait
+    ? [0.06, Math.min(kind === "falcon" ? 0.81 : 0.48, 1 - headroom - inset)]
+    : [kind === "quetzal" ? 0.34 : aspect < 1.27 ? 0.59 : 0.46, -0.04];
   const d = place.subject.clone().sub(eye);
   // Turn the view so the animal falls at (sx, sy) on the screen.
   const heading = Math.atan2(d.x, d.z) + Math.atan(sx * TAN * aspect);
@@ -170,7 +256,7 @@ function lookout(frame: Extract<MovieFrame, { on: "lookout" }>, aspect: number):
   return { target, distance: LOOK_AHEAD - (frame.outside ?? 0), polar: Math.PI / 2 + pitch, azimuth: heading + Math.PI };
 }
 
-export function moviePose(frame: MovieFrame, aspect: number, compact: boolean): MoviePose | null {
+export function moviePose(frame: MovieFrame, aspect: number, compact: boolean, top?: number): MoviePose | null {
   switch (frame.on) {
     case "territory":
       return territory(frame, aspect);
@@ -183,7 +269,7 @@ export function moviePose(frame: MovieFrame, aspect: number, compact: boolean): 
     case "landing":
       return landing(frame, aspect, compact);
     case "lookout":
-      return lookout(frame, aspect);
+      return lookout(frame, aspect, top);
   }
 }
 
@@ -229,13 +315,13 @@ function clearSwing(frames: MovieFrame[], aspect: number, compact: boolean): num
 }
 
 /** Both ends of a scene's move, or null while the trees are still growing. */
-export function resolveMovieShot(shot: MovieShot, aspect: number, compact: boolean): { from: MoviePose; to: MoviePose } | null {
+export function resolveMovieShot(shot: MovieShot, aspect: number, compact: boolean, top?: number): { from: MoviePose; to: MoviePose } | null {
   // A move on one subject swings as a whole; a move from the tree to a branch frames each end for itself.
   const together = shot.from.on === shot.to.on;
   const swingFrom = clearSwing(together ? [shot.from, shot.to] : [shot.from], aspect, compact);
   const swingTo = together ? swingFrom : clearSwing([shot.to], aspect, compact);
-  const from = moviePose(turned(shot.from, swingFrom), aspect, compact);
-  const to = moviePose(turned(shot.to, swingTo), aspect, compact);
+  const from = moviePose(turned(shot.from, swingFrom), aspect, compact, top);
+  const to = moviePose(turned(shot.to, swingTo), aspect, compact, top);
   if (!from || !to) return null;
   // Turn the short way round between the two ends.
   to.azimuth = from.azimuth + Math.atan2(Math.sin(to.azimuth - from.azimuth), Math.cos(to.azimuth - from.azimuth));

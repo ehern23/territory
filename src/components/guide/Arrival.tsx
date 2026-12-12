@@ -1,7 +1,7 @@
 "use client";
 
 import { CAVE_ARRIVAL_S } from "@/three/falcon/lair";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useGuideStore } from "@/store/useGuideStore";
@@ -22,13 +22,9 @@ const ROLES: { id: SellerRole; label: string; does: string }[] = [
   { id: "AM", label: "Account manager", does: "I grow customers" },
 ];
 const COMPANIES = FEATURED.map((p) => ({ id: p.profile.id, name: p.profile.company, title: p.profile.product }));
-/** Long enough to read the hello, however the opening ended. */
-const HELLO_MS = 3400;
-/** A link skips the questions, so its hello waits for the falcon to land and settle before it sets off again. */
-const LANDED_MS = 2400;
-/** The camera's way up to the lookout once the opening has ended; the first question waits for it. */
-const CLIMB_S = 7;
-const CLIMB_MS = 3200;
+// A full landing includes the recoil in the legs and the closing wings.
+const REST_MS = 900;
+const DEADLINE_MS = (CAVE_ARRIVAL_S + 2.6) * 1000;
 
 type Step = "hello" | "company" | "role" | "name";
 
@@ -51,6 +47,7 @@ export function beginArrival() {
 export function Arrival() {
   const active = useGuideStore((s) => s.stage === "arrival");
   const introDone = useTerritoryStore((s) => s.introDone);
+  const reducedMotion = useTerritoryStore((s) => s.reducedMotion);
   const isTouch = useTerritoryStore((s) => s.isTouch);
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const [step, setStep] = useState<Step>("hello");
@@ -65,18 +62,31 @@ export function Arrival() {
   // Once the opening has let go of the camera, over the valley to the cliff, turning to look back over it, and backwards into the cave.
   useEffect(() => {
     if (!active || !introDone) return;
-    useGuideStore.getState().set({ shot: { seconds: CLIMB_S, move: { from: { on: "lookout", outside: 190 }, to: { on: "lookout" } } } });
+    useGuideStore.getState().set({ shot: { seconds: CAVE_ARRIVAL_S, move: { from: { on: "lookout", outside: 190 }, to: { on: "lookout" } } } });
   }, [active, introDone]);
 
   // The welcome, then the first question, or the tour if the link already answered it.
-  const since = useRef(0);
   useEffect(() => {
-    if (!here) return;
-    since.current ||= performance.now();
-    if (!introDone || step !== "hello") return;
-    const t = setTimeout(() => (openedFromDeepLink() ? begin() : setStep("company")), Math.max(CLIMB_MS, (openedFromDeepLink() ? HELLO_MS + LANDED_MS : HELLO_MS) - (performance.now() - since.current)));
-    return () => clearTimeout(t);
-  }, [here, introDone, step]);
+    if (!here || step !== "hello") return;
+    const trip = useFalconStore.getState().trip;
+    const advance = () => openedFromDeepLink() ? begin() : setStep("company");
+    // The ordinary greeting waits for contact. A renderer that never
+    // reports a landing must not hold the visitor at the welcome.
+    const deadline = setTimeout(advance, reducedMotion ? 1700 : DEADLINE_MS);
+    let finish: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      if (useFalconStore.getState().arrived !== trip || finish !== undefined) return;
+      clearTimeout(deadline);
+      finish = setTimeout(advance, reducedMotion ? 1150 : REST_MS);
+    };
+    const unsubscribe = useFalconStore.subscribe(check);
+    check();
+    return () => {
+      unsubscribe();
+      clearTimeout(deadline);
+      clearTimeout(finish);
+    };
+  }, [here, step, reducedMotion]);
 
   useEffect(() => {
     if (!here || !introDone) return;

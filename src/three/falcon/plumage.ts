@@ -188,13 +188,13 @@ export function bodyMaterial(uniforms: BodyUniforms) {
           float near = 1.0 - smoothstep(0.35, 1.3, fine);
           vec4 f = featherAt(p);
           float edge = smoothstep(0.62, 1.0, f.y);
-          float lit = mix(1.0, (0.86 + 0.2 * f.y) * (1.0 - 0.44 * f.z), near * mix(0.55, 1.0, body));
+          float lit = mix(1.0, (0.86 + 0.2 * f.y) * (1.0 - 0.29 * f.z), near * mix(0.55, 1.0, body));
           // Arrowheads near the tip of each back feather; only flecks on the breast.
           float arrow = 1.0 - smoothstep(0.05, 0.13, abs(f.y - 0.74 + abs(f.x) * 0.55));
           float shaft = 1.0 - smoothstep(0.015, 0.06, abs(f.x));
           float density = body * mix(0.0, 0.86 * step(0.1, f.w), back);
           // A few drops of ink on the breast.
-          float drop = (1.0 - smoothstep(0.03, 0.1 * smoothstep(0.5, 0.9, f.y) + 0.031, abs(f.x))) * smoothstep(0.5, 0.62, f.y) * smoothstep(0.99, 0.9, f.y) * step(0.45, f.w) * body * (1.0 - back) * 0.72;
+          float drop = (1.0 - smoothstep(0.03, 0.1 * smoothstep(0.5, 0.9, f.y) + 0.031, abs(f.x))) * smoothstep(0.5, 0.62, f.y) * (1.0 - smoothstep(0.9, 0.99, f.y)) * step(0.52, f.w) * body * (1.0 - back) * 0.61;
           float streak = (1.0 - body) * 0.2 * step(0.62, f.w) * shaft * smoothstep(0.2, 0.7, f.y) * smoothstep(0.1, 0.5, cos(vPlume.x));
           float mark = max(max(arrow * density, drop), max(streak, shaft * 0.16 * body * back));
           vec3 col = mix(ivory, slate, mix(density * 0.24, mark, near));
@@ -291,14 +291,18 @@ export function eyeGeometry() {
 }
 /** A fixed catch of light in each eye; without it a dark eye is a hole. */
 export function glintGeometry() {
-  return mergeGeometries([1, -1].map((s) => blob([0.0068, 0.0068, 0.0068], [s * 0.1365, 0.066, 0.612], [0, 0, 0], [10, 8])))!;
+  return mergeGeometries([1, -1].map((s) => blob([0.008, 0.008, 0.008], [s * 0.1325, 0.065, 0.616], [0, 0, 0], [10, 8])))!;
 }
 
 /** One foot, gripping: origin at the ball of the foot, toes forward, talons curled down. */
-export function footGeometry() {
+export function footGeometry(onStone = false) {
   const parts: THREE.BufferGeometry[] = [];
   const toe = (yaw: number, len: number) => {
-    const at = (d: number, y: number): [number, number, number] => [Math.sin(yaw) * d, y, Math.cos(yaw) * d];
+    const at = (d: number, y: number): [number, number, number] => [
+      Math.sin(yaw) * d,
+      onStone ? .009 + .46 * y + .031 * Math.sin(d / len * 1.6) : y,
+      Math.cos(yaw) * d,
+    ];
     const g = horn([[...at(0, 0.022), 0.021], [...at(len * 0.5, 0.03), 0.018], [...at(len * 0.85, 0.008), 0.016], [...at(len, -0.026), 0.012]], 1, 9, 12);
     parts.push(tint(g, PLUMAGE.foot));
     const t = horn([[...at(len * 0.98, -0.02), 0.011], [...at(len * 1.1, -0.052), 0.007], [...at(len * 1.04, -0.088), 0.0015]], 1, 8, 8);

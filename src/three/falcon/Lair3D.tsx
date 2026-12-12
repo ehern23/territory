@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { createRng } from "@/lib/random";
 import { fbm, noise2 } from "../layout";
 import { creatureMaterial, limb, merge } from "../wildlife/creatureParts";
-import { boulder, boxUv, stoneMaterial } from "./props";
+import { stoneMaterial } from "./props";
 import { CAVE_WIDE, JUT, lairSite, sillRocks } from "./lair";
 
 /**
@@ -77,7 +77,9 @@ function rockGeometries() {
     return { p: [x * 0.6 * (1 - u), y * 0.6 * (1 - u), -DEEP], c: 0.012 };
   });
   const [sill, foot] = sillRocks();
-  return [face, hole, floor, back, sill, foot].map((g) => boxUv(g, 9));
+  const parts = [face, hole, floor, back, sill, foot];
+  for (const g of parts) g.computeVertexNormals();
+  return parts;
 }
 
 /** A ring of whole branches, laid round and round. */
@@ -108,11 +110,11 @@ function nest() {
 }
 
 /** The cave stands in every world; only the Quetzalcoatlus has built a nest in it. */
-export function Lair({ nest: nested }: { nest: boolean }) {
+export function Lair({ nest: nested, contact }: { nest: boolean; contact: THREE.Vector4 }) {
   const { mouth, yaw } = useMemo(lairSite, []);
   const rocks = useMemo(rockGeometries, []);
   const sticks = useMemo(nest, []);
-  const stone = useMemo(stoneMaterial, []);
+  const stone = useMemo(() => stoneMaterial(contact), [contact]);
   // While the film builds the world the cave rises with its cliff, and is not there at all while the plates
   // are still travelling under the sea, nor before its cliff has risen.
   const group = useRef<THREE.Group>(null);

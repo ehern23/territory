@@ -136,8 +136,27 @@ export const CAVE_WIDE = 13;
  * rock below it. Lair3D draws exactly these, and the lookout stands on them.
  */
 export function sillRocks(): THREE.BufferGeometry[] {
-  const sill = boulder([CAVE_WIDE * 1.3, 8, 11], 3.1, { rough: 0.3, flat: 6.6, detail: 64 }).translate(-2, -6.6, -1.5);
+  const sill = boulder([CAVE_WIDE * 1.3, 8, 11], 3.1, { rough: 0.3, flat: 6.6, detail: 92 }).translate(-2, -6.6, -1.5);
+  // One outcrop for both birds. The old perch was on the downhill side
+  // of the lip, with more than a metre of rock between its feet and us.
+  // Raise the crown of the same mesh and weather it back into the slope.
+  const p = sill.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
+    if (y < -3) continue;
+    const d = Math.hypot((x + 3.6) * .88, z - 3.8);
+    const crown = 1 - THREE.MathUtils.smoothstep(d, 1.5, 4.2);
+    p.setY(i, THREE.MathUtils.lerp(y, .88, crown * THREE.MathUtils.smoothstep(y, -3, -1)));
+  }
   const foot = boulder([CAVE_WIDE * 1.5, 24, 13], 8.7, { rough: 0.42, detail: 56 }).translate(7, -20, -14);
+  // The cliff foundation used to punch through the cave floor when a
+  // short phone placed the camera deeper inside. Keep it under the sill.
+  const base = foot.attributes.position;
+  for (let i = 0; i < base.count; i++) {
+    const a = Math.abs(base.getX(i));
+    const y = base.getY(i);
+    base.setY(i, THREE.MathUtils.lerp(Math.min(y, -.35), y, THREE.MathUtils.smoothstep(a, CAVE_WIDE - 3, CAVE_WIDE + 3)));
+  }
   return [sill, foot];
 }
 
@@ -166,7 +185,7 @@ export function sillTop(out: number, along: number): number | null {
  * giraffe, so for it the viewer stands far back in the dark.
  */
 const PLACES = {
-  falcon: { at: [5.4, 3.2, 0], eye: [-5.2, -2.6, 2.4], middle: 0.62 },
+  falcon: { at: [3.8, 3.6, 0], eye: [-2.95, 0.15, 1.77], middle: 0.49 },
   quetzal: { at: [4.6, 3.6, 0], eye: [-29, -1, 6.4], middle: 2.4 },
   medusa: { at: [12, 2, 6], eye: [-15, -2.5, 5], middle: 0 },
 } as const;
@@ -211,5 +230,5 @@ export function lookoutFloor(x: number, z: number): number | null {
  * in over this long, so it arrives after the camera has passed where it waits
  * (on a phone it waits almost on the line the camera comes in along).
  */
-export const CAVE_GLIDE_S = 5;
-export const CAVE_ARRIVAL_S = 6.5;
+export const CAVE_GLIDE_S = 4.45;
+export const CAVE_ARRIVAL_S = 5.4;
