@@ -146,41 +146,57 @@ export function TerritoryPanel() {
 function Summary({ compact = false }: { compact?: boolean }) {
   const views = useAccountViews();
   const s = summarize(views);
-  const band = healthBand(s.health);
   const cooling = views.filter((v) => matchesFilter(v, "attention")).map((v) => v.account.name);
   // Preserve the unit of the metric. A company with two live deals appears twice.
   const opportunities = views.flatMap((v) => Array<string>(v.pipeline.count).fill(v.account.name));
   const marks = (names: string[], fallback: string | number) =>
     s.accounts > 10 || !names.length || names.length > 10 ? fallback :
       <CompanyMarks names={names} total={fallback} compact={compact} />;
+  const ring = <HealthRing score={s.health} />;
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <div className="eyebrow">Territory health</div>
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <CountUp value={s.health} className="display num text-[38px]" style={{ color: HEALTH_HEX[band] }} />
-            <span className="text-paper-40 text-[12px]">weighted by potential</span>
+    <div className={`grid gap-x-4 gap-y-3 ${compact ? "grid-cols-3" : "grid-cols-2"}`}>
+      {compact ? (
+        <div className="col-span-3 flex items-center gap-3 pr-7">
+          {ring}
+          <div className="flex-1">
+            <div className="eyebrow">Territory health</div>
+            <div className="text-[11px] text-paper-40">weighted by potential</div>
           </div>
+          <HealthStrip />
         </div>
-        <HealthStrip />
-      </div>
-      <div className={`grid ${compact ? "grid-cols-3" : "grid-cols-2"} gap-x-4 gap-y-3`}>
-        <Kpi label={compact ? "Pipeline" : "Open pipeline"} value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
-        <Kpi label={compact ? "Attention" : "Needs attention"} value={marks(cooling, `${s.attention} of ${s.accounts}`)} sub="accounts cooling" warn={s.attention > 0} />
-        {compact ? (
-          <Kpi label="Active opps" value={marks(opportunities, s.activeOpportunities)} />
-        ) : (
-          <div className="col-span-2 flex items-center justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <span className="eyebrow">Active opps</span>
-              <span className="text-[11px] text-paper-40">{formatMoney(s.potential)} potential</span>
-            </div>
-            <span className="num text-[20px] font-semibold">{marks(opportunities, s.activeOpportunities)}</span>
-          </div>
-        )}
-      </div>
+      ) : (
+        <Kpi label="Territory health" large value={
+          <span className="flex items-center gap-3">{ring}<HealthStrip /></span>
+        } sub="weighted by potential" />
+      )}
+      <Kpi label={compact ? "Pipeline" : "Open pipeline"} large={!compact}
+        value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
+      <Kpi label={compact ? "Attention" : "Needs attention"} value={marks(cooling, `${s.attention} of ${s.accounts}`)} sub="accounts cooling" />
+      <Kpi label="Active opps" value={marks(opportunities, s.activeOpportunities)} sub={`${formatMoney(s.potential)} potential`} />
     </div>
+  );
+}
+
+function HealthRing({ score }: { score: number }) {
+  const band = healthBand(score);
+  return (
+    <span
+      role="meter"
+      aria-label="Territory health weighted by potential"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={score}
+      aria-valuetext={`${score} out of 100`}
+      className="relative grid size-[46px] shrink-0 place-items-center"
+    >
+      <svg viewBox="0 0 46 46" className="absolute inset-0 -rotate-90" fill="none" strokeWidth="3.5" aria-hidden>
+        <circle cx="23" cy="23" r="20.5" stroke="rgba(255,255,255,.15)" />
+        <circle cx="23" cy="23" r="20.5" pathLength="100" stroke={HEALTH_HEX[band]}
+          strokeLinecap={score ? "round" : "butt"} strokeDasharray="100" strokeDashoffset={100 - score}
+          className="motion-safe:transition-[stroke-dashoffset,stroke] motion-safe:duration-500" />
+      </svg>
+      <CountUp value={score} className="num text-[17px] font-semibold leading-none" style={{ color: healthInk(band) }} />
+    </span>
   );
 }
 
@@ -204,7 +220,7 @@ function HealthStrip() {
   const setHovered = useTerritoryStore((s) => s.setHovered);
   const hovered = useTerritoryStore((s) => s.hoveredAccountId);
   return (
-    <div className="flex items-end gap-1 pb-2" aria-hidden>
+    <span className="flex items-end gap-1" aria-hidden>
       {views.map((v) => (
         <span
           key={v.account.id}
@@ -218,18 +234,18 @@ function HealthStrip() {
           }}
         />
       ))}
-    </div>
+    </span>
   );
 }
 
-function Kpi({ label, value, sub, warn }: { label: string; value: React.ReactNode; sub?: string; warn?: boolean }) {
+function Kpi({ label, value, sub, large }: { label: string; value: React.ReactNode; sub: string; large?: boolean }) {
   return (
-    <div className="flex flex-col min-w-0">
+    <div className="flex min-w-0 flex-col gap-1">
       <span className="eyebrow truncate">{label}</span>
-      <span className="num text-[20px] font-semibold leading-tight mt-1" style={warn ? { color: "var(--color-cooling)" } : undefined}>
+      <span className={`num flex items-center font-semibold leading-none ${large ? "h-[46px] text-[27px]" : "h-[25px] text-[20px]"}`}>
         {value}
       </span>
-      {sub && <span className="text-[11px] text-paper-40 truncate">{sub}</span>}
+      <span className="text-[11px] text-paper-40 truncate">{sub}</span>
     </div>
   );
 }
