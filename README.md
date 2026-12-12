@@ -24,6 +24,10 @@ On a first visit the world builds itself in a wordless time-lapse, and the camer
 
 ---
 
+## Project guides
+
+Start with the [product vision](VISION.md). The [design guide](DESIGN.md) explains how the forest should look and feel. The [architecture map](ARCHITECTURE.md) traces the data behind each tree and distinguishes local prototypes from the shared baseline. The [roadmap](ROADMAP.md) sets priorities and acceptance criteria. Contributors and coding assistants share the [development workflow](AGENTS.md).
+
 ## Reading the forest
 
 | In the forest | In the territory |
