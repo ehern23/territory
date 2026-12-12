@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FINISHED, type GenesisFrame, type GenesisMode } from "./timeline";
+import { FINISHED, SEA_LEVEL, SINK_DEPTH, seaLevel, type GenesisFrame, type GenesisMode } from "./timeline";
 
 /**
  * The genesis as the renderer sees it: a handful of shared uniforms, bound by
@@ -35,7 +35,23 @@ export const genesisUniforms = {
   uGenFerns: { value: 1 },
   uGenPebbles: { value: 1 },
   uGenVeil: { value: 0 },
+  /** x metres the crust still sits low, y the sea's level, z 1 while the sea is there. */
+  uGenSea: { value: new THREE.Vector3(0, SEA_LEVEL, 0) },
 };
+
+/**
+ * Where a point of the ground stands while the film runs, as the terrain's
+ * vertex shader puts it (Terrain.tsx keeps the same formula): its relief
+ * grows in turn round the ring of ranges, and the whole block rises from the
+ * sea floor. Anything built into the ground (the cave) follows it with this.
+ */
+export function genesisGroundY(x: number, z: number, finalY: number, f: GenesisFrame): number {
+  const turn = 0.5 + 0.5 * Math.sin(Math.atan2(x, z + 120) * 2 + 0.7);
+  const wait = turn * 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(x * 0.0043 + 1) * Math.sin(z * 0.0037 + 2));
+  const e = Math.min(1, Math.max(0, f.rise * 1.7 - wait * 0.7));
+  const rise = Math.max(e * e * (3 - 2 * e), 0.03);
+  return finalY * rise - f.sink * SINK_DEPTH;
+}
 
 /** Copy a frame of the film into the uniforms. */
 export function applyGenesisFrame(f: GenesisFrame, running: boolean) {
@@ -50,6 +66,8 @@ export function applyGenesisFrame(f: GenesisFrame, running: boolean) {
   u.uGenFerns.value = f.ferns;
   u.uGenPebbles.value = f.rocks;
   u.uGenVeil.value = f.veil;
+  // The water fades only once it has drained away below the land.
+  u.uGenSea.value.set(running ? f.sink * SINK_DEPTH : 0, seaLevel(f.sea), running ? Math.min(1, f.sea * 4) : 0);
 }
 
 /**
@@ -110,6 +128,7 @@ vec2 genPlateShift(float id, float k) {
   float e = 1.0 - pow(1.0 - a, 4.0);
   int i = int(id + 0.5);
   vec2 dir = i == 0 ? vec2(0.0, 1.0) : normalize(GEN_SEED[i] - GEN_SEED[0]);
-  return dir * 3400.0 * (1.0 - e);
+  // They come in from just out of sight, under the sea, rather than from over the horizon.
+  return dir * 1100.0 * (1.0 - e);
 }
 `;

@@ -4,7 +4,10 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { BlendFunction, Effect } from "postprocessing";
-import { genesisUniforms } from "./genesisState";
+import { genesis, genesisUniforms } from "./genesisState";
+import { skyUniforms } from "../sky/skyState";
+import { floraGlobals } from "../flora/floraMaterials";
+import { COSMOS_OCEAN } from "./cosmos";
 
 /**
  * White space. The genesis opens on an empty page, and the page is this: the
@@ -25,25 +28,105 @@ export const GENESIS_PAPER = "#f6f4ee";
 
 const FRAG = /* glsl */ `
 uniform float uGenVeil;
+uniform vec3 uGenSea;
 uniform vec3 uPaper;
+uniform vec3 uSunDir;
+uniform vec3 uHorizon;
+uniform float uTime;
 uniform mat4 uCamWorld;
 uniform vec3 uCamPos;
 uniform vec2 uTan;
 uniform vec2 uNearFar;
 uniform sampler2D uSceneDepth;
 
+/** Swell and chop on the sea: the slope of a few travelling waves, fading out with distance so it never shimmers. */
+vec2 seaSlope(vec2 p, float far) {
+  vec2 g = vec2(0.0);
+  float fade = 1.0 / (1.0 + far / 900.0);
+  const int N = 5;
+  for (int i = 0; i < N; i++) {
+    float fi = float(i);
+    float a = fi * 2.399 + 0.6;
+    vec2 d = vec2(cos(a), sin(a));
+    float k = 0.012 * pow(1.85, fi) * (0.8 + 0.4 * fract(fi * 0.618));
+    float amp = 0.22 / pow(1.7, fi);
+    g += d * amp * k * 30.0 * cos(dot(p, d) * k - uTime * sqrt(9.8 * k) * 1.6 + fi * 1.3);
+  }
+  return g * fade;
+}
+
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  if (uGenVeil <= 0.0005) { outputColor = inputColor; return; }
-  float mask = uGenVeil;
+  if (uGenVeil <= 0.0005 && uGenSea.z <= 0.0005) { outputColor = inputColor; return; }
+  vec3 col = inputColor.rgb;
+  vec3 dir = normalize((uCamWorld * vec4((uv * 2.0 - 1.0) * uTan, -1.0, 0.0)).xyz);
   float depth = texture2D(uSceneDepth, uv).r;
-  if (depth < 0.9999995) {
+  bool hit = depth < 0.9999995;
+  vec3 wp = vec3(0.0);
+  float tScene = 1e7;
+  if (hit) {
     float viewZ = (uNearFar.x * uNearFar.y) / ((uNearFar.y - uNearFar.x) * depth - uNearFar.y);
     vec3 vp = vec3((uv * 2.0 - 1.0) * uTan * -viewZ, viewZ);
-    vec3 wp = uCamPos + (uCamWorld * vec4(vp, 0.0)).xyz;
-    float edge = 1750.0 + (1.0 - uGenVeil) * 4200.0;
-    mask = smoothstep(edge, edge + 620.0, length(wp.xz - vec2(0.0, -120.0))) * smoothstep(0.0, 0.3, uGenVeil);
+    wp = uCamPos + (uCamWorld * vec4(vp, 0.0)).xyz;
+    tScene = length(wp - uCamPos);
   }
-  outputColor = vec4(mix(inputColor.rgb, uPaper, mask), inputColor.a);
+  // Where this pixel lands, for the page's edge: the ground, the sea's surface, or (looking up) nowhere.
+  bool placed = hit;
+  vec3 at = wp;
+
+  // The sea the land rises out of. It is drawn here, on the finished picture, so its deep water is exactly
+  // the colour the prologue ends on and the page beyond it.
+  if (uGenSea.z > 0.0005 && dir.y < -1e-4) {
+    float tSea = (uGenSea.y - uCamPos.y) / dir.y;
+    if (tSea > 0.0 && tSea < tScene) {
+      vec3 sp = uCamPos + dir * tSea;
+      // Through the water to the bottom: shallow shelves show, deep water is the plain ocean.
+      float path = hit ? tScene - tSea : 1e5;
+      // Sea water swallows light within a few tens of metres: the sea floor is a dim shape, the shelves turquoise.
+      float clear = exp(-path / 20.0);
+      vec3 ground = col * vec3(0.26, 0.52, 0.56) + vec3(0.0, 0.03, 0.035);
+      vec3 water = mix(uPaper, ground, clear);
+      // Molten rock along the seams glows up through the water, and where it is shallow, boils it into steam.
+      float molten = clamp((col.r - col.b * 1.4 - 0.12) * 3.0, 0.0, 1.0);
+      water += vec3(1.0, 0.36, 0.1) * molten * exp(-path / 60.0) * 0.32;
+      float hot = molten * exp(-path / 12.0);
+      vec2 sl = seaSlope(sp.xz, tSea);
+      vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
+      float facing = max(dot(n, -dir), 0.0);
+      float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+      vec3 sky = pow(max(uHorizon, vec3(0.0)), vec3(1.0 / 2.2)) * 0.85;
+      water = mix(water, sky, fresnel * 0.7);
+      float glint = pow(max(dot(reflect(dir, n), normalize(uSunDir)), 0.0), 380.0);
+      water += vec3(1.0, 0.94, 0.82) * glint * 1.6 * step(0.0, uSunDir.y);
+      // Surf where the water is shallow over new land.
+      if (hit) {
+        float shallow = path * max(-dir.y, 0.2);
+        float surf = smoothstep(3.0, 0.4, shallow) * (0.6 + 0.4 * sin(uTime * 1.7 + sp.x * 0.013 + sp.z * 0.017)) / (1.0 + tSea / 2500.0);
+        water = mix(water, vec3(0.86, 0.9, 0.9), surf * 0.6);
+      }
+      water = mix(water, vec3(0.88, 0.88, 0.86), hot * 0.75);
+      // Far off, just the plain ocean, as the prologue last saw it.
+      water = mix(water, uPaper, smoothstep(2600.0, 7000.0, tSea));
+      col = mix(col, water, uGenSea.z);
+      placed = true;
+      at = sp;
+    } else if (hit) {
+      // New land just out of the water: wet and dark, with a line of foam.
+      float above = wp.y - uGenSea.y;
+      float wet = smoothstep(2.4, 0.0, above) * uGenSea.z;
+      col = mix(col, col * 0.62, wet);
+      col = mix(col, vec3(0.86, 0.9, 0.9), smoothstep(0.7, 0.0, above) * step(0.0, above) * 0.5 * uGenSea.z);
+    }
+  }
+
+  if (uGenVeil > 0.0005) {
+    float mask = uGenVeil;
+    if (placed) {
+      float edge = 1750.0 + (1.0 - uGenVeil) * 4200.0;
+      mask = smoothstep(edge, edge + 620.0, length(at.xz - vec2(0.0, -120.0))) * smoothstep(0.0, 0.3, uGenVeil);
+    }
+    col = mix(col, uPaper, mask);
+  }
+  outputColor = vec4(col, inputColor.a);
 }
 `;
 
@@ -53,7 +136,12 @@ class GenesisVeilEffect extends Effect {
       blendFunction: BlendFunction.SET,
       uniforms: new Map<string, THREE.Uniform>([
         ["uGenVeil", genesisUniforms.uGenVeil as THREE.Uniform],
-        ["uPaper", new THREE.Uniform(new THREE.Color(GENESIS_PAPER))],
+        ["uGenSea", genesisUniforms.uGenSea as THREE.Uniform],
+        ["uSunDir", skyUniforms.uSunDir as THREE.Uniform],
+        ["uHorizon", skyUniforms.uHorizon as THREE.Uniform],
+        ["uTime", floraGlobals.uTime as THREE.Uniform],
+        // A first visit comes down from space onto the sea the plates arrive over; reduced motion clears from the page.
+        ["uPaper", new THREE.Uniform(new THREE.Color(genesis.mode === "full" ? COSMOS_OCEAN : GENESIS_PAPER))],
         ["uCamWorld", new THREE.Uniform(new THREE.Matrix4())],
         ["uCamPos", new THREE.Uniform(new THREE.Vector3())],
         ["uTan", new THREE.Uniform(new THREE.Vector2(1, 1))],
@@ -72,7 +160,7 @@ class GenesisVeilEffect extends Effect {
 export function GenesisVeil() {
   const effect = useMemo(() => new GenesisVeilEffect(), []);
   useFrame(({ camera }) => {
-    if (genesisUniforms.uGenVeil.value <= 0) return;
+    if (genesisUniforms.uGenVeil.value <= 0 && genesisUniforms.uGenSea.value.z <= 0) return;
     const u = effect.uniforms;
     (u.get("uCamWorld")!.value as THREE.Matrix4).copy(camera.matrixWorld);
     (u.get("uCamPos")!.value as THREE.Vector3).copy(camera.position);

@@ -8,6 +8,7 @@ import {
   GENESIS_SECONDS,
   SHORT_RATE,
   SHORT_START,
+  REPLAY_KEY,
   STORAGE_KEY,
   accountGrowth,
   accountScale,
@@ -40,9 +41,13 @@ describe("genesis: which opening plays", () => {
     expect(planGenesis({ ...base, flag: "off" })).toBe("off");
     expect(planGenesis({ ...base, settle: true })).toBe("off");
   });
+  it("plays the full film again when asked from the menu, unless motion is reduced", () => {
+    expect(planGenesis({ ...base, seen: true, replay: true })).toBe("full");
+    expect(planGenesis({ ...base, seen: true, replay: true, reducedMotion: true })).toBe("calm");
+  });
 
   it("makes the same decision in the pre-paint script", () => {
-    const run = (search: string, opts: { seen?: boolean; reduced?: boolean; storageThrows?: boolean } = {}) => {
+    const run = (search: string, opts: { seen?: boolean; reduced?: boolean; storageThrows?: boolean; replay?: boolean; noSession?: boolean } = {}) => {
       const doc = { documentElement: { dataset: {} as Record<string, string> } };
       const localStorage = {
         getItem: (k: string) => {
@@ -51,18 +56,29 @@ describe("genesis: which opening plays", () => {
         },
       };
       const matchMedia = () => ({ matches: !!opts.reduced });
-      new Function("location", "localStorage", "matchMedia", "document", GENESIS_BOOT_SCRIPT)({ search }, localStorage, matchMedia, doc);
-      return doc.documentElement.dataset.genesis;
+      const session = new Map<string, string>(opts.replay ? [[REPLAY_KEY, "1"]] : []);
+      const sessionStorage = {
+        getItem: (k: string) => {
+          if (opts.noSession) throw new Error("blocked");
+          return session.get(k) ?? null;
+        },
+        removeItem: (k: string) => session.delete(k),
+      };
+      new Function("location", "localStorage", "sessionStorage", "matchMedia", "document", GENESIS_BOOT_SCRIPT)({ search }, localStorage, sessionStorage, matchMedia, doc);
+      return { mode: doc.documentElement.dataset.genesis, left: session.size };
     };
     for (const seen of [false, true])
       for (const reduced of [false, true])
         for (const flag of [null, "full", "short", "off"])
           for (const settle of [false, true]) {
             const search = "?" + [flag ? `genesis=${flag}` : "", settle ? "settle=1" : ""].filter(Boolean).join("&");
-            expect(run(search, { seen, reduced })).toBe(planGenesis({ flag, settle, reducedMotion: reduced, seen }));
+            for (const replay of [false, true]) expect(run(search, { seen, reduced, replay }).mode).toBe(planGenesis({ flag, settle, reducedMotion: reduced, seen, replay }));
           }
     // Blocked storage: the visitor simply sees the film.
-    expect(run("", { storageThrows: true })).toBe("full");
+    expect(run("", { storageThrows: true }).mode).toBe("full");
+    // A replay is used up by the reload it was set for, and blocked session storage changes nothing.
+    expect(run("", { seen: true, replay: true })).toEqual({ mode: "full", left: 0 });
+    expect(run("", { seen: true, noSession: true }).mode).toBe("short");
   });
 });
 
@@ -100,14 +116,18 @@ describe("genesis: the film", () => {
     expect(first("plates")).toBeLessThan(first("rise"));
     expect(done("plates")).toBeLessThan(first("erupt"));
     expect(first("erupt")).toBeLessThan(first("soil"));
-    expect(first("soil")).toBeLessThan(first("flowers"));
+    // Life on land in the order the fossil record gives: a green film (mosses), ferns, the
+    // first forests, then flowers, then grass, and last the flowering account trees.
+    expect(first("soil")).toBeLessThan(first("life"));
+    expect(first("life")).toBeLessThan(first("ferns"));
+    expect(first("ferns")).toBeLessThan(first("forest"));
+    expect(first("forest")).toBeLessThan(first("flowers"));
     expect(first("flowers")).toBeLessThan(first("grass"));
-    expect(first("grass")).toBeLessThan(first("forest"));
-    expect(first("forest")).toBeLessThan(frames.findIndex((_, i) => accountGrowth(i / 20, 0) > 0) / 20);
+    expect(first("grass")).toBeLessThan(frames.findIndex((_, i) => accountGrowth(i / 20, 0) > 0) / 20);
     // The fire is out and the ranges are standing before anything grows.
-    expect(done("rise")).toBeLessThan(first("flowers"));
+    expect(done("rise")).toBeLessThan(first("life"));
     const lastFire = frames.length - 1 - [...frames].reverse().findIndex((f) => f.erupt > 0 || f.heat > 0);
-    expect(lastFire / 20).toBeLessThan(first("forest"));
+    expect(lastFire / 20).toBeLessThan(first("ferns"));
   });
 
   it("grows the flagship first and the other accounts one at a time, all done before the end", () => {
@@ -143,8 +163,11 @@ describe("genesis: the film", () => {
   });
 });
 
-describe("genesis: the words", () => {
-  it("shows one line at a time, in order, and hands over to the greeting", () => {
+describe("genesis: the chapters", () => {
+  it("is a wordless time-lapse: its chapters carry no lines to show", () => {
+    for (const b of BEATS) expect(Object.keys(b).sort()).toEqual(["from", "id", "to"]);
+  });
+  it("runs its chapters in order and ends on the accounts rising", () => {
     for (let i = 1; i < BEATS.length; i++) expect(BEATS[i].from).toBeGreaterThan(BEATS[i - 1].to);
     expect(beatAt("full", 1)).toBe("space");
     expect(beatAt("full", 10)).toBe("fire");
@@ -213,7 +236,7 @@ describe("genesis: the camera", () => {
     }
   });
 
-  it("comes to rest in the glade, close to the ground, while the first flowers open", () => {
+  it("comes to rest in the glade, close to the ground, while the first ferns and saplings come up", () => {
     path.sample(14.5, pos, target);
     expect(pos.distanceTo(flagship)).toBeLessThan(40);
     expect(pos.y - terrainHeight(pos.x, pos.z)).toBeLessThan(15);
@@ -229,5 +252,34 @@ describe("genesis: the volcanoes", () => {
       expect(p.y).toBeCloseTo(terrainHeight(p.x, p.z), 3);
     }
     for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(Math.hypot(v[i].x - v[j].x, v[i].z - v[j].z)).toBeGreaterThan(600);
+  });
+});
+
+describe("genesis: land rises out of the sea", () => {
+  it("starts with all the ground under water, breaches as ranges first, keeps the sea in the basin, then drains it", async () => {
+    const { genesisFrame, seaLevel, SEA_DRAINED } = await import("@/three/genesis/timeline");
+    const { genesisGroundY } = await import("@/three/genesis/genesisState");
+    const peak = { x: 0, z: 0, y: 0 };
+    let floor = { x: 0, z: 0, y: Infinity };
+    for (let x = -1400; x <= 1400; x += 100)
+      for (let z = -1400; z <= 1400; z += 100) {
+        const y = terrainHeight(x, z);
+        if (y > peak.y) Object.assign(peak, { x, z, y });
+        if (y < floor.y) floor = { x, z, y };
+      }
+    const ground = (p: { x: number; z: number; y: number }, t: number) => genesisGroundY(p.x, p.z, p.y, genesisFrame(t));
+    const sea = (t: number) => seaLevel(genesisFrame(t).sea);
+    // On the sea floor at first: even the highest ground is under water.
+    expect(ground(peak, 1)).toBeLessThan(sea(1));
+    // The ranges come through the surface while the valley floor is still under the sea.
+    const breach = (p: typeof peak) => {
+      for (let t = 0; t <= 20; t += 0.05) if (ground(p, t) > sea(t)) return t;
+      return Infinity;
+    };
+    expect(breach(peak)).toBeLessThan(breach(floor));
+    // The sea finally drains below everything, and the ground ends where it belongs.
+    expect(seaLevel(0)).toBe(SEA_DRAINED);
+    expect(SEA_DRAINED).toBeLessThan(floor.y);
+    expect(ground(peak, 40)).toBeCloseTo(peak.y, 6);
   });
 });

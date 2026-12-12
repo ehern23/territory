@@ -6,6 +6,7 @@ import { importCsv, type ContextSource, type ImportResult } from "@/domain/reven
 export interface ConnectStatus {
   exa: { configured: boolean };
   salesforce: { configured: boolean; connected: boolean };
+  gmail: { configured: boolean; connected: boolean };
   anthropic: { configured: boolean };
 }
 

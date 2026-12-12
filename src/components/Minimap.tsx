@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useAccountViews } from "@/store/selectors";
 import { HEALTH_HEX } from "@/domain/health";
 import { LAKE, RIVERS, lakeRadiusAt, accountPosition, groundCover, mountainFactor, terrainHeight } from "@/three/layout";
@@ -69,7 +70,7 @@ export function Minimap() {
   const mode = useTerritoryStore((s) => s.mode);
   const introDone = useTerritoryStore((s) => s.introDone);
   const isCompact = useTerritoryStore((s) => s.isCompact);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const activeAccountId = useTerritoryStore((s) => s.activeAccountId);
   const enterAccount = useTerritoryStore((s) => s.enterAccount);
   const flyTo = useTerritoryStore((s) => s.flyTo);
@@ -142,6 +143,7 @@ export function Minimap() {
           initial="hidden"
           animate="shown"
           exit="hidden"
+          data-under="corner"
           className={`absolute bottom-5 z-30 flex ${mode === "account" ? "left-4" : "right-4 justify-end"}`}
         >
           <GlassMorph

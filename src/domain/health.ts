@@ -45,6 +45,11 @@ export const HEALTH_HEX: Record<HealthBand, string> = {
   withering: "#b8674a",
 };
 
+/** The same colours for small words: lifted toward paper so they read over the glass. Dots, bars and big figures keep HEALTH_HEX. */
+export function healthInk(band: HealthBand): string {
+  return `color-mix(in srgb, ${HEALTH_HEX[band]} 62%, #f2eee5)`;
+}
+
 export function healthBand(score: number): HealthBand {
   if (score >= 72) return "thriving";
   if (score >= 55) return "healthy";

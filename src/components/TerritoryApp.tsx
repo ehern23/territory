@@ -9,6 +9,7 @@ import { AccountPanel } from "./AccountPanel";
 import { AccountRail } from "./AccountRail";
 import { Notices } from "./Notices";
 import { Loader } from "./Loader";
+import { Cosmos } from "./Cosmos";
 import { IntroTitle } from "./IntroTitle";
 import { DemoMovie } from "./demo/DemoMovie";
 import { Minimap } from "./Minimap";
@@ -18,13 +19,17 @@ import { PerfHud } from "./PerfHud";
 import { useUiStore } from "@/store/useUiStore";
 import { useGlassGlare } from "./glass/Glass";
 import { SellerOnboarding } from "./onboarding/SellerOnboarding";
-import { applySellerDeepLink, flushPendingResearch, openedFromDeepLink, restoreSeller } from "./onboarding/seller";
-import { hasOnboarded, loadViewerName } from "@/store/persistence";
+import { applySellerDeepLink, flushPendingResearch, restoreSeller } from "./onboarding/seller";
+import { loadViewerName } from "@/store/persistence";
 import { glassLook } from "./glass/glassLook";
 import { SoundDirector } from "@/audio/SoundDirector";
 import { useGenesisStore } from "@/store/useGenesisStore";
 import { IntelDirector } from "@/intel/IntelDirector";
 import { Connections } from "./Connections";
+import { CommandBar } from "./command/CommandBar";
+import { Arrival, beginArrival } from "./guide/Arrival";
+import { Day, DayPill } from "./guide/Day";
+import { guided, useGuided } from "@/store/useGuideStore";
 
 const Scene = dynamic(() => import("@/three/Scene").then((m) => m.Scene), { ssr: false });
 
@@ -36,7 +41,7 @@ export function TerritoryApp() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       const s = useTerritoryStore.getState();
-      if (s.demo.active) return;
+      if (guided()) return;
       if (s.mode === "account") {
         if (s.selectedProspectId || s.selectedOpportunityId || s.focusTeamId || s.focusBusinessUnitId) {
           s.clearSelection();
@@ -83,23 +88,28 @@ export function TerritoryApp() {
       <PerfHud />
       <PanelKeys />
       <SellerOnboarding />
+      <DayPill />
+      <Day />
+      <Arrival />
       <DemoMovie />
       <Notices />
       <SoundDirector />
       <IntelDirector />
       <Connections />
+      <CommandBar />
       <Loader />
+      <Cosmos />
     </div>
   );
 }
 
 /**
- * Seller lifecycle: restore the remembered seller, offer onboarding once the
- * establishing shot ends on a first visit, and apply researched territories
- * that arrived while the user was inside an account.
+ * Seller lifecycle: restore the remembered seller, hand a first visit to the
+ * falcon (see guide/Arrival), and apply researched territories that arrived
+ * while the user was inside an account or being shown around.
  */
 function useSellerLifecycle() {
-  const introDone = useTerritoryStore((s) => s.introDone);
+  const leading = useGuided();
 
   useEffect(() => {
     useGenesisStore.getState().boot();
@@ -107,19 +117,15 @@ function useSellerLifecycle() {
     useTerritoryStore.getState().setViewerName(loadViewerName(), { persist: false });
     // A `?seller=` link wins over the remembered seller for this visit.
     if (!applySellerDeepLink()) restoreSeller();
+    beginArrival();
     return useTerritoryStore.subscribe((s, prev) => {
       if (s.mode === "forest" && prev.mode !== "forest") flushPendingResearch();
     });
   }, []);
 
   useEffect(() => {
-    if (!introDone || hasOnboarded() || openedFromDeepLink()) return;
-    const t = setTimeout(() => {
-      const s = useTerritoryStore.getState();
-      if (!s.demo.active && !hasOnboarded() && !openedFromDeepLink()) s.setOnboardingOpen(true);
-    }, 900);
-    return () => clearTimeout(t);
-  }, [introDone]);
+    if (!leading) flushPendingResearch();
+  }, [leading]);
 }
 
 /** H folds every panel away (or brings them back); M does the same for the map. */

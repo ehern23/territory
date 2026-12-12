@@ -5,11 +5,12 @@ import { GlassMorph, FoldButton } from "./glass/GlassMorph";
 import { useUiStore } from "@/store/useUiStore";
 import { LensGroup } from "./glass/Lens";
 import { useTerritoryStore, type TerritoryFilter } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { IntelStatus } from "./IntelStatus";
 import { FILTER_LABEL, matchesFilter, summarize, useAccountViews } from "@/store/selectors";
 import { formatMoney } from "@/domain/commercial";
-import { HEALTH_HEX, healthBand } from "@/domain/health";
+import { HEALTH_HEX, healthBand, healthInk } from "@/domain/health";
 import { CountUp } from "./CountUp";
 
 /**
@@ -25,7 +26,7 @@ export function TerritoryPanel() {
   const introDone = useTerritoryStore((s) => s.introDone);
   const overviewOpen = useTerritoryStore((s) => s.overviewOpen);
   const setOverviewOpen = useTerritoryStore((s) => s.setOverviewOpen);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   // On phones the onboarding card needs the screen to itself.
   const onboardingOpen = useTerritoryStore((s) => s.onboardingOpen);
   const reduce = useReducedMotion();
@@ -42,7 +43,7 @@ export function TerritoryPanel() {
   const bubble = (
     <>
       <span className="dot" style={{ background: HEALTH_HEX[band] }} aria-hidden />
-      <span className="num font-semibold" style={{ color: HEALTH_HEX[band] }}>
+      <span className="num font-semibold" style={{ color: healthInk(band) }}>
         {sum.health}
       </span>
       <span className="text-paper-80">Territory</span>
@@ -56,6 +57,7 @@ export function TerritoryPanel() {
         {visible && !demoActive && !onboardingOpen && (
           <motion.div
             key="territory-sheet"
+            data-under="side"
             // The sheet slides; the glass inside fades itself (GLASS_PRESENCE).
             variants={{ hidden: { y: 40 }, shown: { y: 0 } }}
             initial={reduce ? false : "hidden"}
@@ -113,6 +115,7 @@ export function TerritoryPanel() {
           initial={reduce ? false : "hidden"}
           animate="shown"
           exit="hidden"
+          data-under="side"
           className="absolute left-4 top-[76px] z-30 max-h-[calc(100%-170px)] flex"
         >
           <GlassMorph
@@ -156,8 +159,8 @@ function Summary({ compact = false }: { compact?: boolean }) {
         <HealthStrip />
       </div>
       <div className={`grid ${compact ? "grid-cols-3" : "grid-cols-2"} gap-x-4 gap-y-3`}>
-        <Kpi label="Open pipeline" value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
-        <Kpi label="Needs attention" value={`${s.attention} of ${s.accounts}`} sub="accounts cooling" warn={s.attention > 0} />
+        <Kpi label={compact ? "Pipeline" : "Open pipeline"} value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
+        <Kpi label={compact ? "Attention" : "Needs attention"} value={`${s.attention} of ${s.accounts}`} sub="accounts cooling" warn={s.attention > 0} />
         <Kpi label="Active opps" value={<CountUp value={s.activeOpportunities} />} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
         {!compact && <Kpi label="Accounts" value={<CountUp value={s.accounts} />} sub="strategic book" />}
       </div>
@@ -222,7 +225,7 @@ function Filters() {
               onClick={() => setFilter(f)}
             >
               {FILTER_LABEL[f]}
-              <span className="num opacity-60">{n}</span>
+              <span className="num opacity-90">{n}</span>
             </button>
           );
         })}

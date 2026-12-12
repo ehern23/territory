@@ -5,14 +5,19 @@ import { GENESIS_SECONDS } from "./timeline";
 /**
  * The camera through the genesis: one unbroken move.
  *
- * It starts high over white space looking almost straight down, so the plates
- * read as a map being assembled; drops toward the ranges for the eruption;
+ * It starts high over the sea looking almost straight down, already
+ * falling (it carries on the prologue's fall from space), so the plates
+ * read as a map being assembled under the water and the ranges break its
+ * surface below; drops toward the ranges for the eruption;
  * comes to rest a few metres above the first glade while flowers and grass
  * come up around it; lifts out as the saplings rise; and finishes on the
  * app's own establishing move (the hero frame of the flagship, then the
  * crane up to the overview). The last key is the overview itself, so the film
  * ends exactly where the app rests.
  */
+
+/** How fast the film's camera is already falling as it opens, in octaves (natural log of distance) per second. */
+export const GENESIS_FALL = -0.22;
 
 export interface Pose {
   target: THREE.Vector3;
@@ -43,7 +48,7 @@ export function genesisKeys({ overview, hero, flagship }: GenesisShots): CameraK
   const glade = flagship.clone().add(off);
   glade.y = terrainHeight(glade.x, glade.z) + 1.0;
   return [
-    { t: 0, target: centre, distance: 4300, polar: 0.32, azimuth: end + 0.3 },
+    { t: 0, target: centre, distance: 6000, polar: 0.3, azimuth: end + 0.3 },
     { t: 5.6, target: centre, distance: 3000, polar: 0.6, azimuth: end + 0.16 },
     { t: 10.2, target: new THREE.Vector3(centre.x, 150, centre.z - 330), distance: 1740, polar: 1.13, azimuth: end - 0.08 },
     { t: 14.5, target: glade, distance: 15, polar: 1.37, azimuth: gladeAz },
@@ -58,7 +63,7 @@ export function genesisKeys({ overview, hero, flagship }: GenesisShots): CameraK
  * each key without stopping, yet never overshoots one, so the close-up cannot
  * swing through the ground and the camera dwells naturally at its lowest point.
  */
-function tangents(ts: number[], vs: number[]): number[] {
+function tangents(ts: number[], vs: number[], startSlope = 0): number[] {
   const n = vs.length;
   const s: number[] = [];
   for (let i = 0; i < n - 1; i++) s.push((vs[i + 1] - vs[i]) / (ts[i + 1] - ts[i]));
@@ -69,7 +74,9 @@ function tangents(ts: number[], vs: number[]): number[] {
     const w2 = ts[i + 1] - ts[i] + 2 * (ts[i] - ts[i - 1]);
     m[i] = (w1 + w2) / (w1 / s[i - 1] + w2 / s[i]);
   }
-  // Still at both ends: the film opens at rest and settles into the overview.
+  // Still at the end, where it settles into the overview. It may open already moving (the fall from space
+  // carries on), within the bound that keeps the first leg from overshooting.
+  if (s.length) m[0] = Math.sign(startSlope) === Math.sign(s[0]) ? Math.min(Math.abs(startSlope), 2.9 * Math.abs(s[0])) * Math.sign(s[0]) : 0;
   return m;
 }
 
@@ -94,16 +101,16 @@ export interface GenesisPath {
 export function genesisPath(shots: GenesisShots): GenesisPath {
   const keys = genesisKeys(shots);
   const ts = keys.map((k) => k.t);
-  const channel = (pick: (k: CameraKey) => number) => {
+  const channel = (pick: (k: CameraKey) => number, startSlope = 0) => {
     const vs = keys.map(pick);
-    const ms = tangents(ts, vs);
+    const ms = tangents(ts, vs, startSlope);
     return (t: number) => hermite(ts, vs, ms, t);
   };
   const tx = channel((k) => k.target.x);
   const ty = channel((k) => k.target.y);
   const tz = channel((k) => k.target.z);
   // Distance moves in octaves, so the long drop keeps an even pace.
-  const dist = channel((k) => Math.log(k.distance));
+  const dist = channel((k) => Math.log(k.distance), GENESIS_FALL);
   const polar = channel((k) => k.polar);
   const az = channel((k) => k.azimuth);
   return {

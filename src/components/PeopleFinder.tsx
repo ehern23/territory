@@ -1,6 +1,7 @@
 "use client";
 
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { usePeopleStore } from "@/store/usePeopleStore";
 import type { AccountView } from "@/store/selectors";
 import { addLead, findPeople } from "@/intel/people";
@@ -15,7 +16,7 @@ export function PeopleFinder({ view }: { view: AccountView }) {
   const personas = useTerritoryStore((s) => s.profile.personas);
   const prospectsById = useTerritoryStore((s) => s.prospectsById);
   const selectProspect = useTerritoryStore((s) => s.selectProspect);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   if (demoActive) return null;
   const onMap = (leadId: string) => prospectsById[`${accountId}.web.${leadId}`];
 

@@ -48,7 +48,7 @@ function error(status: number, message: string) {
 
 export async function POST(request: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
-    return error(501, "ICP research is not configured on this deployment. Using the built-in archetype territory.");
+    return error(501, "Company research is switched off here. Using a built-in territory instead.");
   }
 
   let body: { company?: unknown; role?: unknown };

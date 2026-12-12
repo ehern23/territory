@@ -5,8 +5,9 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLiquidGlass } from "./glass/Glass";
 import { LensGroup } from "./glass/Lens";
 import { useTerritoryStore, type PanelTab } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useAccountView, type AccountView } from "@/store/selectors";
-import { HEALTH_HEX, HEALTH_LABEL } from "@/domain/health";
+import { HEALTH_HEX, HEALTH_LABEL, healthInk } from "@/domain/health";
 import { STAGE_BY_MATURITY, TIER_LABEL, formatDaysAgo, formatMoney } from "@/domain/commercial";
 import { MATURITY_LABEL } from "@/domain/opportunity";
 import { STATUS_LABEL } from "@/domain/relationship";
@@ -31,7 +32,7 @@ export function AccountPanel() {
   const mode = useTerritoryStore((s) => s.mode);
   const activeAccountId = useTerritoryStore((s) => s.activeAccountId);
   const isCompact = useTerritoryStore((s) => s.isCompact);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const view = useAccountView(mode === "account" ? activeAccountId : null);
   const reduce = useReducedMotion();
   const asideRef = useRef<HTMLElement>(null);
@@ -52,6 +53,7 @@ export function AccountPanel() {
             animate={{ y: 0, opacity: 1 }}
             exit={reduce ? { opacity: 0 } : { y: 60, opacity: 0 }}
             transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+            data-under="sheet"
             className="glass glass-strong absolute inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-30 max-h-[50vh] flex flex-col overflow-hidden"
             aria-label={`${view.account.name} account intelligence`}
           >
@@ -70,6 +72,7 @@ export function AccountPanel() {
             animate={{ x: 0, opacity: 1 }}
             exit={reduce ? { opacity: 0 } : { x: 24, opacity: 0 }}
             transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}
+            data-under="sheet"
             className="glass absolute right-4 top-4 bottom-4 w-[400px] z-30 flex flex-col overflow-hidden"
             aria-label={`${view.account.name} account intelligence`}
           >
@@ -122,10 +125,10 @@ function PanelBody({ view }: { view: AccountView }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="eyebrow">{account.sector}</div>
-            <h2 className="display text-[26px] mt-1.5">{account.name}</h2>
+            <h2 className="display text-[30px] mt-1.5">{account.name}</h2>
             <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
               <span className="tag">{TIER_LABEL[commercial.tier]}</span>
-              <span className="tag" style={{ color: HEALTH_HEX[health.band] }}>
+              <span className="tag" style={{ color: healthInk(health.band) }}>
                 <span className="dot" style={{ width: 6, height: 6, background: HEALTH_HEX[health.band] }} aria-hidden />
                 {HEALTH_LABEL[health.band]}
               </span>
@@ -161,7 +164,7 @@ function Overview({ view }: { view: AccountView }) {
   const simulateNeglect = useTerritoryStore((s) => s.simulateNeglect);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
   const selectProspect = useTerritoryStore((s) => s.selectProspect);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const { account, commercial, health, pipeline, opportunities, keyPeople, next } = view;
   const live = opportunities.filter((o) => o.maturity);
 
@@ -321,7 +324,7 @@ function Figure({ label, value, sub, warn }: { label: string; value: React.React
       <span className="eyebrow truncate">{label}</span>
       <span className="num text-[18px] font-semibold leading-tight mt-1 truncate">{value}</span>
       {sub && (
-        <span className="text-[11px] truncate mt-0.5" style={{ color: warn ? "var(--color-risk)" : "var(--color-paper-40)" }}>
+        <span className="text-[11px] truncate mt-0.5" style={{ color: warn ? healthInk("at-risk") : "var(--color-paper-40)" }}>
           {sub}
         </span>
       )}

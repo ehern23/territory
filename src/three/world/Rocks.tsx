@@ -7,6 +7,7 @@ import { useTexture } from "@react-three/drei";
 import { genesis } from "../genesis/genesisState";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { createRng, seededRng } from "@/lib/random";
+import { overCave } from "../falcon/lair";
 import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
 import {
   GLADE_RADIUS,
@@ -89,7 +90,9 @@ function placeRocks(count: number): Placement[][] {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rng.gauss() * 0.15, rng.range(0, Math.PI * 2), rng.gauss() * 0.15));
     const sc = new THREE.Vector3(s * rng.range(0.9, 1.5), s * rng.range(0.6, 1.1), s * rng.range(0.9, 1.4));
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, terrainHeight(x, z) - s * 0.35, z), q, sc);
-    out[rng.int(0, 2)].push({ matrix: m });
+    const set = rng.int(0, 2);
+    // Not on the roof of the messenger's cave (decided after the dice, so every other rock keeps its place).
+    if (!overCave(x, z)) out[set].push({ matrix: m });
   };
   // River banks: clusters of rocks, some in the water; boulders choke the falls.
   for (const river of RIVERS) {
@@ -159,7 +162,7 @@ function placeLogs(count: number) {
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r - 120;
     const c = groundCover(x, z);
-    if (c.water > 0.05 || c.trees < 0.3 || nearGlade(x, z, GLADE_RADIUS * 1.1)) continue;
+    if (c.water > 0.05 || c.trees < 0.3 || nearGlade(x, z, GLADE_RADIUS * 1.1) || overCave(x, z)) continue;
     const len = rng.range(7, 16);
     const rad = rng.range(0.9, 1.6);
     const yaw = rng.range(0, Math.PI * 2);

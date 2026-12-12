@@ -3,27 +3,14 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
-import { useSkyStore } from "@/store/useSkyStore";
+import { useGuideStore } from "@/store/useGuideStore";
+import { teaser } from "@/domain/day";
+import { Said } from "./guide/Said";
+import { useWaiting } from "@/store/useWaiting";
 import { DEFAULT_PROFILE } from "@/data/profiles";
 import { useGenesisStore } from "@/store/useGenesisStore";
-import { BEATS } from "@/three/genesis/timeline";
+import { greeting } from "@/domain/greeting";
 import { genesisDom } from "@/three/genesis/GenesisDirector";
-
-/**
- * A line that follows the viewer's own clock, and the sky they are actually
- * looking at: the line about gold light only appears while the sun is low,
- * not for the whole evening.
- */
-function skyLine(hours: number, sky: string) {
-  if (sky === "Northern lights") return "The northern lights are out over your territory tonight.";
-  if (sky === "Night" || sky === "Before dawn") {
-    return hours >= 3 && hours < 9 ? "Up before the sun. The forest is still asleep." : "Working late. The forest is asleep, but your pipeline isn't.";
-  }
-  if (sky === "Sunrise" || sky === "Early morning") return "Good morning. Your territory is waking up.";
-  if (sky === "Golden hour" || sky === "Sunset") return "Good evening. The light is going gold over your accounts.";
-  if (hours < 12) return "Good morning. The forest is up before you.";
-  return "Good afternoon. Here is how the day is growing.";
-}
 
 const SHADOW_H = "0 2px 30px rgba(6,10,8,0.45)";
 const SHADOW_P = "0 1px 16px rgba(6,10,8,0.5)";
@@ -35,11 +22,12 @@ const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eig
 const WELCOME_MS = 5200;
 
 /**
- * The words over the opening. While the genesis builds the territory, one
- * short line at a time says what is happening; as the account trees rise the
- * greeting takes over, says hello and introduces the platform, and is gone
- * the moment the camera settles. After onboarding it comes back briefly to
- * say the new territory is ready.
+ * The words around the opening. The film itself is wordless; as the account
+ * trees rise, someone coming back is greeted the way Claude or ChatGPT would
+ * ("Good morning, Sam", "Hello, night owl"), with the one thing worth knowing
+ * today if there is one (a first visit is welcomed by the guide instead,
+ * after the film). After a change of seller it comes back briefly to say the
+ * new territory is ready.
  */
 export function IntroTitle() {
   const introDone = useTerritoryStore((s) => s.introDone);
@@ -52,8 +40,8 @@ export function IntroTitle() {
   const beat = useGenesisStore((s) => s.beat);
   const paper = useGenesisStore((s) => s.paper);
   const filming = useGenesisStore((s) => s.running && s.mode === "full");
-  const hours = useSkyStore((s) => s.readout.hours);
-  const skyLabel = useSkyStore((s) => s.readout.label);
+  // The visitor's own clock, read once: the greeting doesn't change under them.
+  const [now] = useState(() => new Date());
 
   const [welcoming, setWelcoming] = useState(0);
   useEffect(() => {
@@ -63,14 +51,15 @@ export function IntroTitle() {
     return () => clearTimeout(t);
   }, [welcomeNonce]);
 
+  const firstVisit = useGuideStore((s) => s.stage === "arrival");
+  const news = teaser(useWaiting());
   const arriving = beat === "greeting" && !introDone;
-  const line = introDone || !beat || beat === "greeting" ? null : (BEATS.find((b) => b.id === beat)?.line ?? null);
   return (
     <>
     {filming && !introDone && (
       <>
         {/* How far through the film we are: a hairline, so nobody wonders how long this lasts. */}
-        <div className={`genesis-progress ${paper ? "is-ink" : ""}`} aria-hidden>
+        <div className="genesis-progress" aria-hidden>
           <span
             ref={(el) => {
               genesisDom.bar = el;
@@ -88,68 +77,16 @@ export function IntroTitle() {
         )}
       </>
     )}
+    {/* Someone coming back: hello, and the one thing worth knowing. A first visit is met by the falcon (guide/Arrival). */}
+    <AnimatePresence>
+      {arriving && !firstVisit && (
+        <motion.div key="hello" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7, ease: EASE }} className="absolute inset-0 z-20 pointer-events-none">
+          <Said id="hello" label="Greeting" line={greeting(now, name)} sub={news ?? undefined} />
+        </motion.div>
+      )}
+    </AnimatePresence>
     <AnimatePresence mode="wait">
-      {line ? (
-        <motion.div
-          key={`beat-${beat}`}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.55, ease: EASE }}
-          className={`genesis-caption ${paper ? "is-ink" : ""} absolute inset-x-0 bottom-[17%] md:bottom-[12%] z-20 flex flex-col items-center text-center pointer-events-none px-6`}
-          role="status"
-        >
-          <p className="display text-[24px] md:text-[38px] leading-[1.1] max-w-[720px]">{line}</p>
-        </motion.div>
-      ) : arriving ? (
-        <motion.div
-          key="intro-title"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 1.0, delay: 0.15, ease: EASE }}
-          // Low in the frame: the establishing shot keeps the flagship and the sky above it.
-          className="absolute inset-x-0 bottom-[17%] md:bottom-[11%] z-20 flex flex-col items-center text-center pointer-events-none px-6"
-        >
-          <span
-            className="eyebrow px-3 py-1.5 rounded-full"
-            style={{ color: "var(--color-paper)", background: "rgba(13,16,14,0.42)", backdropFilter: "blur(8px)" }}
-          >
-            Your accounts are ready
-          </span>
-          <h1 className="display text-[34px] md:text-[56px] leading-[1.05] mt-4" style={{ textShadow: SHADOW_H }}>
-            {name ? (
-              <>
-                Hey {name},<br />
-                welcome to your territory.
-              </>
-            ) : (
-              "Welcome to your territory."
-            )}
-          </h1>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 1.1, delay: 0.9 }}
-            className="text-[15px] md:text-[17px] text-paper-80 mt-4 max-w-[600px] leading-relaxed"
-            style={{ textShadow: SHADOW_P }}
-          >
-            I&rsquo;m Territory. I grow your book of business into a forest, one tree for every account. Height is
-            potential, the canopy is engagement health, and fruit is pipeline.
-          </motion.p>
-          {skyLabel !== "" && (
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 1.1, delay: 2.2 }}
-              className="text-[12.5px] md:text-[13px] text-paper-60 mt-3"
-              style={{ textShadow: SHADOW_P }}
-            >
-              {skyLine(hours, skyLabel)}
-            </motion.p>
-          )}
-        </motion.div>
-      ) : welcoming && introDone ? (
+      {welcoming && introDone ? (
         <motion.div
           key={`welcome-${welcoming}`}
           initial={{ opacity: 0, y: 10 }}
@@ -167,7 +104,7 @@ export function IntroTitle() {
             Selling for {company}
           </span>
           )}
-          <h2 className="display text-[30px] md:text-[46px] leading-[1.08] mt-3 first:mt-0" style={{ textShadow: SHADOW_H }}>
+          <h2 className="display text-[34px] md:text-[52px] leading-[1.08] mt-3 first:mt-0" style={{ textShadow: SHADOW_H }}>
             {name ? `Hey ${name}, your accounts are ready.` : "Your accounts are ready."}
           </h2>
           <p className="text-[14px] md:text-[15px] text-paper-80 mt-3 max-w-[520px]" style={{ textShadow: SHADOW_P }}>

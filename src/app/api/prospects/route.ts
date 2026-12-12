@@ -30,7 +30,7 @@ const Body = z.object({
 });
 
 export async function POST(request: Request) {
-  if (!exaConfigured()) return Response.json({ error: "People search is not configured on this deployment." }, { status: 501 });
+  if (!exaConfigured()) return Response.json({ error: "People search is switched off in this demo." }, { status: 501 });
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await request.json());

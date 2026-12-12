@@ -7,8 +7,10 @@ import * as THREE from "three";
  * toward the mountains.
  *
  * The maths is the standard low-precision solar model (declination from the
- * day of the year, hour angle from local solar time) and a mean-phase moon.
- * It is accurate to a degree or two, which is far more than the eye needs.
+ * day of the year, hour angle from local solar time) and a moon on its own
+ * orbit: ahead of the sun along the ecliptic by its age, up to five degrees
+ * off it. It is accurate to a degree or two, which is far more than the eye
+ * needs, and it needs no network.
  */
 
 export const LATITUDE_DEG = 38;
@@ -59,10 +61,23 @@ export function moonIllumination(age: number) {
  */
 export const SEASON_DAY: number | null = 265;
 
+/**
+ * The moon that belongs to that season: the harvest moon, full on 26 September
+ * 2026. It rises in the east within half an hour of sunset, is highest around
+ * midnight and sets in the west after sunrise. Kept for the same reason as the
+ * season: with the real date, a week each month had a thin crescent chasing
+ * the sun over the ridge and a black sky after it. Its age counts up through
+ * the night as the real one's does; the day turns over at noon, when it is
+ * far below the horizon.
+ */
+export function harvestMoonAge(solarHours: number) {
+  return SYNODIC_DAYS / 2 + (((solarHours - 12) % 24) + 24) % 24 / 24;
+}
+
 export function clockFromDate(date: Date, hoursOverride?: number): SkyClock {
   const clockHours = hoursOverride ?? date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
   const solar = (((clockHours - dstOffsetHours(date)) % 24) + 24) % 24;
-  return { dayOfYear: SEASON_DAY ?? dayOfYear(date), solarHours: solar, moonAge: moonAge(date) };
+  return { dayOfYear: SEASON_DAY ?? dayOfYear(date), solarHours: solar, moonAge: SEASON_DAY === null ? moonAge(date) : harvestMoonAge(solar) };
 }
 
 /** Elevation and azimuth (from north, clockwise) in radians. */
@@ -82,6 +97,20 @@ export function directionFrom(elevation: number, azimuth: number, out = new THRE
 
 export function sunDeclination(day: number) {
   return -23.44 * DEG * Math.cos(((Math.PI * 2) / 365) * (day + 10));
+}
+
+const OBLIQUITY = 23.44 * DEG;
+const MOON_TILT = 5.145 * DEG;
+/** Where the moon's path crosses the sun's, going north, in September 2026. */
+const MOON_NODE = 328 * DEG;
+
+/** Right ascension and declination of a point on the ecliptic sky. */
+function equatorial(longitude: number, latitude: number) {
+  const sinDec = Math.sin(latitude) * Math.cos(OBLIQUITY) + Math.cos(latitude) * Math.sin(OBLIQUITY) * Math.sin(longitude);
+  return {
+    ra: Math.atan2(Math.sin(longitude) * Math.cos(OBLIQUITY) - Math.tan(latitude) * Math.sin(OBLIQUITY), Math.cos(longitude)),
+    dec: Math.asin(sinDec),
+  };
 }
 
 export interface Celestial {
@@ -109,12 +138,13 @@ export function celestial(clock: SkyClock, out?: Celestial): Celestial {
   directionFrom(s.elevation, s.azimuth, o.sun);
   o.sunElevation = s.elevation;
 
-  // The moon trails the sun by its age: new moon rides with the sun, full
-  // moon rises at sunset. A full moon sits opposite the sun in declination.
+  // The moon has gone round ahead of the sun by its age: a new moon rides with
+  // the sun, a full moon stands opposite it and so rises as it sets.
   const phase = clock.moonAge / SYNODIC_DAYS;
-  const moonHour = hourAngle - phase * Math.PI * 2;
-  const moonDec = -dec * Math.cos(phase * Math.PI * 2) + 5.1 * DEG * Math.sin(phase * Math.PI * 4);
-  const m = horizontalPosition(moonDec, moonHour);
+  const sunLongitude = ((Math.PI * 2) / 365) * (clock.dayOfYear - 80);
+  const moonLongitude = sunLongitude + phase * Math.PI * 2;
+  const moon = equatorial(moonLongitude, MOON_TILT * Math.sin(moonLongitude - MOON_NODE));
+  const m = horizontalPosition(moon.dec, hourAngle + equatorial(sunLongitude, 0).ra - moon.ra);
   directionFrom(m.elevation, m.azimuth, o.moon);
   o.moonElevation = m.elevation;
   o.moonIllumination = moonIllumination(clock.moonAge);

@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLiquidGlass } from "../glass/Glass";
 import { LensGroup } from "../glass/Lens";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { ARCHETYPE_LABEL, DEFAULT_PROFILE, FEATURED, classifySeller, findPreset } from "@/data/profiles";
 import { ROLE_LABEL, type SellerRole } from "@/domain/profile";
 import { chooseCompany, choosePreset, closeOnboarding, skipOnboarding } from "./seller";
@@ -22,7 +23,7 @@ const STATIC_BUILD = process.env.NEXT_PUBLIC_TERRITORY_STATIC === "1";
 export function SellerOnboarding() {
   const open = useTerritoryStore((s) => s.onboardingOpen);
   const introDone = useTerritoryStore((s) => s.introDone);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const mode = useTerritoryStore((s) => s.mode);
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const isTouch = useTerritoryStore((s) => s.isTouch);
@@ -111,7 +112,7 @@ export function SellerOnboarding() {
               <span className="eyebrow" style={{ color: "var(--color-accent)" }}>
                 {isDefault ? "Make it your territory" : `Selling for ${profile.company} · ${profile.role}`}
               </span>
-              <h2 id="seller-onboarding-title" className={`display ${isCompact ? "text-[22px]" : "text-[26px]"} mt-2`}>
+              <h2 id="seller-onboarding-title" className={`display ${isCompact ? "text-[26px]" : "text-[31px]"} mt-2`}>
                 Where do you sell?
               </h2>
             </div>

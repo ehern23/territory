@@ -99,9 +99,9 @@ async function run(profileId: string, focus: string, signal: AbortSignal, fresh 
       // Not configured here: the territory runs on its demo signals.
       const s = useIntelStore.getState();
       if (!Object.values(s.byAccount).some((a) => a.status === "live")) {
-        s.setSource("demo", "Live intelligence isn't configured on this deployment.");
+        s.setSource("demo", "live web research is switched off");
       }
-      s.setAccounts(Object.fromEntries([...batch, ...remaining].map((a) => [a.id, { status: "failed", signals: [], error: "Not configured" } satisfies AccountIntel])));
+      s.setAccounts(Object.fromEntries([...batch, ...remaining].map((a) => [a.id, { status: "failed", signals: [], error: "switched off" } satisfies AccountIntel])));
       return;
     }
     if (res?.status === 429 && rateLimitRetries > 0) {

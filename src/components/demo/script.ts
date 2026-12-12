@@ -1,27 +1,34 @@
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { CAVE_ARRIVAL_S } from "@/three/falcon/lair";
 import type { AccountView, TerritorySummary } from "@/store/selectors";
-import type { Prospect } from "@/domain/types";
 import { STAGE_BY_MATURITY, formatMoney } from "@/domain/commercial";
-import { HEALTH_HEX, HEALTH_LABEL } from "@/domain/health";
+import { HEALTH_HEX } from "@/domain/health";
+import { followUpDraft, type Draft } from "@/domain/letter";
+import { planTour, type TourPlan } from "@/domain/tour";
+import type { FalconFlight } from "@/store/useFalconStore";
+import { useTourStore } from "@/store/useTourStore";
+import { useTrustStore } from "@/store/useTrustStore";
 
 /**
- * The demo film: eleven scenes, about eighty seconds, no presenter needed.
+ * The guided tour: ten scenes, about eighty seconds, led by the falcon.
  *
- * It teaches the forest's vocabulary one idea at a time on a single tree
- * (an account is a tree, height is potential, branches are business units,
- * the canopy is health, fruit is pipeline), shows the forest answering what
- * happens in the business (silence, a meeting, a wider deal, a signal), then
- * pulls back and hands the territory over.
+ * It teaches the forest's vocabulary one idea at a time (an account is a
+ * tree, height is potential, branches are business units, leaves are the
+ * relationship, fruit is pipeline), and shows what Territory does with a
+ * seller's day: it finds the account going quiet, has the letter written,
+ * waits for a yes, delivers it, and keeps a receipt. Two scenes ask the
+ * viewer something and wait for the answer.
  *
- * Each scene is data: what the camera does, what the caption says, and at
- * most one timed `cue` that changes the territory while the viewer watches.
- * Jumping to any scene replays the story from a clean territory, so the film
- * reads the same however it is scrubbed. The viewer's own data is set aside
- * when the film starts and put back when it ends (see the store).
+ * Each scene is data: where the camera goes, where the falcon flies, what is
+ * said, and at most one timed `cue` that changes the territory while the
+ * viewer watches. Jumping to any scene replays the story from a clean
+ * territory, so it reads the same however it is scrubbed. The viewer's own
+ * data is set aside when the tour starts and is back before the last scene,
+ * so the tour ends on the forest they are about to use, already in their
+ * hands (see the store).
  *
- * The story follows whichever seller is active: the flagship account is the
- * territory's first account, the live limb is its first business unit with an
- * opportunity, and the expansion is its forming (latent) opportunity.
+ * The story follows whichever seller is active: the tree it opens on is the
+ * territory's first account, and `domain/tour.ts` picks the rest.
  */
 
 /** Who and what the film focuses on, derived from the active territory. */
@@ -38,6 +45,8 @@ export interface DemoPlan {
   expansionOppId: string | null;
   expansionUnitName: string;
   unitCount: number;
+  /** The quiet account, the ripening deal and the follow-ups; null only for a territory with nobody in it. */
+  tour: TourPlan | null;
 }
 
 /** The five ideas the film teaches, in the order it teaches them. */
@@ -45,22 +54,31 @@ export type KeyId = "tree" | "height" | "branches" | "canopy" | "fruit";
 export const MOVIE_KEY: { id: KeyId; sign: string; means: string }[] = [
   { id: "tree", sign: "Tree", means: "an account" },
   { id: "height", sign: "Height", means: "its potential" },
-  { id: "branches", sign: "Branches", means: "business units" },
-  { id: "canopy", sign: "Canopy", means: "relationship health" },
-  { id: "fruit", sign: "Fruit", means: "pipeline" },
+  { id: "branches", sign: "Branches", means: "parts of the company" },
+  { id: "canopy", sign: "Leaves", means: "the relationship" },
+  { id: "fruit", sign: "Fruit", means: "a deal" },
 ];
 
 /**
  * Where the camera is in a scene, described by its subject rather than by
  * coordinates; `three/movieShots.ts` turns it into a pose for the real forest.
  * `turn` swings the view round its subject (radians), `close` scales the
- * distance (below 1 is nearer).
+ * distance (below 1 is nearer). `aside` leaves room for a letter or a list
+ * beside the words.
  */
 export type MovieFrame =
-  | { on: "territory"; turn?: number; close?: number }
-  | { on: "tree"; accountId: string; part: "whole" | "rise" | "crown"; turn?: number; close?: number }
+  | { on: "territory"; turn?: number; close?: number; aside?: boolean }
+  | { on: "tree"; accountId: string; part: "whole" | "rise" | "crown"; turn?: number; close?: number; aside?: boolean }
   | { on: "limb"; accountId: string; unitId: string | null; turn?: number; close?: number }
-  | { on: "fruit"; accountId: string; opportunityId: string | null; close?: number };
+  | { on: "fruit"; accountId: string; opportunityId: string | null; close?: number }
+  /** The messenger, on the branch (or beside the crown) where it brings a letter for this unit. */
+  | { on: "landing"; accountId: string; unitId: string | null; turn?: number; close?: number; aside?: boolean }
+  /**
+   * In the messenger's cave on the cliff, looking out past it over the valley
+   * (a little toward this tree, if given). `outside`: the same line of sight
+   * from that many metres out in the open air, where a move into the cave begins.
+   */
+  | { on: "lookout"; toward?: string | null; turn?: number; close?: number; outside?: number };
 
 /** One continuous move: the camera travels from `from` to `to` over the scene. */
 export interface MovieShot {
@@ -75,17 +93,19 @@ export interface MovieContext {
   /** The account with the least potential, for contrast with the flagship. */
   smallest: AccountView | undefined;
   plan: DemoPlan;
-  /** The stakeholder most recently met at the flagship, if any. */
-  lastMeeting: Prospect | null;
-  /** The newest signal on the flagship's dormant unit, once one has arrived. */
-  signalTitle: string | null;
+  /** The quiet account, live. */
+  quiet: AccountView | undefined;
+  /** The account whose deal ripens, live. */
+  ripening: AccountView | undefined;
+  approved: boolean | null;
+  trusted: boolean | null;
   /** Touch screens are tapped, not clicked. */
   touch: boolean;
 }
 
 export interface MovieCaption {
   line: string;
-  sub: string;
+  sub?: string;
 }
 
 /** A live number shown beside the caption; it counts when the territory changes. */
@@ -99,12 +119,18 @@ export interface MovieStat {
 
 export interface MovieScene {
   id: string;
-  /** How long the scene runs. The last scene holds until the viewer acts. */
+  /** How long the scene runs. A scene that asks something then waits for the answer. */
   seconds: number;
-  /** Small label above the caption. */
+  /** Its name on the timeline. */
   kicker: string;
+  /** What the viewer is asked, if anything. */
+  asks?: "letter" | "trust";
+  /** List what was sent. */
+  receipts?: boolean;
   /** Name the business units at the limb tips (wide screens only). */
   limbLabels?: boolean;
+  /** Show the accounts' names over their trees. */
+  treeLabels?: boolean;
   /** The idea this scene adds to the key, if any. */
   teaches?: KeyId;
   caption: (c: MovieContext) => MovieCaption;
@@ -112,6 +138,8 @@ export interface MovieScene {
   after?: (c: MovieContext) => MovieCaption;
   stats?: (c: MovieContext) => MovieStat[];
   shot: (plan: DemoPlan) => MovieShot;
+  /** Where the falcon goes. */
+  fly: (plan: DemoPlan, c: MovieContext) => FalconFlight;
   /** Set the stage: runs the moment the scene starts. */
   enter: (plan: DemoPlan) => void;
   /** The moment the forest changes, `at` seconds into the scene. */
@@ -130,9 +158,10 @@ const EMPTY_PLAN: DemoPlan = {
   expansionOppId: null,
   expansionUnitName: "",
   unitCount: 0,
+  tour: null,
 };
 
-export function demoPlan(s: Pick<ReturnType<typeof S>, "accounts"> = S()): DemoPlan {
+export function demoPlan(s: Pick<ReturnType<typeof S>, "accounts" | "commercial"> = S()): DemoPlan {
   const account = s.accounts[0];
   if (!account) return EMPTY_PLAN;
   const branch = account.businessUnits.find((bu) => account.opportunities.some((o) => o.businessUnitId === bu.id)) ?? account.businessUnits[0];
@@ -149,88 +178,117 @@ export function demoPlan(s: Pick<ReturnType<typeof S>, "accounts"> = S()): DemoP
     expansionOppId: expansion?.id ?? null,
     expansionUnitName: expansionUnit?.name ?? branch?.name ?? "",
     unitCount: account.businessUnits.length,
+    tour: tourFor(s),
   };
 }
 
-/** "VP, Engineer's Platform & Experience" → "VP of Engineer's Platform & Experience". */
-export function spokenTitle(title: string): string {
-  return title.replace(", ", " of ");
+const tours = new WeakMap<object, TourPlan | null>();
+/** Worked out once per territory. */
+function tourFor(s: Pick<ReturnType<typeof S>, "accounts" | "commercial">): TourPlan | null {
+  if (!tours.has(s.accounts)) tours.set(s.accounts, planTour({ accounts: s.accounts }, s.commercial));
+  return tours.get(s.accounts) ?? null;
+}
+
+/** The letter the tour shows: Claude's when there is one for this seller, else the built-in one. */
+export function tourDraft(plan: TourPlan): Draft {
+  const t = useTourStore.getState();
+  if (t.draft && t.draftFor === S().profile.id) return t.draft;
+  return followUpDraft(plan.rescue);
 }
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-function countWord(n: number, capital = false) {
+export function countWord(n: number, capital = false) {
   const w = NUMBER_WORDS[n] ?? String(n);
   return capital ? w.charAt(0).toUpperCase() + w.slice(1) : w;
 }
 const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
 
-/** The expansion opportunity's live state on the flagship. */
-function expansion(c: MovieContext) {
-  const opp = c.focus?.opportunities.find((o) => o.opportunity.id === c.plan.expansionOppId);
-  const value = c.plan.expansionOppId ? (c.focus?.commercial.dealValues[c.plan.expansionOppId] ?? 0) : 0;
-  return { stage: opp?.maturity ? STAGE_BY_MATURITY[opp.maturity] : null, value };
+const tree = (accountId: string, part: "whole" | "rise" | "crown", turn: number, close: number, aside = false): MovieFrame => ({ on: "tree", accountId, part, turn, close, aside });
+
+/** Someone on this account has answered: the leaves come back. */
+function replied(accountId: string, prospectId: string) {
+  useTerritoryStore.setState((s) => {
+    const p = s.prospectsById[prospectId];
+    return {
+      daysSince: { ...s.daysSince, [accountId]: 0 },
+      prospectsById: p ? { ...s.prospectsById, [prospectId]: { ...p, relationshipStatus: "meeting" } } : s.prospectsById,
+    };
+  });
 }
 
-const health = (c: MovieContext): MovieStat[] =>
-  c.focus ? [{ label: "Health", value: c.focus.health.score, format: "number", tone: HEALTH_HEX[c.focus.health.band] }] : [];
+/** Everyone on the deal has been met, and it moves on. */
+function ripen(plan: DemoPlan) {
+  const deal = plan.tour?.deal;
+  if (!deal) return;
+  useTerritoryStore.setState((s) => {
+    const prospectsById = { ...s.prospectsById };
+    for (const id of s.opportunitiesById[deal.dealId]?.stakeholderIds ?? []) {
+      if (prospectsById[id]) prospectsById[id] = { ...prospectsById[id], latent: false, relationshipStatus: "meeting" };
+    }
+    return { prospectsById, daysSince: { ...s.daysSince, [deal.accountId]: 0 } };
+  });
+  S().pulseAccount(deal.accountId, "fruit");
+}
 
-/** How long the account is left alone in the film. */
-export const QUIET_DAYS = 75;
+/** The week's follow-ups, without the letter if the viewer kept it back: a receipt is only ever for something they said yes to. */
+export function sentThisWeek(plan: DemoPlan, approved: boolean | null): TourPlan["sent"] {
+  const sent = plan.tour?.sent ?? [];
+  return approved === false ? sent.filter((s) => s.accountId !== plan.tour?.rescue.accountId) : sent;
+}
+
+/** A week of follow-ups: everyone written to has heard from the seller, and some have answered. */
+function weekOfFollowUps(plan: DemoPlan) {
+  for (const s of sentThisWeek(plan, useTourStore.getState().approved)) {
+    if (s.replied) replied(s.accountId, s.contact.id);
+    else useTerritoryStore.setState((st) => ({ daysSince: { ...st.daysSince, [s.accountId]: 3 } }));
+    S().pulseAccount(s.accountId, "growth");
+  }
+}
+
+const open = (accountId: string | undefined) => {
+  if (accountId && (S().activeAccountId !== accountId || S().mode !== "account")) S().enterAccount(accountId);
+  S().focusBusinessUnit(null);
+};
+const wide = () => {
+  S().returnToForest();
+  useTerritoryStore.setState({ filter: "all" });
+};
+
+/** The tree a scene is about, or the flagship in a territory too small to have a story. */
+const quietId = (p: DemoPlan) => p.tour?.rescue.accountId ?? p.focusId;
+const dealId = (p: DemoPlan) => p.tour?.deal.accountId ?? p.focusId;
 
 export const MOVIE_SCENES: MovieScene[] = [
   {
     id: "territory",
-    seconds: 6.5,
-    kicker: "A sales territory",
-    caption: ({ summary }) => ({
-      line: "This forest is a sales territory.",
-      sub: `${countWord(summary.accounts, true)} ${plural(summary.accounts, "account")} and ${formatMoney(summary.potential)} a year of potential, grown instead of listed. Here is how to read it.`,
-    }),
-    shot: () => ({ from: { on: "territory", turn: -0.22, close: 0.86 }, to: { on: "territory", turn: -0.06 } }),
-    enter: () => {
-      S().returnToForest();
-      useTerritoryStore.setState({ filter: "all" });
-    },
-  },
-  {
-    id: "tree",
-    seconds: 6.5,
-    kicker: "Tree",
+    seconds: 7,
+    treeLabels: true,
+    kicker: "Your accounts",
     teaches: "tree",
-    caption: ({ plan }) => ({
-      line: "Every tree is an account.",
-      sub: `This one is ${plan.focusName}. Everything about the tree comes from what is happening in the account.`,
+    caption: ({ summary }) => ({
+      line: "These are your accounts.",
+      sub: `Every tree is a company you sell to. There are ${countWord(summary.accounts)}, worth up to ${formatMoney(summary.potential)} a year between them.`,
     }),
-    shot: (p) => ({
-      from: { on: "tree", accountId: p.focusId, part: "whole", turn: -0.3, close: 1.12 },
-      to: { on: "tree", accountId: p.focusId, part: "whole", turn: 0.05 },
-    }),
-    enter: (p) => S().enterAccount(p.focusId),
+    shot: () => ({ from: { on: "territory", turn: -0.16, close: 0.94 }, to: { on: "territory", turn: -0.04, close: 0.84 } }),
+    fly: () => ({ to: { at: "soar", accountId: null }, seconds: 5.5 }),
+    enter: wide,
   },
   {
     id: "height",
-    seconds: 7.5,
+    seconds: 8,
     kicker: "Height",
     teaches: "height",
-    caption: ({ focus, smallest, plan }) => {
-      const tall = focus ? formatMoney(focus.commercial.potentialArr) : "";
-      const contrast =
-        smallest && smallest.account.id !== plan.focusId
-          ? ` ${smallest.account.name}, at ${formatMoney(smallest.commercial.potentialArr)}, is the shortest.`
-          : "";
-      return {
-        line: "Height is how much the account could be worth.",
-        sub: `${plan.focusName} could be worth ${tall} a year, so it is the tallest tree here.${contrast}`,
-      };
-    },
-    stats: ({ focus }) => (focus ? [{ label: "Potential a year", value: focus.commercial.potentialArr, format: "money" }] : []),
-    shot: (p) => ({
-      from: { on: "tree", accountId: p.focusId, part: "rise", turn: 0.1, close: 0.8 },
-      to: { on: "tree", accountId: p.focusId, part: "whole", turn: 0.42, close: 1.28 },
+    caption: ({ focus, smallest, plan }) => ({
+      line: "The taller the tree, the bigger the account.",
+      sub: focus
+        ? `${plan.focusName} could be worth ${formatMoney(focus.commercial.potentialArr)} a year.${
+            smallest && smallest.account.id !== plan.focusId ? ` ${smallest.account.name}, the shortest here, could be worth ${formatMoney(smallest.commercial.potentialArr)}.` : ""
+          }`
+        : undefined,
     }),
-    enter: (p) => {
-      if (S().activeAccountId !== p.focusId) S().enterAccount(p.focusId);
-    },
+    shot: (p) => ({ from: tree(p.focusId, "rise", -0.3, 1), to: tree(p.focusId, "whole", 0.12, 1.14) }),
+    fly: (p) => ({ to: { at: "tree", accountId: p.focusId }, seconds: 4.2 }),
+    enter: (p) => open(p.focusId),
   },
   {
     id: "branches",
@@ -240,178 +298,180 @@ export const MOVIE_SCENES: MovieScene[] = [
     limbLabels: true,
     caption: ({ plan }) => ({
       line: "Each main branch is a part of the company.",
-      sub: `${plan.focusName} has ${countWord(plan.unitCount)} business ${plural(plan.unitCount, "unit")}, so its tree has ${countWord(plan.unitCount)} main ${plural(plan.unitCount, "branch", "branches")}.`,
+      sub: `${plan.focusName} has ${countWord(plan.unitCount)}.`,
     }),
     after: ({ plan }) => ({
-      line: `${plan.branchUnitName} is where the conversation is live.`,
+      line: `${plan.branchUnitName} is the fullest.`,
       sub: plan.dormantUnitName
-        ? `It is the fullest branch. ${plan.dormantUnitName} is bare: nobody is working it yet.`
-        : "It is the fullest branch. Thinner branches are parts of the company nobody is working yet.",
+        ? `It is where you have people talking. ${plan.dormantUnitName} is bare because nobody has called there yet.`
+        : "It is where you have people talking. A thin branch is a part of the company nobody has called yet.",
     }),
     shot: (p) => ({
-      from: { on: "tree", accountId: p.focusId, part: "crown", turn: 0.5, close: 1.15 },
-      to: { on: "limb", accountId: p.focusId, unitId: p.branchUnitId, close: 1.25 },
+      from: tree(p.focusId, "crown", 0.4, 1.2),
+      to: { on: "limb", accountId: p.focusId, unitId: p.branchUnitId, close: 1.4 },
     }),
-    enter: (p) => {
-      if (S().activeAccountId !== p.focusId) S().enterAccount(p.focusId);
-      S().focusBusinessUnit(null);
-    },
-    cue: { at: 3.4, run: (p) => S().focusBusinessUnit(p.branchUnitId) },
+    fly: (p) => ({ to: { at: "limb", accountId: p.focusId, unitId: p.branchUnitId }, seconds: 3.4 }),
+    enter: (p) => open(p.focusId),
+    cue: { at: 3.2, run: (p) => S().focusBusinessUnit(p.branchUnitId) },
   },
   {
-    id: "canopy",
-    seconds: 6,
-    kicker: "Canopy",
+    id: "quiet",
+    seconds: 9,
+    kicker: "Leaves",
     teaches: "canopy",
-    caption: ({ focus }) => ({
-      line: "The canopy is the health of the relationship.",
-      sub: `Full and green means people are talking to you. Right now this account is ${focus ? HEALTH_LABEL[focus.health.band].toLowerCase() : "healthy"}.`,
-    }),
-    stats: health,
-    shot: (p) => ({
-      from: { on: "tree", accountId: p.focusId, part: "crown", turn: -0.35, close: 1.1 },
-      to: { on: "tree", accountId: p.focusId, part: "crown", turn: -0.12, close: 0.95 },
-    }),
-    enter: () => S().focusBusinessUnit(null),
-  },
-  {
-    id: "cold",
-    seconds: 9,
-    kicker: "Going cold",
     caption: () => ({
-      line: "Now stop calling.",
-      sub: `No emails and no meetings for ${QUIET_DAYS} days.`,
+      line: "The leaves show the relationship.",
+      sub: "When people are talking to you, a tree is full and green.",
     }),
-    after: ({ focus }) => ({
-      line: "The account goes cold, and you can see it.",
-      sub: `The leaves turn to autumn colours and thin out. Health is down to ${focus?.health.score ?? 0}, long before a forecast would say so.`,
-    }),
-    stats: (c) => [...(c.focus ? [{ label: "Days since a touch", value: c.focus.daysSince, format: "days" as const }] : []), ...health(c)],
-    shot: (p) => ({
-      from: { on: "tree", accountId: p.focusId, part: "crown", turn: -0.12, close: 0.95 },
-      to: { on: "tree", accountId: p.focusId, part: "whole", turn: 0.3, close: 0.92 },
-    }),
-    enter: () => S().focusBusinessUnit(null),
-    cue: { at: 2.4, run: (p) => S().simulateNeglect(p.focusId, QUIET_DAYS) },
-  },
-  {
-    id: "meeting",
-    seconds: 9,
-    kicker: "One meeting",
-    caption: () => ({
-      line: "Then one conversation changes it.",
-      sub: "A senior stakeholder agrees to meet.",
-    }),
-    after: (c) => {
-      const who = c.lastMeeting ? `${c.lastMeeting.name}, ${spokenTitle(c.lastMeeting.title)}, takes the meeting.` : "The meeting happens.";
-      const { value } = expansion(c);
-      return {
-        line: "The canopy fills back in.",
-        sub: `${who} A new ${formatMoney(value)} deal buds on the ${c.plan.expansionUnitName} branch.`,
-      };
+    after: ({ plan }) => {
+      const r = plan.tour?.rescue;
+      return r
+        ? { line: `${r.accountName} has gone quiet.`, sub: `You last spoke to ${r.contact.first} ${r.days} days ago, and it shows.` }
+        : { line: "When nobody calls, the leaves turn.", sub: "You can see it happen from across the valley." };
     },
-    stats: health,
-    shot: (p) => ({
-      from: { on: "tree", accountId: p.focusId, part: "whole", turn: 0.3, close: 0.92 },
-      to: { on: "fruit", accountId: p.focusId, opportunityId: p.expansionOppId, close: 2.4 },
-    }),
-    enter: () => S().focusBusinessUnit(null),
-    cue: { at: 2.6, run: (p) => S().runActivity(p.focusId, "exec-meeting") },
+    shot: (p) => ({ from: tree(quietId(p), "whole", -0.3, 1.16), to: tree(quietId(p), "crown", 0.05, 1.2) }),
+    fly: (p) => ({ to: { at: "tree", accountId: quietId(p) }, seconds: 4.4 }),
+    enter: (p) => open(quietId(p)),
+    cue: { at: 4, run: (p) => S().pulseAccount(quietId(p), "wither") },
   },
   {
-    id: "fruit",
-    seconds: 9,
-    kicker: "Fruit",
-    teaches: "fruit",
-    caption: () => ({
-      line: "Fruit is pipeline.",
-      sub: "Each fruit is a deal. A new one starts small and green.",
-    }),
-    after: (c) => {
-      const { stage } = expansion(c);
-      return {
-        line: "As the deal matures, the fruit ripens.",
-        sub: `Two more stakeholders join${stage ? `, the deal moves to ${stage},` : ""} and the fruit grows and warms in colour.`,
-      };
-    },
-    stats: ({ focus }) => (focus ? [{ label: "Open pipeline", value: focus.pipeline.open, format: "money" }] : []),
-    shot: (p) => ({
-      from: { on: "fruit", accountId: p.focusId, opportunityId: p.expansionOppId, close: 1.6 },
-      to: { on: "fruit", accountId: p.focusId, opportunityId: p.expansionOppId, close: 1 },
-    }),
-    enter: () => S().focusBusinessUnit(null),
-    cue: { at: 3, run: (p) => S().runActivity(p.focusId, "multithread") },
-  },
-  {
-    id: "signal",
+    id: "letter",
     seconds: 8,
-    kicker: "Signals",
-    limbLabels: true,
-    caption: ({ plan }) => ({
-      line: "The forest listens to the outside world too.",
-      sub: plan.dormantUnitName ? `${plan.dormantUnitName} has been bare all this time.` : "News about an account reaches its tree.",
-    }),
-    after: ({ plan, signalTitle }) => ({
-      line: plan.dormantUnitName ? "A signal arrives, and the bare branch buds." : "A signal arrives, and the tree answers.",
-      sub: signalTitle ? `${signalTitle.replace(/[.!?]+$/, "")}. A reason to start a conversation there.` : "A reason to start a conversation there.",
-    }),
+    kicker: "The letter",
+    asks: "letter",
+    caption: ({ plan }) => ({ line: plan.tour ? `I’ve written to ${plan.tour.rescue.contact.first} for you.` : "I’ve written the note for you." }),
+    // It brings the letter to the tree itself, and waits on a branch with it while the viewer decides.
+    shot: (p) => ({ from: tree(quietId(p), "whole", 0.08, 1.08, true), to: { on: "landing", accountId: quietId(p), unitId: null, close: 1.5, aside: true } }),
+    fly: (p) => ({ to: { at: "tree", accountId: quietId(p) }, seconds: 3.4, letter: true }),
+    enter: (p) => open(quietId(p)),
+  },
+  {
+    id: "sent",
+    seconds: 9,
+    kicker: "Delivered",
+    caption: ({ plan, approved }) => {
+      const r = plan.tour?.rescue;
+      if (approved === false) return { line: "Then it waits.", sub: "Nothing goes out unless you say so." };
+      return { line: `On its way${r ? ` to ${r.contact.first}` : ""}.`, sub: r ? `Straight to the branch where ${r.contact.first} works.` : undefined };
+    },
+    after: ({ plan, approved }) => {
+      const r = plan.tour?.rescue;
+      if (approved === false) return { line: "Then it waits.", sub: "Nothing goes out unless you say so." };
+      return { line: "And the leaves come back.", sub: r ? `${r.contact.first} replied. One note, and ${r.accountName} is healthy again.` : "One note was enough." };
+    },
+    stats: ({ quiet, approved }) => (quiet && approved !== false ? [{ label: "Health", value: quiet.health.score, format: "number", tone: HEALTH_HEX[quiet.health.band] }] : []),
+    // Sent: in to where it lands, with the leaves coming back round it. Kept: the tree as it is.
     shot: (p) => ({
-      from: { on: "limb", accountId: p.focusId, unitId: p.dormantUnitId, close: 1.7, turn: -0.25 },
-      to: { on: "limb", accountId: p.focusId, unitId: p.dormantUnitId, close: 1.1 },
+      from: tree(quietId(p), "whole", 0.2, 1),
+      to:
+        p.tour && useTourStore.getState().approved !== false
+          ? { on: "landing", accountId: quietId(p), unitId: p.tour.rescue.contact.unitId ?? null, close: 2.3 }
+          : tree(quietId(p), "crown", 0.42, 1.12),
     }),
-    enter: (p) => S().focusBusinessUnit(p.dormantUnitId),
+    fly: (p, c) =>
+      c.approved === false
+        ? { to: { at: "tree", accountId: quietId(p) }, seconds: 3.8 }
+        : { to: { at: "limb", accountId: quietId(p), unitId: p.tour?.rescue.contact.unitId ?? null }, seconds: 3.8, letter: true },
+    enter: (p) => open(quietId(p)),
     cue: {
-      at: 2.6,
+      at: 4,
       run: (p) => {
-        if (p.dormantUnitId) S().simulateTrigger(p.dormantUnitId);
+        if (useTourStore.getState().approved === false || !p.tour) return;
+        replied(p.tour.rescue.accountId, p.tour.rescue.contact.id);
+        S().pulseAccount(p.tour.rescue.accountId, "growth");
       },
     },
   },
   {
-    id: "forest",
+    id: "fruit",
     seconds: 8.5,
-    kicker: "The whole territory",
-    caption: () => ({
-      line: "Step back, and you can read all of it at once.",
-      sub: "Tall trees are the big accounts. Green ones are healthy. Fruit is money in play.",
+    kicker: "Fruit",
+    teaches: "fruit",
+    caption: ({ plan }) => ({
+      line: "Every fruit is a deal.",
+      sub: plan.tour ? `This one is with ${plan.tour.deal.accountName}, for ${formatMoney(plan.tour.deal.value)}.` : "Each fruit is one deal in your pipeline.",
     }),
-    after: ({ summary }) => {
-      const first = summary.priorities.slice(0, 2).map((p) => p.accountName);
-      if (summary.attention === 0) return { line: "Nothing here needs rescuing today.", sub: "When an account goes quiet, its tree is the first thing to show it." };
+    after: ({ ripening, plan }) => {
+      const opp = ripening?.opportunities.find((o) => o.opportunity.id === plan.tour?.deal.dealId);
+      const stage = opp?.maturity ? STAGE_BY_MATURITY[opp.maturity] : null;
+      return { line: "It ripens as the deal moves forward.", sub: stage ? `Everyone who needed to meet you has. It is now in ${stage}.` : "Ripe fruit is ready to pick." };
+    },
+    shot: (p) => ({
+      from: { on: "fruit", accountId: dealId(p), opportunityId: p.tour?.deal.dealId ?? p.expansionOppId, close: 2.1 },
+      to: { on: "fruit", accountId: dealId(p), opportunityId: p.tour?.deal.dealId ?? p.expansionOppId, close: 1.2 },
+    }),
+    // On a branch beside the fruit, keeping an eye on it.
+    fly: (p) => ({ to: { at: "fruit", accountId: dealId(p), dealId: p.tour?.deal.dealId ?? p.expansionOppId }, seconds: 4, eyes: "forest" }),
+    enter: (p) => open(dealId(p)),
+    cue: { at: 3.6, run: ripen },
+  },
+  {
+    id: "trust",
+    seconds: 7,
+    kicker: "Trust",
+    asks: "trust",
+    caption: () => ({ line: "Want me to handle follow-ups like that one?", sub: "Only to people you already know, and you’ll see every one." }),
+    // Up to its lookout on the cliff, with the whole territory below, to ask.
+    shot: () => ({ from: { on: "lookout", outside: 170 }, to: { on: "lookout" } }),
+    // It comes in after the camera, so it never crosses the lens.
+    fly: () => ({ to: { at: "lookout" }, seconds: CAVE_ARRIVAL_S }),
+    enter: wide,
+  },
+  {
+    id: "receipts",
+    seconds: 8.5,
+    kicker: "Receipts",
+    receipts: true,
+    caption: ({ plan, trusted, approved }) => {
+      const n = sentThisWeek(plan, approved).length;
       return {
-        line: `${countWord(summary.attention, true)} ${plural(summary.attention, "account is", "accounts are")} going quiet.`,
-        sub: `The rest of the forest dims so they stand out. ${first.join(" and ")} ${plural(first.length, "needs", "need")} you first.`,
+        line: trusted === false ? "Then I’ll keep asking." : "Then it’s already done.",
+        sub: `${countWord(n, true)} ${plural(n, "follow-up", "follow-ups")} this week${trusted === false ? ", each with your yes" : ""}.`,
       };
     },
-    shot: () => ({ from: { on: "territory", turn: 0.3, close: 0.7 }, to: { on: "territory", turn: 0.12, close: 0.96 } }),
-    enter: () => {
-      S().returnToForest();
-      useTerritoryStore.setState({ filter: "all" });
+    after: ({ plan, trusted, approved }) => {
+      const back = sentThisWeek(plan, approved).filter((s) => s.replied).length;
+      return {
+        line: trusted === false ? "Then I’ll keep asking." : "Then it’s already done.",
+        sub: back ? `${countWord(back, true)} ${plural(back, "person has", "people have")} written back, and you can see where.` : "Every one has a receipt.",
+      };
     },
-    cue: { at: 3.2, run: () => useTerritoryStore.setState({ filter: "attention" }) },
+    shot: () => ({ from: { on: "territory", turn: 0.2, close: 0.86, aside: true }, to: { on: "territory", turn: 0.3, close: 0.8, aside: true } }),
+    fly: () => ({ to: { at: "soar", accountId: null }, seconds: 4 }),
+    enter: wide,
+    cue: { at: 2.6, run: weekOfFollowUps },
   },
   {
     id: "yours",
-    seconds: 6,
-    kicker: "Your turn",
-    caption: ({ touch }) => ({
-      line: "Now you can read the forest.",
-      sub: `The territory is back exactly as you left it. ${touch ? "Tap" : "Click"} any tree to open its account.`,
-    }),
-    shot: () => ({ from: { on: "territory", turn: 0.12, close: 0.96 }, to: { on: "territory" } }),
+    seconds: 8,
+    treeLabels: true,
+    kicker: "Your day",
+    caption: ({ summary }) => {
+      const first = summary.priorities.slice(0, 2).map((p) => p.accountName);
+      if (summary.attention === 0) return { line: "Nothing needs you today.", sub: "When an account goes quiet, its tree is the first to show it." };
+      return {
+        line: `${countWord(summary.attention, true)} ${plural(summary.attention, "account needs", "accounts need")} you today.`,
+        sub: summary.attention > 1 && first.length > 1 ? `${first.join(" and ")} first.` : `${first[0]}. The rest are fine.`,
+      };
+    },
+    shot: () => ({ from: { on: "territory", turn: 0.22, close: 0.8 }, to: { on: "territory", turn: 0.02, close: 1 } }),
+    fly: (_p, { summary }) => {
+      const first = summary.priorities[0]?.accountId;
+      return { to: first ? { at: "tree", accountId: first } : { at: "soar", accountId: null } };
+    },
     enter: () => {
       S().returnToForest();
-      // The story is over: the viewer's own territory comes back before they take over.
+      // The story is over: the viewer's own territory is back before they take over.
       S().restoreDemoData();
-      useTerritoryStore.setState({ filter: "all" });
+      useTerritoryStore.setState({ filter: "attention" });
     },
   },
 ];
 
 export const LAST_SCENE = MOVIE_SCENES.length - 1;
 
-/** Running time, in seconds, up to the last scene (which holds). */
-export const MOVIE_SECONDS = MOVIE_SCENES.slice(0, LAST_SCENE).reduce((sum, s) => sum + s.seconds, 0);
+/** Running time, in seconds, not counting however long the viewer takes to answer. */
+export const MOVIE_SECONDS = MOVIE_SCENES.reduce((sum, s) => sum + s.seconds, 0);
 
 /** The ideas taught by the end of scene `step`. */
 export function taughtBy(step: number): KeyId[] {
@@ -427,7 +487,10 @@ export function applyDemoStep(step: number) {
   const target = Math.max(0, Math.min(LAST_SCENE, step));
   const s = S();
   if (s.demo.active) s.rewindDemo();
-  else s.startDemo();
+  else {
+    s.startDemo();
+    useTourStore.setState({ approved: null, trusted: null });
+  }
   const plan = demoPlan();
   for (let i = 0; i < target; i++) {
     MOVIE_SCENES[i].enter(plan);
@@ -437,6 +500,17 @@ export function applyDemoStep(step: number) {
   useTerritoryStore.setState({ notices: [], pulses: [], reactivations: [] });
   MOVIE_SCENES[target].enter(plan);
   useTerritoryStore.setState({ demo: { active: true, step: target }, demoPaused: false });
+}
+
+/** The viewer's answer to the scene on screen. */
+export function answerTour(yes: boolean) {
+  const asks = MOVIE_SCENES[S().demo.step]?.asks;
+  if (!S().demo.active || !asks) return;
+  useTourStore.setState(asks === "letter" ? { approved: yes } : { trusted: yes });
+  // This yes is meant: it holds for the seller's own day too (and can be taken back there).
+  if (asks === "trust" && yes) useTrustStore.getState().handle("follow-up", true);
+  useTerritoryStore.setState({ demoPaused: false });
+  advanceDemo();
 }
 
 /** Move on from a scene whose cue has already played, without replaying the story. */
@@ -450,38 +524,25 @@ export function advanceDemo() {
 
 /** Everything a caption can talk about, read from the live territory. */
 export function movieContext(
-  s: Pick<ReturnType<typeof S>, "accounts" | "activities" | "prospectsById" | "signals" | "isTouch">,
+  s: Pick<ReturnType<typeof S>, "accounts" | "commercial" | "isTouch">,
   views: AccountView[],
   summary: TerritorySummary,
+  answers: { approved: boolean | null; trusted: boolean | null } = { approved: null, trusted: null },
 ): MovieContext {
   const plan = demoPlan(s);
   const smallest = views.reduce<AccountView | undefined>(
     (min, v) => (!min || v.commercial.potentialArr < min.commercial.potentialArr ? v : min),
     undefined,
   );
-  let signalTitle: string | null = null;
-  if (plan.dormantUnitId) {
-    for (const sig of s.signals) if (sig.businessUnitId === plan.dormantUnitId && sig.id.includes(".sig.reactivation-")) signalTitle = sig.title;
-  }
+  const view = (id: string | undefined) => views.find((v) => v.account.id === id);
   return {
     summary,
-    focus: views.find((v) => v.account.id === plan.focusId),
+    focus: view(plan.focusId),
     smallest,
     plan,
-    lastMeeting: lastMeetingAt(s, plan.focusId),
-    signalTitle,
+    quiet: view(plan.tour?.rescue.accountId),
+    ripening: view(plan.tour?.deal.accountId),
+    ...answers,
     touch: s.isTouch,
   };
-}
-
-/** The stakeholder most recently met at an account, from the activity log. */
-export function lastMeetingAt(
-  s: Pick<ReturnType<typeof S>, "activities" | "prospectsById">,
-  accountId: string,
-): Prospect | null {
-  for (let i = s.activities.length - 1; i >= 0; i--) {
-    const a = s.activities[i];
-    if (a.accountId === accountId && a.kind === "meeting" && a.prospectId) return s.prospectsById[a.prospectId] ?? null;
-  }
-  return null;
 }

@@ -33,6 +33,7 @@ function warp(u: number) {
 const GENESIS_PARS = /* glsl */ `
 uniform vec4 uGenEarth;
 uniform vec4 uGenLife;
+uniform vec3 uGenSea;
 varying vec2 vGenRest;
 varying vec2 vGenPlate;
 ${GEN_PLATE_GLSL}
@@ -169,6 +170,7 @@ export function Terrain() {
       uGenLife: genesisUniforms.uGenLife,
       uGenVolcano: genesisUniforms.uGenVolcano,
       uGenOrigin: genesisUniforms.uGenOrigin,
+      uGenSea: genesisUniforms.uGenSea,
       uGenTime: floraGlobals.uTime,
     };
     m.onBeforeCompile = (shader) => {
@@ -187,7 +189,7 @@ export function Terrain() {
             // A triangle whose corners sit on different plates is dropped (see the fragment shader).
             vGenPlate = vec2(pl.x, pl.x * pl.x);
             genShift = genPlateShift(pl.x, uGenEarth.x);
-            // The ranges go up in turn round the ring, not all at once.
+            // The ranges go up in turn round the ring, not all at once (genesisGroundY is the same in script).
             float turn = 0.5 + 0.5 * sin(atan(position.x, position.z + 120.0) * 2.0 + 0.7);
             float wait = turn * 0.55 + 0.45 * (0.5 + 0.5 * sin(position.x * 0.0043 + 1.0) * sin(position.z * 0.0037 + 2.0));
             float e = clamp(uGenEarth.y * 1.7 - wait * 0.7, 0.0, 1.0);
@@ -195,7 +197,8 @@ export function Terrain() {
             objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), objectNormal, genRise));
           }`,
         )
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y *= genRise;\ntransformed.xz += genShift;")
+        // Relief grows from a near-flat sea floor, and the whole block rises from below the sea.
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y = transformed.y * max(genRise, uGenLife.w > 0.5 ? 0.03 : 1.0) - uGenSea.x;\ntransformed.xz += genShift;")
         .replace(
           "#include <worldpos_vertex>",
           `#include <worldpos_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
@@ -316,7 +319,9 @@ export function Terrain() {
               float soilAmt = smoothstep(0.0, 0.22, uGenEarth.w * 1.5 - clamp(vd / 2600.0, 0.0, 1.0) * 0.9 - fbm(0.006, vec2(9.0)) * 0.35);
               float lifeAmt = smoothstep(0.0, 0.25, uGenLife.x * 1.6 - clamp(distance(xz, uGenOrigin) / 2400.0, 0.0, 1.0) * 0.9 - fbm(0.012, vec2(6.0)) * 0.45);
               if (lifeAmt < 0.999) {
-                vec3 crust = mix(vec3(0.47, 0.43, 0.4), vec3(0.67, 0.63, 0.57), fbm(0.021, vec2(5.0))) * (0.82 + 0.36 * grain);
+                // New crust is basalt, fresh from the sea floor: dark grey, rusting in patches where it weathers.
+                vec3 crust = mix(vec3(0.17, 0.165, 0.16), vec3(0.3, 0.28, 0.26), fbm(0.021, vec2(5.0))) * (0.82 + 0.36 * grain);
+                crust = mix(crust, vec3(0.34, 0.22, 0.15), smoothstep(0.6, 0.8, fbm(0.011, vec2(8.0))) * 0.45);
                 vec3 soil = mix(vec3(0.13, 0.1, 0.08), vec3(0.25, 0.18, 0.12), fbm(0.03, vec2(2.0))) * (0.8 + 0.4 * grain);
                 col = mix(mix(crust, soil, soilAmt), col, lifeAmt);
               }
@@ -361,7 +366,7 @@ export function Terrain() {
           `,
         );
     };
-    m.customProgramCacheKey = () => "territory-terrain-v10";
+    m.customProgramCacheKey = () => "territory-terrain-v11";
     return m;
   }, [tex, maps]);
 

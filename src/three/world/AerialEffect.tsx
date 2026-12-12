@@ -74,8 +74,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // Squared falloff: the valley stays clear and the haze gathers on the ranges.
   float haze = 1.0 - exp(-pow(dist * uHaze, 2.0));
   // Thin haze over nearby forest is far dimmer than the open sky; only the
-  // farthest ridges reach the sky's own brightness.
-  vec3 air = skyGradient(toSky) * mix(0.5, 1.0, haze);
+  // farthest ridges reach the sky's own brightness. A low sun lights the air
+  // itself: the haze glows instead of dulling to brown.
+  float sunY = normalize(uSunDir).y;
+  float lowSun = (1.0 - smoothstep(0.1, 0.5, sunY)) * smoothstep(-0.02, 0.12, sunY);
+  vec3 air = skyGradient(toSky) * mix(mix(0.5, 0.85, lowSun), 1.0, haze);
   col = mix(col, air, haze);
 
   // Valley mist: density falls off exponentially with height, integrated
@@ -102,7 +105,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     // The eye also adapts: lift the ground so the forest keeps its shapes.
     col *= 1.0 + 1.1 * uNight;
     float l = dot(col, vec3(0.25, 0.6, 0.15));
-    col = mix(col, l * vec3(0.62, 0.82, 1.3), uNight * 0.62);
+    // Only in the dim: a lantern, or anything that glows, is bright enough to keep its colour.
+    col = mix(col, l * vec3(0.62, 0.82, 1.3), uNight * 0.62 * (1.0 - smoothstep(0.3, 0.75, max(col.r, max(col.g, col.b)))));
   }
 
   outputColor = vec4(col, 1.0);

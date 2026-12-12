@@ -37,6 +37,11 @@ export const floraGlobals = {
   /** Sun direction in view space (updated per frame). */
   uSunView: { value: new THREE.Vector3(0, 1, 0) },
   uSunColor: { value: new THREE.Color("#ffd9a8") },
+  /**
+   * What sunlight does to a leaf (see updateSunlitLeaf): how much of the red,
+   * green and blue a lit leaf gives back, relative to its own colour.
+   */
+  uSunlitLeaf: { value: new THREE.Vector3(1.62, 1.28, 1.02) },
   /** Leaf colour ramp from withered (0) to thriving (1). */
   uPal: {
     value: [
@@ -192,6 +197,7 @@ nonPerturbedNormal = normal;
 const SHARED_FRAGMENT_PARS = /* glsl */ `
 uniform vec3 uSunView;
 uniform vec3 uSunColor;
+uniform vec3 uSunlitLeaf;
 uniform float uDim;
 uniform float uGlow;
 `;
@@ -270,7 +276,13 @@ function bindUniforms(shader: THREE.WebGLProgramParametersWithUniforms, tree: Tr
 export function createFoliageMaterial(
   atlas: THREE.Texture | null,
   tree: TreeUniforms,
-  opts: { translucency?: number; alphaToCoverage?: boolean; lod?: LodFade } = {},
+  opts: {
+    translucency?: number;
+    alphaToCoverage?: boolean;
+    lod?: LodFade;
+    /** How far sunlight turns the lit leaves toward gold, 0-1. Lower on the account trees, whose colour is their health. */
+    sunlit?: number;
+  } = {},
 ) {
   const material = new THREE.MeshStandardMaterial({
     map: atlas,
@@ -282,10 +294,11 @@ export function createFoliageMaterial(
     envMapIntensity: 0.55,
   });
   const translucency = { value: opts.translucency ?? 0.85 };
+  const sunlit = { value: opts.sunlit ?? 1 };
   const atlasSize = { value: new THREE.Vector2(1024, 1024) };
   const lodFade = { value: new THREE.Vector2(opts.lod?.near ?? 0, opts.lod?.far ?? 0) };
   material.onBeforeCompile = (shader) => {
-    bindUniforms(shader, tree, { uTranslucency: translucency, uAtlasSize: atlasSize, uLodFade: lodFade });
+    bindUniforms(shader, tree, { uTranslucency: translucency, uSunlit: sunlit, uAtlasSize: atlasSize, uLodFade: lodFade });
     shader.defines = { ...(shader.defines ?? {}), FLORA_COLOR: "", ...(opts.lod ? { FLORA_LOD: "" } : {}) };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${FOLIAGE_PARS}\n${LOD_PARS_V}`)
@@ -293,7 +306,7 @@ export function createFoliageMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform float uTranslucency;\nuniform vec2 uAtlasSize;\nvarying vec3 vLeafTint;\nvarying float vFocus;`,
+        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform float uTranslucency;\nuniform float uSunlit;\nuniform vec2 uAtlasSize;\nvarying vec3 vLeafTint;\nvarying float vFocus;`,
       )
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${LOD_FRAGMENT}`)
       .replace("#include <alphatest_fragment>", SHARP_ALPHATEST)
@@ -325,13 +338,18 @@ export function createFoliageMaterial(
         {
           vec3 V = normalize(vViewPosition);
           float back = pow(saturate(dot(-V, uSunView)), 3.0);
-          outgoingLight += diffuseColor.rgb * uSunColor * (back * uTranslucency + 0.05);
+          vec3 lit = uSunlit > 0.0 ? mix(vec3(uSunlitLeaf.y), uSunlitLeaf, uSunlit) : vec3(1.0);
+          outgoingLight += reflectedLight.directDiffuse * (lit - 1.0);
+          // Light scatters from leaf to leaf, so the shade inside a crown is
+          // deep green, never black.
+          outgoingLight += reflectedLight.indirectDiffuse * 0.6 * step(0.01, uSunlit);
+          outgoingLight += diffuseColor.rgb * uSunColor * lit * (back * uTranslucency + 0.05);
         }
         ${quietGrade("vFocus")}
         `,
       );
   };
-  material.customProgramCacheKey = () => `flora-foliage-v6${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-foliage-v7${opts.lod ? "-lod" : ""}`;
 
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
@@ -453,6 +471,21 @@ export function createBarkDepthMaterial(tree: TreeUniforms) {
   };
   depth.customProgramCacheKey = () => "flora-bark-depth-v2";
   return depth;
+}
+
+/**
+ * Sunlight on leaves. A leaf is thin: it passes yellow-green and holds back
+ * blue, so the lit side of a crown leans olive while its shade keeps the cool
+ * of the sky. The lower the sun, the more of its light comes through leaves
+ * rather than off them, so crowns brighten and turn gold while bark, rock and
+ * feathers do not. Moonlight changes nothing.
+ */
+const LEAF_HIGH = new THREE.Vector3(1.62, 1.28, 1.02);
+const LEAF_LOW = new THREE.Vector3(4.4, 2.6, 1.8);
+const LEAF_PLAIN = new THREE.Vector3(1, 1, 1);
+
+export function updateSunlitLeaf(sunElevationDeg: number, night: number, out = floraGlobals.uSunlitLeaf.value) {
+  return out.copy(LEAF_LOW).lerp(LEAF_HIGH, THREE.MathUtils.smoothstep(sunElevationDeg, 8, 38)).lerp(LEAF_PLAIN, night);
 }
 
 /** Keep the view-space sun direction current for translucency. */

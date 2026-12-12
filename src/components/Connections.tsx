@@ -70,6 +70,7 @@ export function Connections() {
           <div
             ref={ref}
             className="glass glass-strong pointer-events-auto w-[min(560px,100%)] max-h-[calc(100dvh-96px)] overflow-y-auto p-5 flex flex-col gap-5"
+            data-over="foot side"
             role="dialog"
             aria-label="Connections"
           >

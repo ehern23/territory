@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { LensGroup } from "./glass/Lens";
@@ -17,7 +18,7 @@ export function AccountRail() {
   const filter = useTerritoryStore((s) => s.filter);
   const hovered = useTerritoryStore((s) => s.hoveredAccountId);
   const introDone = useTerritoryStore((s) => s.introDone);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const enterAccount = useTerritoryStore((s) => s.enterAccount);
   const setHovered = useTerritoryStore((s) => s.setHovered);
@@ -38,7 +39,7 @@ export function AccountRail() {
   useLiquidGlass(railRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: show, webgl: { frost: 4 } });
   if (!show) return null;
   return (
-    <nav aria-label="Accounts" className={`absolute bottom-5 left-[372px] z-30 flex justify-center pointer-events-none transition-[right] duration-500 ${mapOpen ? "right-[236px]" : "right-[120px]"}`}>
+    <nav aria-label="Accounts" data-under="foot" className={`absolute bottom-5 left-[372px] z-30 flex justify-center pointer-events-none transition-[right] duration-500 ${mapOpen ? "right-[236px]" : "right-[120px]"}`}>
       <LensGroup ref={railRef} as="ul" radius={999} className="glass glass-pill scroll-x flex items-center gap-0.5 max-w-full pointer-events-auto p-1">
         {views.map((v) => (
           <li key={v.account.id}>

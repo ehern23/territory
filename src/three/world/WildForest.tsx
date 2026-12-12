@@ -11,7 +11,8 @@ import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { getNeedleAtlas } from "./atlases";
 import { createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraGlobals, type LodFade } from "../flora/floraMaterials";
 import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
-import { accountIds, accountPosition, groundCover, mountainFactor, terrainHeight } from "../layout";
+import { accountIds, accountPosition, fbm, groundCover, mountainFactor, terrainHeight } from "../layout";
+import { onLairCliff } from "../falcon/lair";
 import { getAccountTree } from "../flora/accountTrees";
 import { BIOMES, speciesIndex, type Biome } from "../biomes/biomes";
 import { useBiomeStore } from "@/store/useBiomeStore";
@@ -85,7 +86,8 @@ function placeForest(dense: boolean, biome: Biome): TreeInstance[] {
       out.push(makeTree(rng, biome, x, y, z, species, mf));
     }
   }
-  return out;
+  // Left out at the end, so every other tree keeps its place.
+  return out.filter((t) => !onLairCliff(t.x, t.z));
 }
 
 function smoothstep(v: number, a: number, b: number) {
@@ -97,13 +99,20 @@ function makeTree(rng: Rng, biome: Biome, x: number, y: number, z: number, speci
   const sp = biome.species[species];
   const maple = biome.species.findIndex((s) => s.name === "maple");
   const scale = rng.range(0.78, 1.28) * (1 - mf * 0.2);
-  const v = rng.range(0.84, 1.08);
-  const tint = new THREE.Color(sp.tint[0] * v, sp.tint[1] * v, sp.tint[2] * v);
+  // Soil and water change the green from stand to stand: cool and deep in one
+  // hollow, yellower on the next rise. A few hundred metres across.
+  const stand = (fbm(x * 0.0055 + 41, z * 0.0055 - 23, 3) - 0.5) * 2;
+  const own = rng.range(0, 1);
+  const v = (0.8 + own * 0.3) * (1 + stand * 0.16);
+  // Each tree's own lean, from the same draw: another draw would move every tree planted after it.
+  const warmth = stand * 0.22 + ((own * 97.31) % 1 - 0.5) * 0.14;
+  const tint = new THREE.Color(sp.tint[0] * v * (1 + warmth), sp.tint[1] * v * (1 + warmth * 0.25), sp.tint[2] * v * (1 - warmth * 0.8));
   if (sp.kind === "broadleaf") {
-    // A few copper beeches and early-turning crowns break up the green.
-    if (species === maple && rng.chance(0.05)) tint.setRGB(1.15 * v, 0.62 * v, 0.55 * v);
+    // A few copper beeches and warmer crowns break up the green. Kept dark:
+    // bright autumn colour belongs to accounts that are cooling.
+    if (species === maple && rng.chance(0.05)) tint.setRGB(0.95 * v, 0.6 * v, 0.6 * v);
     else if (rng.chance(0.08)) {
-      const warm = rng.range(0.1, 0.28);
+      const warm = rng.range(0.06, 0.18);
       tint.setRGB(tint.r * (1 + warm * 0.8), tint.g * (1 + warm * 0.2), tint.b * (1 - warm));
     }
   }
@@ -152,9 +161,10 @@ function useSpeciesAssets(lod: LodFade, biome: Biome) {
     // A plain alpha cut for the wild forest: the LOD hand-off to impostors is a
     // complementary screen-space dither, which only lines up without coverage.
     const leafLod = createFoliageMaterial(leaf, uniforms, { translucency: 0.6, alphaToCoverage: false, lod });
-    const leafCap = createFoliageMaterial(leaf, uniforms, { translucency: 0.6, alphaToCoverage: false });
+    // Captured in neutral light (sunlit 0): the impostors are relit by the hour.
+    const leafCap = createFoliageMaterial(leaf, uniforms, { translucency: 0.6, alphaToCoverage: false, sunlit: 0 });
     const needleLod = createFoliageMaterial(needle, uniforms, { translucency: 0.3, alphaToCoverage: false, lod });
-    const needleCap = createFoliageMaterial(needle, uniforms, { translucency: 0.3, alphaToCoverage: false });
+    const needleCap = createFoliageMaterial(needle, uniforms, { translucency: 0.3, alphaToCoverage: false, sunlit: 0 });
     return biome.species.map((sp): SpeciesAssets => {
       const shape = sp.shape();
       const geometries = buildTreeGeometries(shape, { lowDetail: true, cardScale: sp.needles ? 1.15 : 1.35 });
@@ -475,6 +485,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
   uniform vec2 uLod;
   uniform vec3 uShadeAmbient;
   uniform vec3 uShadeDirect;
+  uniform vec3 uSunlitLeaf;
   varying vec2 vUv0;
   varying vec2 vUv1;
   varying float vBlend;
@@ -513,10 +524,10 @@ const IMPOSTOR_FRAG = /* glsl */ `
     // by the sky, so a low sun rakes across the whole canopy.
     vec2 p = vec2(vCell.x - 0.5, vCell.y - 0.58) * vec2(2.3, 2.1);
     vec3 n = normalize(vec3(p, sqrt(max(0.08, 1.0 - dot(p, p)))));
-    float direct = clamp(dot(n, normalize(vLightB)) * 0.62 + 0.42, 0.0, 1.0);
+    float direct = clamp(dot(n, normalize(vLightB)) * 0.84 + 0.2, 0.0, 1.0);
     direct *= 1.0 - 0.9 * vShadow;
-    float skyFill = 0.62 + 0.5 * vCell.y;
-    vec3 col = c.rgb * vTint * (uShadeAmbient * skyFill + uShadeDirect * direct * 1.75);
+    float skyFill = 0.75 + 0.65 * vCell.y;
+    vec3 col = c.rgb * vTint * (uShadeAmbient * skyFill + uShadeDirect * uSunlitLeaf * direct * 1.75);
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -594,6 +605,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
         uSun: skyUniforms.uLightDir,
         uShadeAmbient: skyUniforms.uShadeAmbient,
         uShadeDirect: skyUniforms.uShadeDirect,
+        uSunlitLeaf: floraGlobals.uSunlitLeaf,
         uGiant: { value: giants },
         uGenForest: genesisUniforms.uGenForest,
       },

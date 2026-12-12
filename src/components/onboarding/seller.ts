@@ -1,6 +1,7 @@
 import type { AccountSeed, SellerPreset, SellerProfile, SellerRole } from "@/domain/profile";
 import { findPreset, presetById, profileForCompany } from "@/data/profiles";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { guided } from "@/store/useGuideStore";
 import { loadSavedSeller, markOnboarded } from "@/store/persistence";
 
 /**
@@ -49,6 +50,23 @@ export function choosePreset(id: string, role: SellerRole) {
   cancelResearch();
   S().loadProfile({ ...preset.profile, role });
   finishOnboarding(true);
+}
+
+/**
+ * The falcon's "Who do you sell for?": the same choice without the toast and
+ * the welcome line, because the tour that follows says both.
+ */
+export function settleSeller(choice: { preset: string } | { company: string } | null) {
+  cancelResearch();
+  if (choice) {
+    const role = S().profile.role;
+    const preset = "preset" in choice ? presetById(choice.preset) : undefined;
+    const found = preset ? null : profileForCompany("company" in choice ? choice.company.trim() : "", role);
+    const profile = preset ? { ...preset.profile, role } : found!.profile;
+    S().loadProfile(profile, found?.seeds ?? null, { announce: false });
+    if (found && !found.preset) void research(profile.company, role, profile.id);
+  }
+  markOnboarded();
 }
 
 /** "Skip for now": keep the territory on screen, and say hello. */
@@ -117,7 +135,7 @@ export function restoreSeller() {
 /** Apply a researched territory that arrived while the user was inside an account. */
 export function flushPendingResearch() {
   const s = S();
-  if (!pending || s.mode !== "forest" || s.demo.active) return;
+  if (!pending || s.mode !== "forest" || guided()) return;
   const next = pending;
   pending = null;
   if (s.profile.id !== next.profile.id) return;
@@ -160,11 +178,11 @@ async function research(company: string, role: SellerRole, profileId: string) {
       return;
     }
     const s = S();
-    if (s.profile.id !== profileId || s.demo.active) {
+    if (s.profile.id !== profileId) {
       s.setResearch({ status: "idle", company: null });
       return;
     }
-    // Applied now, or as soon as the user is back in the forest view.
+    // Applied now, or as soon as the user is back in the forest view with nobody leading.
     pending = { profile: data.profile, seeds: data.seeds };
     flushPendingResearch();
   } catch {

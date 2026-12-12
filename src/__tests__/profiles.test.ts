@@ -14,6 +14,7 @@ import {
 } from "@/data/profiles";
 import { computeHealth } from "@/domain/health";
 import { evaluateOpportunity } from "@/domain/opportunity";
+import { CUBE_LOGOS } from "@/data/cubeLogos";
 import { companyLogo } from "@/data/logos";
 import type { SellerArchetype } from "@/domain/profile";
 import type { Account } from "@/domain/types";
@@ -34,7 +35,18 @@ describe("curated presets", () => {
     ]);
   });
 
-  it("shows nine of them as cubes, with the white ones apart", () => {
+  it("carries the cubes' logos in the page, so no cube can turn up without one", () => {
+    for (const { profile } of FEATURED) {
+      const logo = companyLogo(profile.company);
+      const inline = "src" in logo ? CUBE_LOGOS[logo.src] : undefined;
+      expect(inline?.uri, profile.company).toMatch(/^data:image\/(webp|svg\+xml);base64,.{200}/);
+      expect(inline?.edge, profile.company).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    // Anthropic's is the clay tile with the dark mark.
+    expect(CUBE_LOGOS["/logos/anthropic.svg"].edge).toBe("#cc9b7a");
+  });
+
+  it("shows nine of them as cubes, with the light ones apart", () => {
     const ids = FEATURED.map((p) => p.profile.id);
     expect([...ids].sort()).toEqual(["anthropic", "baseten", "databricks", "datadog", "exa", "openai", "ramp", "stripe", "vercel"]);
     // Five cubes over four, centred: where each sits, in cube widths.

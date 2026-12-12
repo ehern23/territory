@@ -47,7 +47,7 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
   const uniforms = useMemo(() => createTreeUniforms(stateRef.current.vitality), [stateRef]);
   const bark = useMemo(() => createBarkMaterial(configureBarkMaps(maps), uniforms), [maps, uniforms]);
   const barkDepth = useMemo(() => createBarkDepthMaterial(uniforms), [uniforms]);
-  const foliage = useMemo(() => createFoliageMaterial(getFoliageAtlas(), uniforms), [uniforms]);
+  const foliage = useMemo(() => createFoliageMaterial(getFoliageAtlas(), uniforms, { sunlit: 0.45 }), [uniforms]);
 
   useEffect(
     () => () => {

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
 import { useSkyStore } from "@/store/useSkyStore";
 import { WEATHER_KINDS, WEATHER_LABEL, type WeatherKind } from "@/three/sky/weather";
 import { BIOMES, BIOME_ORDER } from "@/three/biomes/biomes";
@@ -12,6 +13,7 @@ import { AURORA_MODES, useWildlifeStore } from "@/store/useWildlifeStore";
 import { useLiquidGlass } from "./glass/Glass";
 import { LensGroup } from "./glass/Lens";
 import { WildlifePicker } from "./WildlifePicker";
+import { placeSkyPill } from "./skyPlace";
 
 /**
  * The sky over the territory. A quiet pill shows the seller's time of day and
@@ -94,10 +96,45 @@ export function SkyIcon({ weather, night, size = 16 }: { weather: WeatherKind; n
 const DAY_GRADIENT =
   "linear-gradient(90deg, #0b1430 0%, #13204a 18%, #6b5a8a 24%, #f09a6a 27%, #8fb6dc 34%, #5c94d6 50%, #8fb6dc 66%, #f2a060 72%, #7a4f78 76%, #13204a 82%, #0b1430 100%)";
 
+/** Half the opened panel: 340px, as in its width below. */
+const HALF_PANEL = 170;
+/** The territory panel's right edge: 16px in, 340px wide. Reserved even when folded, so the pill doesn't jump as it opens. */
+const FOREST_PANEL_RIGHT = 356;
+
+/** Keep the pill clear of the wordmark and the buttons, whatever they hold. Phones have a row of their own for it. */
+function usePlacement(pill: React.RefObject<HTMLElement | null>, on: boolean, mode: string) {
+  const [place, setPlace] = useState<{ x: number; row: 0 | 1 } | null>(null);
+  useLayoutEffect(() => {
+    if (!on) return;
+    const bar = document.querySelector<HTMLElement>("[data-topbar]");
+    const mark = bar?.querySelector<HTMLElement>("[data-topbar-mark]");
+    const capsule = bar?.querySelector<HTMLElement>("[data-topbar-capsule]");
+    if (!bar || !mark || !capsule) return;
+    const measure = () => {
+      if (!pill.current) return;
+      const b = bar.getBoundingClientRect();
+      const next = placeSkyPill({
+        bar: b,
+        markRight: mark.getBoundingClientRect().right,
+        capsuleLeft: capsule.getBoundingClientRect().left,
+        panelRight: mode === "forest" ? FOREST_PANEL_RIGHT : undefined,
+        pillWidth: pill.current.offsetWidth,
+        halfPanel: HALF_PANEL,
+      });
+      setPlace((was) => (was?.x === next.x && was.row === next.row ? was : next));
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    for (const el of [bar, mark, capsule, pill.current]) if (el) seen.observe(el);
+    return () => seen.disconnect();
+  }, [pill, on, mode]);
+  return on ? place : null;
+}
+
 export function SkyControl() {
   const introDone = useTerritoryStore((s) => s.introDone);
   const isCompact = useTerritoryStore((s) => s.isCompact);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const mode = useTerritoryStore((s) => s.mode);
   const onboarding = useTerritoryStore((s) => s.onboardingOpen);
   const readout = useSkyStore((s) => s.readout);
@@ -148,7 +185,13 @@ export function SkyControl() {
     };
   }, [open, show]);
 
-  const shift = mode === "account" && !isCompact ? "-translate-x-[262px]" : "";
+  // The command bar opens by key, so no click outside has folded this panel yet.
+  const command = useUiStore((s) => s.command);
+  useEffect(() => {
+    if (command) show(false);
+  }, [command, show]);
+
+  const place = usePlacement(pillRef, visible && !isCompact, mode);
 
   return (
     <AnimatePresence>
@@ -160,8 +203,11 @@ export function SkyControl() {
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}
           className={`absolute left-1/2 -translate-x-1/2 z-40 ${isCompact ? "top-[calc(max(14px,env(safe-area-inset-top))+48px)]" : "sky-control-top"}`}
+          data-under={isCompact || place?.row === 1 ? "sky" : undefined}
+          data-row={place?.row}
+          style={place ? { left: place.x } : undefined}
         >
-          <div className={`flex flex-col items-center transition-transform duration-500 ${shift}`}>
+          <div className="flex flex-col items-center">
             <button
               ref={pillRef}
               type="button"
@@ -197,6 +243,7 @@ export function SkyControl() {
                   data-grown={reduce ? "" : undefined}
                   style={{ "--pill-w": `${pillSize.w}px`, "--pill-h": `${pillSize.h}px` } as React.CSSProperties}
                   className="glass glass-strong sky-panel mt-2 p-4 w-[min(340px,calc(100vw-24px))] max-h-[calc(100dvh-140px)] overflow-y-auto overscroll-contain"
+                  data-over="foot"
                   role="dialog"
                   aria-label="Time, weather, forest and wildlife"
                 >

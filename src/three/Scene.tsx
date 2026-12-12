@@ -16,6 +16,7 @@ import { Stream } from "./world/Stream";
 import { Rocks } from "./world/Rocks";
 import { WildForest } from "./world/WildForest";
 import { Wildlife } from "./wildlife/Wildlife";
+import { Messenger } from "./falcon/Messenger";
 import { Effects } from "./world/Effects";
 import { GlassLayer } from "./world/GlassLayer";
 import { Forest } from "./Forest";
@@ -198,6 +199,7 @@ export function Scene() {
         )}
         {!OFF.has("weather") && <Precipitation />}
         <CameraDirector />
+        <Messenger />
         <ExploreController />
       </Suspense>
       {!OFF.has("fx") && <Effects />}

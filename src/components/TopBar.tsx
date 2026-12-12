@@ -1,54 +1,71 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LensGroup } from "./glass/Lens";
 import { useLiquidGlass } from "./glass/Glass";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { useGuided } from "@/store/useGuideStore";
+import { useGenesisStore } from "@/store/useGenesisStore";
 import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { useSoundStore } from "@/audio/sound";
 import { useAccountView } from "@/store/selectors";
-import { MOVIE_SECONDS, applyDemoStep } from "./demo/script";
 import { Legend } from "./Legend";
 import { STARTER_ID } from "@/data/profiles";
-import { useConnectionsUi } from "./Connections";
-
-/** "80 sec": how long the film asks of the viewer, rounded to five seconds. */
-const runtimeLabel = `${Math.round(MOVIE_SECONDS / 5) * 5} sec`;
+import { CommandButton } from "./command/CommandBar";
+import { QuotaBar } from "./QuotaBar";
+import { SettingsButton, SettingsMenu } from "./SettingsMenu";
 
 export function TopBar() {
   const mode = useTerritoryStore((s) => s.mode);
   const activeAccountId = useTerritoryStore((s) => s.activeAccountId);
   const returnToForest = useTerritoryStore((s) => s.returnToForest);
-  const resetDemo = useTerritoryStore((s) => s.resetDemo);
-  const demoActive = useTerritoryStore((s) => s.demo.active);
+  const demoActive = useGuided();
   const isCompact = useTerritoryStore((s) => s.isCompact);
   const introDone = useTerritoryStore((s) => s.introDone);
   const setIntroDone = useTerritoryStore((s) => s.setIntroDone);
+  // By the greeting there is nothing left to skip.
+  const greeting = useGenesisStore((s) => s.beat === "greeting");
+  const skippable = !introDone && !greeting;
   const view = useAccountView(mode === "account" ? activeAccountId : null);
-  const [legend, setLegend] = useState(false);
+  const legend = useUiStore((s) => s.legend);
+  const setLegend = useUiStore((s) => s.setLegend);
+  const [menu, setMenu] = useState(false);
+  const closeMenu = useCallback(() => setMenu(false), []);
+  useEffect(() => {
+    if (demoActive) setMenu(false);
+  }, [demoActive]);
   const capsuleRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(capsuleRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12 });
   const skipRef = useRef<HTMLButtonElement>(null);
-  useLiquidGlass(skipRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: !introDone && isCompact });
+  useLiquidGlass(skipRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: skippable && isCompact });
   // On a phone the seller sits under the wordmark (where the desktop tagline
   // goes), so the capsule holds only icons and the demo, and nothing overlaps
   // down to 360px.
   const sellerUnderMark = isCompact && mode === "forest" && !demoActive;
   const icon = isCompact ? "topbar-icon" : "";
+  const immersive = useUiStore(isImmersive);
+  // The quarter sits under the wordmark once the opening is over, out of the way of the tour and the forest alone.
+  const showQuota = introDone && !demoActive && !immersive && !(isCompact && mode === "account");
 
   return (
     <header
+      data-topbar
       className={`absolute top-[max(14px,env(safe-area-inset-top))] z-40 flex items-center justify-between gap-2 sm:gap-3 pointer-events-none ${
-        isCompact ? "left-3 right-3" : "left-4"
+        isCompact ? "left-3 right-3" : "topbar-wide left-4"
       } ${mode === "account" && !isCompact && !demoActive ? "right-[432px]" : isCompact ? "" : "right-4"}`}
     >
-      <div className="flex items-center gap-3 pointer-events-auto min-w-0">
+      <div data-topbar-mark className="relative flex items-center gap-3 pointer-events-auto min-w-0">
+        {showQuota && (
+          <div className={`absolute top-full ${isCompact ? "left-0 mt-2" : "left-[38px] mt-[9px]"}`}>
+            <QuotaBar compact={isCompact} />
+          </div>
+        )}
         {sellerUnderMark ? (
           <div className="flex items-center gap-2.5 min-w-0">
             <Mark />
             <span className="flex flex-col items-start leading-none min-w-0">
-              <span className="wordmark">Territory</span>
+              <span className="wordmark max-[379px]:!text-[13px] max-[379px]:!tracking-normal">Territory</span>
               <SellerChip compact variant="subtitle" />
             </span>
           </div>
@@ -61,7 +78,7 @@ export function TopBar() {
           >
             <Mark />
             <span className="flex flex-col items-start leading-none min-w-0">
-              <span className={`wordmark ${isCompact ? "max-[379px]:hidden" : ""}`}>Territory</span>
+              <span className={`wordmark topbar-wordmark ${isCompact ? (mode === "account" ? "max-[479px]:hidden" : "max-[379px]:hidden") : ""}`}>Territory</span>
               {!isCompact && mode === "forest" && <span className="text-[11.5px] text-paper-60 mt-1">A living map of a book of business</span>}
             </span>
           </button>
@@ -72,7 +89,7 @@ export function TopBar() {
               initial={{ opacity: 0, x: -6 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
-              className="flex items-center gap-2 text-[13px] min-w-0"
+              className="topbar-account flex items-center gap-2 text-[13px] min-w-0"
             >
               <span className="text-paper-40">/</span>
               <span className="truncate font-medium">{view.account.name}</span>
@@ -82,12 +99,12 @@ export function TopBar() {
       </div>
 
       <div className="flex flex-none items-center gap-1.5 pointer-events-auto relative">
-        {!introDone && !isCompact && (
+        {skippable && !isCompact && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={setIntroDone}>
             Skip intro
           </button>
         )}
-        <LensGroup ref={capsuleRef} className="glass glass-pill flex items-center gap-0.5 p-1" radius={999}>
+        <LensGroup ref={capsuleRef} data-topbar-capsule className="glass glass-pill flex items-center gap-0.5 p-1" radius={999}>
           {/* Inside an account the bar is 430px narrower (the panel) and the sky pill shares it: the seller chip waits in the territory view. */}
           {!demoActive && !isCompact && mode === "forest" && <SellerChip compact={false} />}
           {mode === "account" && !demoActive && (
@@ -95,56 +112,27 @@ export function TopBar() {
               ← {isCompact ? "Forest" : "Territory"}
             </button>
           )}
+          {!demoActive && <CommandButton className={icon} />}
           {mode === "forest" && !demoActive && <ImmerseToggle className={icon} />}
           <SoundToggle className={icon} />
           {!demoActive && (
-            <button
-              type="button"
-              data-lens
-              className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
-              onClick={() => useConnectionsUi.getState().setOpen(!useConnectionsUi.getState().open)}
-              aria-label="Connections: live data and your revenue tools"
-              title="Connections: live data and your revenue tools"
-            >
-              {isCompact ? "⌁" : "Connect"}
-            </button>
-          )}
-          {!demoActive && (
-            <button
-              type="button"
-              data-lens
-              className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
-              onClick={() => setLegend((v) => !v)}
-              aria-expanded={legend}
-              aria-label="How to read the forest"
-            >
-              {isCompact ? "?" : "How to read it"}
-            </button>
-          )}
-          {!demoActive && (
-            <>
-              <button
-                type="button"
-                data-lens
-                className={`btn btn-sm btn-pill btn-ghost !text-paper ${icon}`}
-                onClick={resetDemo}
-                aria-label="Reset demo data"
-              >
-                {isCompact ? "↺" : "Reset"}
-              </button>
-              <button type="button" data-lens className={`btn btn-sm btn-pill btn-primary ${isCompact ? "!px-3" : ""}`} onClick={() => applyDemoStep(0)}>
-                <span aria-hidden>▶</span> {isCompact ? "Demo" : "Guided demo"}
-                {!isCompact && <span className="opacity-60 font-normal">{runtimeLabel}</span>}
-              </button>
-            </>
+            <SettingsButton
+              className={icon}
+              open={menu}
+              onToggle={() => {
+                if (!menu) setLegend(false);
+                setMenu(!menu);
+              }}
+            />
           )}
         </LensGroup>
+        <AnimatePresence>{menu && !demoActive && <SettingsMenu key="settings" onClose={closeMenu} />}</AnimatePresence>
         <AnimatePresence>{legend && !demoActive && <Legend onClose={() => setLegend(false)} />}</AnimatePresence>
       </div>
 
       {/* On a phone, Skip intro waits at the foot of the screen, clear of the bar. */}
       <AnimatePresence>
-        {!introDone && isCompact && (
+        {skippable && isCompact && (
           <motion.button
             type="button"
             key="skip-intro"
