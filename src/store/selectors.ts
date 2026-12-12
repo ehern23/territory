@@ -349,6 +349,19 @@ export function matchesFilter(v: AccountView, filter: TerritoryFilter): boolean 
   }
 }
 
+/** Keep the overview logos in dock order, independent of the active filter. */
+export function overviewCompanies(views: AccountView[]) {
+  const names = (filter: TerritoryFilter) =>
+    views.filter((v) => matchesFilter(v, filter)).map((v) => v.account.name);
+  return {
+    attention: names("attention"),
+    pipeline: names("pipeline"),
+    tier1: names("tier1"),
+    // A company with two live deals appears twice in Active opps.
+    opportunities: views.flatMap((v) => Array<string>(v.pipeline.count).fill(v.account.name)),
+  };
+}
+
 export const FILTER_LABEL: Record<TerritoryFilter, string> = {
   all: "All accounts",
   attention: "Needs attention",

@@ -757,13 +757,6 @@ body {
 .sky-range:active::-webkit-slider-thumb {
   transform: scale(1.12);
 }
-.sky-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: #e9c77b;
-  box-shadow: 0 0 6px rgba(233, 199, 123, 0.8);
-}
 
 /* Seller onboarding ("Where do you sell?") */
 @layer components {
@@ -922,6 +915,34 @@ body {
   background: currentColor;
   box-shadow: 0 0 4px #ffce5480, 0 0 1px #34240d;
 }
+
+.attention-beacon {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #f5c561;
+  box-shadow: 0 0 7px #ffc75b99;
+}
+.glass-morph__bubble .company-marks {
+  width: auto;
+  gap: 4px;
+}
+.overview-filter {
+  min-width: 0;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  text-align: left;
+}
+.overview-filter:hover, .overview-filter:focus-visible {
+  background: rgb(255 255 255 / 9%);
+}
+.overview-filter[aria-pressed="true"] {
+  background: rgb(255 255 255 / 15%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 38%);
+}
+.overview-filter[aria-pressed="true"] .eyebrow { color: var(--color-paper); }
 
 .company-marks {
   display: flex;

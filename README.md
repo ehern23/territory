@@ -45,7 +45,7 @@ The accounts are spread across a valley and up into the mountains, the way a rea
 - **Territory map** (bottom right): click an account to fly to it, or click anywhere else to glide there. The cone shows where you are looking.
 - **Immerse:** the territory overview and the map each fold into a small liquid-glass bubble (the − in their corner), and the frame icon in the top bar, or **H**, folds everything away for the forest alone. **M** toggles the map. Tap a bubble to bring its panel back; the choice is remembered.
 - **Quota:** under the wordmark, a glass progress bar shows how much of this quarter's quota is booked, with a tick where an even quarter would stand today (gold behind pace, green ahead of it). Point at it, or tap it on a phone, for the dollars, the gap to pace and the days left. Quota and bookings are demo data worked out in `src/domain/quota.ts`: the quota is a round tenth of the book's potential, and bookings run a little ahead of or behind pace, the same for a seller on every visit.
-- **Territory overview** shows a company logo for each cooling account and active opportunity. Two deals at the same company show its logo twice. Empty rows, rows with more than ten items and books above ten accounts use counts.
+- **Territory overview** shows a company logo for each cooling account and active opportunity. Two deals at the same company show its logo twice. Empty rows, rows with more than ten items and books above ten accounts use counts. Tap **$1M+ pipeline** or **Tier 1** to highlight the matching trees, then tap again to clear. The folded overview keeps the health ring and shows an amber dot beside companies needing attention.
 - **Key stakeholders** shows a tiny gold dot for each known outreach to a Contacted prospect. A starting Contacted status counts as one. Additional dots come from person-specific outreach recorded in this session, with a remainder after seven. This does not verify email delivery.
 - **Top bar:** the seller, search (⌘K), the frame icon, sound and a gear. The gear holds the rest: **Guided tour**, **Watch the opening again**, **How to read the forest**, **Connect my tools** and **Reset the demo data**. Arrow keys move through it and **Esc** closes it.
 - **Command bar:** **⌘K** (**Ctrl K** on Windows, **/** anywhere, or the magnifying glass in the top bar) goes to any account, person or deal, does anything a button does ("sunset", "rain", "start my day", "sell for Stripe", "replay the intro"), and answers a few plain questions: *Who needs me today? Who has gone quiet? What are my biggest deals? What's closest to closing?* A question lights the trees it is about, and the one picked out with the arrows steps forward. Nothing typed there leaves the browser and no model is involved: `src/components/command/match.ts` matches words, and the answers come from the same account views as the panels. It waits while the falcon is leading.
@@ -64,7 +64,7 @@ The sky panel picks who lives in the forest (remembered per browser):
 - **Cretaceous**: Hell Creek, about 66 million years ago. Triceratops graze in the glades with small dromaeosaurs darting between them, Tyrannosaurus and the titanosaur Alamosaurus cross, and pteranodons wheel overhead.
 - **Alien**: glowing hoppers in the glades, jellyfish and octopi drifting through the air between the giants, a stilt-legged strider, and mantas rippling across the sky. Everything glows at night.
 
-On clear nights the **northern lights** may come out: green curtains with violet tops, rippling over the northern sky and lighting the forest faintly green. **Rare** (the default) gives about one night in six, each with its own strength, so a display feels special; **Every clear night** and **Off** are the other choices. The sky pill reads "Northern lights" while one is showing.
+On clear nights the **northern lights** may come out: green curtains with violet tops, rippling over the northern sky and lighting the forest faintly green. **Rare** (the default) gives about one night in six, each with its own strength, so a display feels special; **Every clear night** and **Off** are the other choices.
 
 Every animal is procedural (`src/three/wildlife`): walkers share a small rig whose gait advances with distance travelled, so feet plant rather than slide, with tails and necks that lag the body; flocks and swarms are one instanced draw each, animated in the vertex shader. With reduced motion turned on, the curtains barely drift.
 
@@ -132,7 +132,7 @@ A click, an action key, scrolling or **Skip intro** fast-forwards the film. The 
 
 Weather comes from a deterministic forecast in three-hour blocks: clear, fair, cloudy, overcast, rain, thunderstorms with lightning and storm wind, and morning mist. Everyone opening the territory at the same hour shares the same sky.
 
-The sky pill at the top opens a panel to:
+The clock shows the time and a sun or moon. Tap it to:
 - scrub to any hour, or run the day as a two-minute time-lapse;
 - pin the weather;
 - switch forests: **Mountain forest** (mixed woodland, two rivers that fall off the ranges and meet in a lake, a river that comes and goes under the canopy) or **Redwood grove** (foggy coast redwoods, Douglas fir, deep ferns). Mangrove and kelp forest are listed as coming soon.
