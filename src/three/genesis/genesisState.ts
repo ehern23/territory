@@ -12,6 +12,8 @@ import { FINISHED, SEA_LEVEL, SINK_DEPTH, seaLevel, type GenesisFrame, type Gene
 
 export const genesis = {
   mode: "off" as GenesisMode,
+  /** Absolute start of the ocean shared with the prologue, in milliseconds. */
+  swellEpoch: null as number | null,
   /** Seconds along the film. */
   t: 0,
   /** True from the first frame of the film until its last. */

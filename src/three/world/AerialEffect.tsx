@@ -75,7 +75,14 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // A shallow bank of cooler air in the folds of the foothills softens
   // the foot of each ridge. Retain clear air in the immediate glade.
   float basin = smoothstep(240.0, 1300.0, dist) * (1.0 - smoothstep(90.0, 540.0, wp.y));
-  float haze = 1.0 - exp(-pow(dist * uHaze * (1.12 + 0.27 * basin), 2.0));
+  // Sample two depths in the low layer. The wisps stay in the valley
+  // under camera rotation and converge to zero at the viewer.
+  vec2 drift = uTime * vec2(0.00024, 0.00008);
+  float bank = textureLod(uNoise, mix(uCamPos.xz, wp.xz, 0.77) * vec2(0.005, 0.012) * NOISE_INV + drift, 0.0).r;
+  float wisp = textureLod(uNoise, wp.xz * vec2(0.012, 0.019) * NOISE_INV + drift * 1.6, 0.0).r;
+  float density = smoothstep(0.27, 0.69, mix(bank, wisp, 0.32));
+  float opticalDepth = dist * uHaze * (0.97 + (0.03 + 0.50 * density) * basin);
+  float haze = 1.0 - exp(-opticalDepth * opticalDepth);
   // Thin haze over nearby forest is far dimmer than the open sky; only the
   // farthest ridges reach the sky's own brightness. A low sun lights the air
   // itself: the haze glows instead of dulling to brown.
@@ -85,6 +92,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   float facing = max(dot(dir, normalize(uSunDir)), 0.0);
   float blue = (1.0 - 0.95 * facing * facing) * (1.0 - uNight) * (1.0 - 0.86 * uCloudCover);
   air = mix(air, uZenith * vec3(0.56, 0.72, 0.76), blue * (0.32 + 0.30 * basin) * (1.0 - haze));
+  // Cooler air in mountain shade, amber forward scatter along the sun.
+  float grazing = lowSun * (1.0 - uCloudCover) * (1.0 - haze);
+  air *= mix(vec3(1.0), mix(vec3(0.63, 0.83, 1.18), vec3(1.65, 1.16, 0.84),
+    smoothstep(0.0, 0.7, facing)), grazing);
   col = mix(col, air, haze);
 
   // Valley mist: density falls off exponentially with height, integrated
@@ -96,7 +107,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     // two nearly equal exponentials would turn to noise along the eye line.
     float x = (y1 - y0) * MIST_FALL;
     float column = exp(-y0 * MIST_FALL) * (abs(x) > 0.02 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x);
-    float mist = 1.0 - exp(-uMist * column * dist);
+    float mist = 1.0 - exp(-uMist * column * dist * (0.46 + 1.05 * density));
     // Mist glows where the light comes through it.
     float through = pow(max(dot(dir, normalize(uSunDir)), 0.0), 6.0);
     vec3 mistCol = uMistColor + uSunGlow * through * 0.35;

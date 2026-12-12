@@ -54,11 +54,12 @@ export function project(el: HTMLCanvasElement | OffscreenCanvas, size: Size, hol
   resize(size);
   let t = 0;
   let last = 0;
-  let ended = false;
+  let swellEpoch: number | null = null;
   let raf = 0;
   const loop = (now: number) => {
     // Keep the first point, even on a cold shader cache or after tab suspension.
     if (hold !== null) t = hold;
+    else if (swellEpoch !== null) t = COSMOS_SECONDS + (performance.timeOrigin + performance.now() - swellEpoch) / 1000;
     else if (last) t += Math.min(0.06, Math.max(0, now - last) / 1000);
     last = now;
     const f = cosmosFrame(Math.min(t, COSMOS_SECONDS));
@@ -68,8 +69,8 @@ export function project(el: HTMLCanvasElement | OffscreenCanvas, size: Size, hol
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     const stamp = performance.timeOrigin + performance.now();
     if (trace) cue({ kind: "tick", now: stamp, t });
-    if (!ended && t >= COSMOS_SECONDS) {
-      ended = true;
+    if (swellEpoch === null && t >= COSMOS_SECONDS) {
+      swellEpoch = stamp - (t - COSMOS_SECONDS) * 1000;
       cue({ kind: "sea", now: stamp, t });
     }
     raf = requestAnimationFrame(loop);

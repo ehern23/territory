@@ -231,6 +231,14 @@ function gapFactor(x: number, z: number) {
   if (z < 700) return 0;
   let d = Infinity;
   for (let i = 0; i < GAP.length - 1; i++) d = Math.min(d, segDist(x, z, GAP[i], GAP[i + 1]));
+  // Beyond the playable basin the welcome camera looks straight down
+  // this pass. Stagger the opposing spurs without moving the river or
+  // narrowing its 170 m floodplain. Blend back to the uncut range outside.
+  if (z > MAP_HALF && d > 170 && d < 810) {
+    const folds = fbm(x * 0.003 + 7, z * 0.0038, 3);
+    const spread = (0.68 - folds) * smooth(MAP_HALF, 1600, z);
+    d = 170 + (d - 170) / (1 + spread * 1.1);
+  }
   return (1 - smooth(170, 520, d)) * smooth(650, 950, z);
 }
 

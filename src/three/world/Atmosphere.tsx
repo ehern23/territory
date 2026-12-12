@@ -10,6 +10,7 @@ import { floraGlobals, updateSunlitLeaf, updateSunView } from "../flora/floraMat
 import { SUN_DIR, WORLD_CENTER } from "../layout";
 import { SkyDome } from "../sky/SkyDome";
 import { SkyController } from "../sky/SkyController";
+import { genesis } from "../genesis/genesisState";
 import { sky } from "../sky/skyState";
 import { penumbraMetres, shadowRadiusTexels } from "./softShadows";
 
@@ -56,7 +57,9 @@ function KeyLight() {
   }, [scene]);
   const focus = useMemo(() => new THREE.Vector3(), []);
   const toward = useMemo(() => new THREE.Vector3(), []);
-  useFrame(({ camera }) => {
+  const lastSun = useMemo(() => new THREE.Vector3(), []);
+  const age = useRef(0);
+  useFrame(({ camera }, dt) => {
     const l = light.current;
     if (!l) return;
     const c = controls as unknown as { getTarget?: (v: THREE.Vector3) => THREE.Vector3 } | null;
@@ -70,6 +73,18 @@ function KeyLight() {
     focus.lerp(toward.set(camera.position.x, focus.y, camera.position.z), 0.25);
     const snap = 16;
     focus.set(Math.round(focus.x / snap) * snap, Math.round(focus.y / snap) * snap, Math.round(focus.z / snap) * snap);
+    // In the wide view the subpixel leaf motion can share one shadow
+    // render across frames. Keep close views and changing light in sync.
+    age.current += dt;
+    const wide = !genesis.running && !useExploreStore.getState().active &&
+      !useTerritoryStore.getState().activeAccountId && camera.position.distanceToSquared(focus) > 180 ** 2;
+    l.shadow.autoUpdate = !wide;
+    if (!wide || !l.castShadow || !l.shadow.map || age.current >= 0.048 ||
+        !focus.equals(l.target.position) || lastSun.distanceToSquared(sky.lightDir) > 1e-6) {
+      l.shadow.needsUpdate = true;
+      lastSun.copy(sky.lightDir);
+      age.current = 0;
+    }
     l.target.position.copy(focus);
     l.position.copy(focus).addScaledVector(sky.lightDir, 600);
     l.target.updateMatrixWorld();

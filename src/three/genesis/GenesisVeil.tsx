@@ -7,6 +7,7 @@ import { BlendFunction, Effect } from "postprocessing";
 import { genesis, genesisUniforms } from "./genesisState";
 import { skyUniforms } from "../sky/skyState";
 import { floraGlobals } from "../flora/floraMaterials";
+import { getFbmTexture } from "../world/noiseTexture";
 import { SWELL } from "./swell";
 import { COSMOS_OCEAN } from "./cosmos";
 
@@ -30,6 +31,7 @@ export const GENESIS_PAPER = "#f6f4ee";
 const FRAG = /* glsl */ `
 ${SWELL}
 uniform float uArrivalTime;
+uniform float uWaveTime;
 uniform float uGenVeil;
 uniform vec3 uGenSea;
 uniform vec3 uPaper;
@@ -41,6 +43,7 @@ uniform vec3 uCamPos;
 uniform vec2 uTan;
 uniform vec2 uNearFar;
 uniform sampler2D uSceneDepth;
+uniform sampler2D uSeaNoise;
 
 /** Swell and chop on the sea: the slope of a few travelling waves, fading out with distance so it never shimmers. */
 vec2 seaSlope(vec2 p, float far) {
@@ -53,7 +56,9 @@ vec2 seaSlope(vec2 p, float far) {
     vec2 d = vec2(cos(a), sin(a));
     float k = 0.012 * pow(1.85, fi) * (0.8 + 0.4 * fract(fi * 0.618));
     float amp = 0.22 / pow(1.7, fi);
-    g += d * amp * k * 30.0 * cos(dot(p, d) * k - uTime * sqrt(9.8 * k) * 1.6 + fi * 1.3);
+    float phase = dot(p, d) * k - uTime * sqrt(9.8 * k) * 1.6 + fi * 1.3;
+    g += d * amp * k * 31.0 * cos(phase);
+    p += d * (0.46 * sin(phase) / k);
   }
   return g * fade;
 }
@@ -85,14 +90,23 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       // Through the water to the bottom: shallow shelves show, deep water is the plain ocean.
       float path = hit ? tScene - tSea : 1e5;
       // Sea water swallows light within a few tens of metres: the sea floor is a dim shape, the shelves turquoise.
+      float shallow = path * max(-dir.y, 0.2);
       float clear = exp(-path / 20.0);
+      vec2 flow = vec2(-0.0012, 0.0006) * uTime;
+      float lod = max(0.0, log2(tSea / 1100.0));
+      float swell = textureLod(uSeaNoise, sp.xz * 0.0011 + flow, lod).r;
+      float chop = textureLod(uSeaNoise, sp.xz * 0.005 + flow * 2.4 + swell * 0.02, lod + 1.0).r;
       vec3 ground = col * vec3(0.26, 0.52, 0.56) + vec3(0.0, 0.03, 0.035);
-      vec3 water = mix(uPaper, ground, clear);
+      vec3 deep = uPaper * (0.75 + swell) + vec3(0.002, 0.010, 0.015) * chop;
+      vec3 water = mix(deep, ground, clear);
+      water += vec3(0.002, 0.093, 0.084) * exp(-shallow / 10.0) * swell;
       // Molten rock along the seams glows up through the water, and where it is shallow, boils it into steam.
       float molten = clamp((col.r - col.b * 1.4 - 0.12) * 3.0, 0.0, 1.0);
-      water += vec3(1.0, 0.36, 0.1) * molten * exp(-path / 60.0) * 0.32;
+      float fissure = smoothstep(0.28, 0.67, 0.4 * swell + 0.6 * chop);
+      water += vec3(1.0, 0.25, 0.052) * molten * exp(-path / 68.0) * (0.15 + 0.83 * fissure);
       float hot = molten * exp(-path / 12.0);
-      vec2 sl = seaSlope(sp.xz, tSea);
+      vec2 sl = seaSlope(sp.xz + 36.0 * (swell - 0.5), tSea);
+      sl += (vec2(chop, swell) - 0.48) * 0.42;
       vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
       float facing = max(dot(n, -dir), 0.0);
       float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
@@ -102,9 +116,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       water += vec3(1.0, 0.94, 0.82) * glint * 1.6 * step(0.0, uSunDir.y);
       // Surf where the water is shallow over new land.
       if (hit) {
-        float shallow = path * max(-dir.y, 0.2);
-        float surf = smoothstep(3.0, 0.4, shallow) * (0.6 + 0.4 * sin(uTime * 1.7 + sp.x * 0.013 + sp.z * 0.017)) / (1.0 + tSea / 2500.0);
-        water = mix(water, vec3(0.86, 0.9, 0.9), surf * 0.6);
+        float breaker = 0.5 + 0.5 * sin(shallow * 2.3 + swell * 11.0 + uTime * 2.0);
+        float foam = smoothstep(0.45, 0.74, chop + 0.14 * breaker);
+        float surf = (1.0 - smoothstep(0.0, 1.4 + 3.8 * swell, shallow)) * foam;
+        water = mix(water, vec3(0.66, 0.83, 0.82), surf * 0.48 / (1.0 + tSea / 2200.0));
       }
       water = mix(water, vec3(0.88, 0.88, 0.86), hot * 0.75);
       // Far off, just the plain ocean, as the prologue last saw it.
@@ -113,11 +128,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       placed = true;
       at = sp;
     } else if (hit) {
-      // New land just out of the water: wet and dark, with a line of foam.
+      // New land just out of the water: wet and dark. Keep the foam on the water side.
       float above = wp.y - uGenSea.y;
-      float wet = smoothstep(2.4, 0.0, above) * uGenSea.z;
+      float wet = (1.0 - smoothstep(0.0, 2.4, above)) * uGenSea.z;
       col = mix(col, col * 0.62, wet);
-      col = mix(col, vec3(0.86, 0.9, 0.9), smoothstep(0.7, 0.0, above) * step(0.0, above) * 0.5 * uGenSea.z);
     }
   }
 
@@ -129,10 +143,14 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     }
     col = mix(col, uPaper, mask);
   }
-  if (uArrivalTime < 2.6) {
-    vec3 sea = firstSwell(uv, uTan.x/uTan.y, uArrivalTime, vec3(0.04706,0.14118,0.2));
+  // Carry the worker's reflections over the deep ocean as the camera
+  // descends, releasing the shore and hot plate seams first.
+  if (uArrivalTime < 7.0) {
+    vec3 sea = firstSwell(uv, uTan.x/uTan.y, uWaveTime, vec3(0.04706,0.14118,0.2));
     vec3 linearSea = pow((sea+0.055)/1.055, vec3(2.4));
-    col = mix(linearSea, col, smoothstep(0.25,2.6,uArrivalTime));
+    float ocean = (1.0 - smoothstep(0.02, 0.13, col.r)) * uGenSea.z;
+    float carry = 0.64 * ocean * (1.0 - smoothstep(2.0, 7.0, uArrivalTime));
+    col = mix(linearSea, col, smoothstep(0.45, 3.1, uArrivalTime) * (1.0 - carry));
   }
   outputColor = vec4(col, inputColor.a);
 }
@@ -143,6 +161,7 @@ class GenesisVeilEffect extends Effect {
     super("GenesisVeilEffect", FRAG, {
       blendFunction: BlendFunction.SET,
       uniforms: new Map<string, THREE.Uniform>([
+        ["uWaveTime", new THREE.Uniform(0)],
         ["uArrivalTime", new THREE.Uniform(10)],
         ["uGenVeil", genesisUniforms.uGenVeil as THREE.Uniform],
         ["uGenSea", genesisUniforms.uGenSea as THREE.Uniform],
@@ -155,6 +174,7 @@ class GenesisVeilEffect extends Effect {
         ["uCamPos", new THREE.Uniform(new THREE.Vector3())],
         ["uTan", new THREE.Uniform(new THREE.Vector2(1, 1))],
         ["uNearFar", new THREE.Uniform(new THREE.Vector2(1, 9000))],
+        ["uSeaNoise", new THREE.Uniform(getFbmTexture())],
         ["uSceneDepth", new THREE.Uniform(null)],
       ]),
     });
@@ -172,6 +192,10 @@ export function GenesisVeil() {
     if (genesisUniforms.uGenVeil.value <= 0 && genesisUniforms.uGenSea.value.z <= 0) return;
     const u = effect.uniforms;
     u.get("uArrivalTime")!.value = genesis.mode === "full" ? genesis.t : 10;
+    // The worker may have been drawing the sea for several seconds while
+    // waiting for the scene. Keep the swell in phase without skipping land.
+    u.get("uWaveTime")!.value = genesis.swellEpoch === null ? genesis.t
+      : (performance.timeOrigin + performance.now() - genesis.swellEpoch) / 1000;
     (u.get("uCamWorld")!.value as THREE.Matrix4).copy(camera.matrixWorld);
     (u.get("uCamPos")!.value as THREE.Vector3).copy(camera.position);
     const cam = camera as THREE.PerspectiveCamera;

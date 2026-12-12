@@ -11,6 +11,7 @@ import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { getNeedleAtlas } from "./atlases";
 import { createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraGlobals, type LodFade } from "../flora/floraMaterials";
 import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
+import { relief, RIDGE_LIGHT } from "./relief";
 import { accountIds, accountPosition, fbm, groundCover, mountainFactor, terrainHeight, type GroundCover } from "../layout";
 import { onLairCliff } from "../falcon/lair";
 import { getAccountTree } from "../flora/accountTrees";
@@ -410,6 +411,8 @@ const IMPOSTOR_VERT = /* glsl */ `
   uniform float uTime;
   uniform vec3 uWind;
   uniform vec3 uSun;
+  uniform vec3 uRidgeSun;
+  ${RIDGE_LIGHT}
   varying vec2 vUv0;
   varying vec2 vUv1;
   varying float vBlend;
@@ -461,7 +464,7 @@ const IMPOSTOR_VERT = /* glsl */ `
       float r = uGiant[i].w;
       shadow = max(shadow, (1.0 - smoothstep(r * 0.55, r * 1.25, off)) * smoothstep(r * 0.6, r * 1.6, along));
     }
-    vShadow = shadow;
+    vShadow = max(shadow, 0.82 * (1.0 - ridgeLight(mid, uRidgeSun)));
     vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
@@ -519,10 +522,13 @@ const IMPOSTOR_FRAG = /* glsl */ `
     direct *= 1.0 - 0.9 * vShadow;
     // A cool bounce on shadowed needles keeps stands from collapsing
     // into a black silhouette. Fade it in outside the near mesh transition.
-    float skyFill = 0.75 + 0.65 * vCell.y;
+    float skyFill = 0.58 + 0.82 * vCell.y;
     float crown = smoothstep(0.09, 0.78, vCell.y) * smoothstep(uLod.y, 700.0, vDist);
     vec3 scatter = vec3(0.017, 0.043, 0.047) * (0.52 + 0.48 * direct) * crown;
     vec3 col = c.rgb * vTint * (uShadeAmbient * skyFill + uShadeDirect * uSunlitLeaf * direct * 1.75);
+    // Grazing light catches exposed needles on the sunward half of a crown.
+    float rimLight = smoothstep(0.33, 0.95, dot(p, p)) * direct * crown;
+    col += c.rgb * uShadeDirect * vec3(1.1, 0.78, 0.37) * rimLight;
     col += scatter * (uShadeAmbient + 0.42 * uShadeDirect);
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
@@ -605,6 +611,8 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
         uTime: floraGlobals.uTime,
         uWind: floraGlobals.uWind,
         uSun: skyUniforms.uLightDir,
+        uRelief: { value: relief(isTouch).texture },
+        uRidgeSun: skyUniforms.uSunDir,
         uShadeAmbient: skyUniforms.uShadeAmbient,
         uShadeDirect: skyUniforms.uShadeDirect,
         uSunlitLeaf: floraGlobals.uSunlitLeaf,

@@ -5,7 +5,9 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
-import { WATERFALLS, terrainHeight } from "../layout";
+import { relief, RIDGE_LIGHT } from "./relief";
+import { skyUniforms } from "../sky/skyState";
+import { WATERFALLS } from "../layout";
 import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
 import { getRockTextures } from "./rockTexture";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
@@ -22,13 +24,7 @@ import { genesis } from "../genesis/genesisState";
  * stream bed, forested mountain slopes, bare rock and snow.
  */
 
-const EXTENT = 5200;
-const WARP = 3.5;
 const FALLS = Math.max(1, Math.min(8, WATERFALLS.length));
-function warp(u: number) {
-  return (EXTENT * Math.sinh(WARP * u)) / Math.sinh(WARP);
-}
-
 /** Genesis (see three/genesis): the terrain arrives as plates, rises, burns, and greens. */
 const GENESIS_PARS = /* glsl */ `
 uniform vec4 uGenEarth;
@@ -79,6 +75,7 @@ uniform vec3 uFallsBase[FALLS];
 uniform float uFallsWidth[FALLS];
 varying vec3 vWorld;
 varying vec3 vWorldNormal;
+varying float vRidgeLight;
 // Fractal noise comes from a baked, tiling, mip-mapped texture. Summing five
 // octaves of hashed noise per call, two dozen calls a pixel, was most of the
 // frame on a high-density display; one fetch is the same field, filtered.
@@ -97,21 +94,21 @@ export function Terrain() {
     normalMap: "assets/textures/forest_floor/nor.jpg",
   });
 
+  const field = relief(isTouch);
   const geometry = useMemo(() => {
     // Dense enough that the mountains read as rock faces, not facets.
-    const seg = isTouch ? 420 : 760;
+    const { xs, heights, offsetZ } = field;
+    const seg = xs.length - 1;
     const verts = (seg + 1) * (seg + 1);
     const pos = new Float32Array(verts * 3);
     const uv = new Float32Array(verts * 2);
-    const xs = new Float32Array(seg + 1);
-    for (let i = 0; i <= seg; i++) xs[i] = warp(-1 + (2 * i) / seg);
     let k = 0;
     for (let j = 0; j <= seg; j++) {
-      const z = xs[j] - 160;
+      const z = xs[j] + offsetZ;
       for (let i = 0; i <= seg; i++) {
         const x = xs[i];
         pos[k * 3] = x;
-        pos[k * 3 + 1] = terrainHeight(x, z);
+        pos[k * 3 + 1] = heights[k];
         pos[k * 3 + 2] = z;
         uv[k * 2] = x / 6;
         uv[k * 2 + 1] = z / 6;
@@ -141,7 +138,7 @@ export function Terrain() {
     g.computeVertexNormals();
     // The same vertices, drawn as tiles so the GPU skips what is off screen.
     return splitGrid(g, seg, TILES);
-  }, [isTouch]);
+  }, [field]);
 
   const material = useMemo(() => {
     for (const t of [tex.map, tex.normalMap]) {
@@ -160,6 +157,8 @@ export function Terrain() {
     const rock = getRockTextures();
     const uniforms = {
       ...worldMapUniforms(maps),
+      uRelief: { value: field.texture },
+      uRidgeSun: skyUniforms.uSunDir,
       uFbm: { value: getFbmTexture() },
       uRockColor: { value: rock.color },
       uRockNormal: { value: rock.normal },
@@ -176,7 +175,7 @@ export function Terrain() {
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vWorldNormal;\n${GENESIS_PARS}`)
+        .replace("#include <common>", `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vWorldNormal;\nvarying float vRidgeLight;\nuniform vec3 uRidgeSun;\n${RIDGE_LIGHT}\n${GENESIS_PARS}`)
         .replace(
           "#include <beginnormal_vertex>",
           /* glsl */ `#include <beginnormal_vertex>
@@ -195,7 +194,8 @@ export function Terrain() {
             float e = clamp(uGenEarth.y * 1.7 - wait * 0.7, 0.0, 1.0);
             genRise = e * e * (3.0 - 2.0 * e);
             objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), objectNormal, genRise));
-          }`,
+          }
+          vRidgeLight = mix(1.0, ridgeLight(position, uRidgeSun), genRise);`,
         )
         // Relief grows from a near-flat sea floor, and the whole block rises from below the sea.
         .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y = transformed.y * max(genRise, uGenLife.w > 0.5 ? 0.03 : 1.0) - uGenSea.x;\ntransformed.xz += genShift;")
@@ -230,7 +230,10 @@ export function Terrain() {
             float nearDetail = 1.0;
             float farDetail = 1.0;
 
-            if (m < 0.999) {
+            // The basalt stage completely replaces these materials until
+            // the first moss spreads. Keep derivatives outside this branch.
+            bool surface = uGenLife.w < 0.5 || uGenLife.x > 0.0;
+            if (surface && m < 0.999) {
               float lum = dot(textureGrad(map, vMapUv, gPx.xz / 6.0, gPy.xz / 6.0).rgb, vec3(0.3, 0.55, 0.15));
               float lumFar = dot(textureGrad(map, vMapUv * 0.11, gPx.xz * (0.11 / 6.0), gPy.xz * (0.11 / 6.0)).rgb, vec3(0.3, 0.55, 0.15));
               nearDetail = 0.6 + 0.9 * mix(lum, lumFar, smoothstep(60.0, 260.0, viewDist));
@@ -255,7 +258,7 @@ export function Terrain() {
             }
 
             // Beyond the forest: forested slopes, rock and snow.
-            if (m > 0.001) {
+            if (surface && m > 0.001) {
               float canopyN = fbm(0.06, vec2(0.0));
               vec3 canopy = mix(vec3(0.12, 0.2, 0.145), vec3(0.21, 0.31, 0.185), canopyN);
               canopy = mix(canopy, vec3(0.20, 0.24, 0.14), smoothstep(0.62, 0.8, fbm(0.013, vec2(3.0))));
@@ -295,8 +298,9 @@ export function Terrain() {
               }
               // Snow lingers on shaded benches and in gullies, but sloughs
               // off steep faces. Break up the edge like remnant late-summer snow.
-              float snowLine = 574.0 + 68.0 * vWorldNormal.z + (fbm(0.006, vec2(2.0)) - 0.5) * 265.0;
-              float snow = smoothstep(snowLine, snowLine + 62.0, h) * (1.0 - smoothstep(0.18, 0.5, ragged));
+              float snowLine = 540.0 + 64.0 * vWorldNormal.z + (fbm(0.006, vec2(2.0)) - 0.5) * 265.0
+                + 72.0 * (fbm(0.054, vec2(0.5)) - 0.48);
+              float snow = smoothstep(snowLine, snowLine + 41.0, h) * (1.0 - smoothstep(0.21, 0.55, ragged));
               range = mix(range, vec3(0.92, 0.94, 0.97), snow);
               col = mix(col, range, m);
               gRock = m * rocky;
@@ -304,7 +308,7 @@ export function Terrain() {
             }
 
             // The falls: dark, wet rock around each drop and its plunge pool.
-            {
+            if (surface) {
               float wet = 0.0;
               for (int i = 0; i < FALLS; i++) {
                 vec2 ab = uFallsBase[i].xz - uFallsTop[i].xz;
@@ -370,6 +374,13 @@ export function Terrain() {
           `,
         )
         .replace(
+          "#include <lights_fragment_end>",
+          `#include <lights_fragment_end>
+          // Ridge occlusion removes direct sunlight while preserving sky fill and molten emission.
+          reflectedLight.directDiffuse *= mix(0.24, 1.0, vRidgeLight);
+          reflectedLight.directSpecular *= vRidgeLight;`,
+        )
+        .replace(
           "#include <normal_fragment_maps>",
           /* glsl */ `
           #include <normal_fragment_maps>
@@ -381,9 +392,9 @@ export function Terrain() {
           `,
         );
     };
-    m.customProgramCacheKey = () => "territory-terrain-v12";
+    m.customProgramCacheKey = () => "territory-terrain-v13";
     return m;
-  }, [tex, maps]);
+  }, [tex, maps, field]);
 
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => () => geometry.forEach((g) => g.dispose()), [geometry]);
