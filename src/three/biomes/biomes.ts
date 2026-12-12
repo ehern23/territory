@@ -9,12 +9,13 @@ import type { seededRng } from "@/lib/random";
  * cover is, how hazy the air is, and how the account giants are shaped. The
  * scene reads the active biome, so adding one is mostly adding an entry here.
  *
- * Mountain forest and Redwood grove are complete. Mangrove and Kelp forest
- * are planned: they need new ground (tidal flats, a sea floor) and new
- * light (underwater caustics), so they are listed but not yet selectable.
+ * Coastal worlds use dedicated ribbon and prop-root batches in TidalWorld.
  */
 
-export type BiomeId = "mountain" | "redwood" | "mangrove" | "kelp";
+import { BIOME_IDS } from "./ids";
+import { useBiomeStore } from "@/store/useBiomeStore";
+export type BiomeId = typeof BIOME_IDS[number];
+export function activeBiome(){return BIOMES[useBiomeStore.getState().biome]}
 
 export interface Species {
   name: string;
@@ -165,29 +166,29 @@ export const BIOMES: Record<BiomeId, Biome> = {
     id: "mangrove",
     name: "Mangrove",
     tagline: "Stilt roots over warm tidal water",
-    available: false,
+    available: true,
     swatch: ["#3d6a4a", "#6fb6b0"],
     species: MOUNTAIN_SPECIES,
     pick: pickMountain,
     cover: { grass: 0.2, ferns: 0.4, flowers: 0.2, pebbles: 0.2 },
-    haze: 0.2,
-    accountHabit: {},
+    haze: 0.28,
+    accountHabit: {spread:1.34,clearBole:0.19,upright:0.82},
   },
   kelp: {
     id: "kelp",
     name: "Kelp forest",
-    tagline: "Swaying kelp, shafts of light, seals overhead",
-    available: false,
+    tagline: "Swaying kelp, shafts of light, schools of silver fish",
+    available: true,
     swatch: ["#1f4a52", "#6aa8a0"],
     species: MOUNTAIN_SPECIES,
     pick: pickMountain,
     cover: { grass: 0, ferns: 0, flowers: 0, pebbles: 1 },
     haze: 0.6,
-    accountHabit: {},
+    accountHabit: {spread:0.59,clearBole:0.14,upright:1.3,trunkRadius:1.1,depth:2,cardSize:3,leafDensity:.62},
   },
 };
 
-export const BIOME_ORDER: BiomeId[] = ["mountain", "redwood", "mangrove", "kelp"];
+export const BIOME_ORDER: BiomeId[] = [...BIOME_IDS];
 
 export function speciesIndex(biome: Biome) {
   return Object.fromEntries(biome.species.map((s, i) => [s.name, i])) as Record<string, number>;

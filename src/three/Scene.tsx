@@ -10,6 +10,8 @@ import { Precipitation } from "./sky/Precipitation";
 import { ExploreController } from "./explore/ExploreController";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { Waterfall } from "./world/Waterfall";
+import { TidalWorld } from "./biomes/TidalWorld";
+import {tidal} from "./biomes/level";
 import { Terrain } from "./world/Terrain";
 import { GroundCover } from "./world/GroundCover";
 import { Stream } from "./world/Stream";
@@ -206,6 +208,7 @@ export function Scene() {
         </Suspense>
       </OptionalScenePart>
       <Suspense fallback={null}>
+        {tidal(biome) ? <GenesisLayer stage="forest"><TidalWorld key={biome} kelp={biome==="kelp"} /></GenesisLayer> : <>
         {!OFF.has("terrain") && <Terrain />}
         {!OFF.has("stream") && <Stream />}
         {!OFF.has("stream") && <Waterfall />}
@@ -216,13 +219,14 @@ export function Scene() {
         <GenesisLayer stage="forest">
           {!OFF.has("forest") && <WildForest key={biome} />}
         </GenesisLayer>
+        </>}
         {!OFF.has("accounts") && <Forest />}
-        {!OFF.has("wildlife") && (
+        {!tidal(biome) && !OFF.has("wildlife") && (
           <GenesisLayer stage="wildlife">
             <Wildlife />
           </GenesisLayer>
         )}
-        {!OFF.has("weather") && <Precipitation />}
+        {biome!=="kelp" && !OFF.has("weather") && <Precipitation />}
         <FirstFrames />
         <CameraDirector />
         <Messenger />

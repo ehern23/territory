@@ -44,13 +44,14 @@ export function SoundDirector() {
       if (!s.active || s.nonce !== prev.nonce) leaveTrail();
     });
 
+    const underwater=biome==="kelp";
     const sky = (r = useSkyStore.getState().readout) =>
-      setAmbience({ night: r.night, wind: WIND[r.weather] ?? 0.2, rain: RAIN[r.weather] ?? 0 });
+      setAmbience({ night: r.night, wind: underwater?.42: WIND[r.weather] ?? 0.2, rain:underwater?0: RAIN[r.weather] ?? 0 });
     sky();
     const unSky = useSkyStore.subscribe((s) => sky(s.readout));
 
-    setAmbience({ life: useWildlifeStore.getState().abundance });
-    const unLife = useWildlifeStore.subscribe((s) => setAmbience({ life: s.abundance }));
+    setAmbience({ life:underwater?0: useWildlifeStore.getState().abundance });
+    const unLife = useWildlifeStore.subscribe((s) => setAmbience({ life:underwater?0: s.abundance }));
 
     let lastPulse = useTerritoryStore.getState().pulses.at(-1)?.id ?? 0;
     const unPulse = useTerritoryStore.subscribe((s) => {
@@ -74,6 +75,6 @@ export function SoundDirector() {
       unPulse();
       window.removeEventListener("click", onClick, true);
     };
-  }, []);
+  }, [biome]);
   return null;
 }

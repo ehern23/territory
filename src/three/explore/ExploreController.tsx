@@ -7,7 +7,7 @@ import type CameraControlsImpl from "camera-controls";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { guided } from "@/store/useGuideStore";
 import { useExploreStore } from "@/store/useExploreStore";
-import { accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "../layout";
+import { accountApproachAzimuth, accountIds, accountPosition, walkHeight as terrainHeight } from "../layout";
 import { getAccountTree } from "../flora/accountTrees";
 import { trunksNear } from "../world/treeIndex";
 import { WALK_CAMERA_PRIORITY } from "./patch";

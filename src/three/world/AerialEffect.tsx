@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import * as THREE from "three";
+import {useBiomeStore} from "@/store/useBiomeStore";
 import { useFrame } from "@react-three/fiber";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { floraGlobals } from "../flora/floraMaterials";
@@ -37,6 +38,7 @@ uniform vec3 uSunGlow;
 uniform vec3 uMistColor;
 uniform vec3 uLightDir;
 uniform float uHaze;
+uniform float uWater;
 uniform float uMist;
 uniform float uCloudShadow;
 uniform float uCloudCover;
@@ -52,13 +54,28 @@ ${SKY_GRADIENT_GLSL}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   // The sky dome paints its own air.
-  if (depth >= 0.9999995) { outputColor = vec4(inputColor.rgb, 1.0); return; }
+  if (depth >= 0.9999995 && uWater < .001) { outputColor = vec4(inputColor.rgb, 1.0); return; }
   float viewZ = getViewZ(depth);
   vec3 vp = vec3((uv * 2.0 - 1.0) * uTan * -viewZ, viewZ);
   float dist = length(vp);
   vec3 dir = normalize((uCamWorld * vec4(vp, 0.0)).xyz);
   vec3 wp = uCamPos + dir * dist;
   vec3 col = inputColor.rgb;
+
+  if(uWater>.001){
+    float loft=smoothstep(-.63,.5,dir.y);
+    float veil=smoothstep(90.,1550.,dist);
+    vec3 ocean=mix(vec3(.003,.04,.06),vec3(.055,.41,.47),loft);
+    vec2 q=(dir.xz+vec2(.46,-.34)*dir.y)*.36+uCamPos.xz*.00023;
+    float shafts=texture2D(uNoise,q+uTime*.00085).r;
+    float ripple=texture2D(uNoise,q*4.2-uTime*.0014).r;
+    float sunlit=pow(max(0.,dot(dir,normalize(vec3(-.49,.42,-.75)))),4.);
+    ocean+=vec3(.38,.78,.72)*sunlit*(.2+.8*loft)*smoothstep(.36,.86,shafts*.81+ripple*.19);
+    ocean*=1.-.8*uNight;
+    vec3 nearCol=col*vec3(.78,.96,.91)+vec3(.001,.021,.025);
+    nearCol=mix(nearCol,ocean,depth>=.9999995?1.:min(1.,veil*.8+.18*loft));
+    outputColor=vec4(mix(col,nearCol,uWater),1.);return;
+  }
 
   // Cloud shadows, cast along the light from a deck well above the peaks.
   if (uCloudShadow > 0.001) {
@@ -154,6 +171,7 @@ class AerialEffect extends Effect {
         ["uHorizon", skyUniforms.uHorizon as THREE.Uniform],
         ["uSunGlow", skyUniforms.uSunGlow as THREE.Uniform],
         ["uMistColor", new THREE.Uniform(sky.mistColor)],
+        ["uWater", new THREE.Uniform(0)],
         ["uHaze", new THREE.Uniform(0.0003)],
         ["uMist", new THREE.Uniform(0)],
         ["uCloudShadow", new THREE.Uniform(0)],
@@ -177,6 +195,7 @@ export function Aerial() {
     (u.get("uTan")!.value as THREE.Vector2).set(t * cam.aspect, t);
     // Genesis: white space has no weather; the air arrives as the veil lifts.
     const air = 1 - genesisUniforms.uGenVeil.value;
+    u.get("uWater")!.value=useBiomeStore.getState().biome==="kelp"?air:0;
     u.get("uHaze")!.value = sky.haze * air;
     u.get("uMist")!.value = sky.mist * air;
     u.get("uCloudShadow")!.value = sky.cloudShadow * air;

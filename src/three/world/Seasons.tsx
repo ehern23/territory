@@ -2,6 +2,7 @@
 import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Vector4 } from "three";
+import { useExploreStore } from "@/store/useExploreStore";
 import { useSeasonStore } from "@/store/useSeasonStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
@@ -9,10 +10,21 @@ import { floraDebug, floraGlobals } from "../flora/floraMaterials";
 import { Eruption } from "../genesis/Eruption";
 import { genesis } from "../genesis/genesisState";
 export function Seasons() {
-  const { season, eruption } = useSeasonStore();
+  const { season, surprises, eruption } = useSeasonStore();
   const biome = useBiomeStore((s) => s.biome);
   const calm = useTerritoryStore((s) => s.reducedMotion);
   const ready = !calm && (biome === "mountain" || biome === "redwood");
+  const exploring = useExploreStore((s) => s.active);
+  useEffect(() => {
+    if (!exploring || !surprises || !ready) return;
+    const timer = setTimeout(
+      () => {
+        if (!document.hidden && !genesis.running) useSeasonStore.setState({ eruption: true });
+      },
+      (3 + Math.random() * 9) * 60000,
+    );
+    return () => clearTimeout(timer);
+  }, [exploring, surprises, ready]);
   const event = useMemo(() => ({ value: new Vector4() }), []);
   useEffect(() => {
     if (!ready || !eruption) {

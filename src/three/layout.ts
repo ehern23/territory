@@ -639,13 +639,18 @@ function accountSlot(accountId: string): [number, number] | undefined {
   return ACCOUNT_SLOTS[accountSlotIndex(accountId)];
 }
 
+import { useBiomeStore } from "@/store/useBiomeStore";
+import {floorAt} from "./biomes/level";
+export function walkHeight(x:number,z:number){
+ return floorAt(useBiomeStore.getState().biome,x,z,terrainHeight)
+}
 export function accountPosition(accountId: string): THREE.Vector3 {
   const slot = accountSlot(accountId);
   if (!slot) return new THREE.Vector3();
   const rng = seededRng("slot", accountId);
   const x = slot[0] + rng.gauss() * 1.2;
   const z = slot[1] + rng.gauss() * 1.2;
-  return new THREE.Vector3(x, terrainHeight(x, z), z);
+  return new THREE.Vector3(x, walkHeight(x, z), z);
 }
 
 export function accountClearings(): { x: number; z: number }[] {

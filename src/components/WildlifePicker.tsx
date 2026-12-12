@@ -22,6 +22,9 @@ export function WildlifePicker() {
   const setFauna = useWildlifeStore((s) => s.setFauna);
   const abundance = useWildlifeStore((s) => s.abundance);
   const label = abundanceLabel(abundance);
+  const biome=useBiomeStore(s=>s.biome)
+  const setAbundance=useWildlifeStore(s=>s.setAbundance)
+  if(biome==="mangrove"||biome==="kelp")return <label className="flex flex-col gap-2 text-xs"><span className="eyebrow">{biome==="kelp"?"Shoals":"Seabirds"} · {label}</span><input type="range" min="0" max="1" step=".05" value={abundance} onChange={e=>setAbundance(Number(e.target.value))}/></label>
 
   return (
     <div className="flex flex-col gap-2">

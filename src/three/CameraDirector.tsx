@@ -9,7 +9,7 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { useUiStore } from "@/store/useUiStore";
 import { useGuideStore } from "@/store/useGuideStore";
-import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "./layout";
+import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition, walkHeight as terrainHeight } from "./layout";
 import { sky } from "./sky/skyState";
 import { getAccountTree } from "./flora/accountTrees";
 import { floraDebug } from "./flora/floraMaterials";

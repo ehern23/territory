@@ -2,7 +2,7 @@
 import { useSeasonStore, seasons } from "@/store/useSeasonStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 export function SeasonControl() {
-  const { season, eruption } = useSeasonStore();
+  const { season, surprises, eruption } = useSeasonStore();
   const calm = useTerritoryStore((s) => s.reducedMotion);
   return (
     <div className="flex flex-col gap-2">
@@ -31,6 +31,16 @@ export function SeasonControl() {
           </button>
         ))}
       </div>
+      {!calm && (
+        <label className="flex gap-2 text-xs items-center">
+          <input
+            type="checkbox"
+            checked={surprises}
+            onChange={(e) => useSeasonStore.setState({ surprises: e.target.checked })}
+          />
+          Rare eruptions while exploring
+        </label>
+      )}
     </div>
   );
 }

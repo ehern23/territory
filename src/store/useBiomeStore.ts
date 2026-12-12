@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { BIOMES, type BiomeId } from "@/three/biomes/biomes";
+import { BIOME_IDS } from "@/three/biomes/ids";
+import type { BiomeId } from "@/three/biomes/biomes";
 
 /**
  * The active biome. Remembered per browser; `?biome=redwood` overrides it.
@@ -10,10 +11,10 @@ const KEY = "territory.biome.v1";
 function initial(): BiomeId {
   if (typeof window === "undefined") return "mountain";
   const q = new URLSearchParams(window.location.search).get("biome") as BiomeId | null;
-  if (q && BIOMES[q]?.available) return q;
+  if (q && BIOME_IDS.includes(q)) return q;
   try {
     const saved = window.localStorage.getItem(KEY) as BiomeId | null;
-    if (saved && BIOMES[saved]?.available) return saved;
+    if (saved && BIOME_IDS.includes(saved)) return saved;
   } catch {
     // Storage can be unavailable (private windows); fall back to the default.
   }
@@ -28,7 +29,7 @@ interface BiomeStore {
 export const useBiomeStore = create<BiomeStore>((set) => ({
   biome: initial(),
   setBiome: (biome) => {
-    if (!BIOMES[biome]?.available) return;
+    if (!BIOME_IDS.includes(biome)) return;
     try {
       window.localStorage.setItem(KEY, biome);
     } catch {
@@ -37,7 +38,3 @@ export const useBiomeStore = create<BiomeStore>((set) => ({
     set({ biome });
   },
 }));
-
-export function activeBiome() {
-  return BIOMES[useBiomeStore.getState().biome];
-}
