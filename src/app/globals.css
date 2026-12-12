@@ -3246,3 +3246,18 @@ html .glass.glass-morph.lg-webgl[aria-label="Territory overview"]:not(.glass-pil
   color: #fffaf1;
   text-shadow: 0 1px 8px #0f1e15;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .quota[data-win] .quota__fill { overflow: hidden; }
+  .quota[data-win] .quota__fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 31%, #ffffdcca 50%, transparent 69%);
+    animation: quota-light 1.1s .85s ease-in-out both;
+  }
+  @keyframes quota-light {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+}

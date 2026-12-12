@@ -30,6 +30,7 @@ import { frameBounds } from "./perf/pacing";
 import { PerfProbe } from "./perf/PerfProbe";
 import { useUiStore } from "@/store/useUiStore";
 import { useGenesisStore } from "@/store/useGenesisStore";
+import {Milestones} from "./world/Milestones";
 import { Seasons } from "./world/Seasons";
 import { GenesisDirector } from "./genesis/GenesisDirector";
 import { genesis } from "./genesis/genesisState";
@@ -227,6 +228,7 @@ export function Scene() {
           </GenesisLayer>
         )}
         {biome!=="kelp" && !OFF.has("weather") && <Precipitation />}
+        <Milestones />
         <FirstFrames />
         <CameraDirector />
         <Messenger />
