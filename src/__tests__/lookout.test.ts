@@ -20,6 +20,7 @@ describe("the portrait at the lookout", () => {
     [1440, 900, 0],
     [768, 1024, 355],
     [390, 844, 268],
+    [360, 740, 205],
     [360, 720, 180],
     [360, 640, 132],
   ])("keeps the crown and both feet visible at %i × %i", (w, h, top) => {

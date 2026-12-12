@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CameraControls } from "@react-three/drei";
@@ -182,30 +182,11 @@ export function CameraDirector() {
   const lookout = guideShot?.move.from.on === "lookout" && guideShot.move.to.on === "lookout";
   const accounts = useTerritoryStore((s) => lookout ? null : s.accounts);
   const lastLookout = useRef<typeof guideShot>(null);
-  const [wordsTop, setWordsTop] = useState<number>();
-  useEffect(() => {
-    if (!lookout || size.width >= 940 || size.height <= 500) {
-      setWordsTop(undefined);
-      return;
-    }
-    const words = document.querySelector(".movie-words");
-    if (!words) return;
-    // The caption stays mounted as the visitor answers the questions. A
-    // taller letter or a different font can move its top edge above the feet.
-    const measure = () => {
-      const title = words.querySelector(".movie-line");
-      if (!title) return;
-      const rect = title.getBoundingClientRect();
-      const top = Math.round(rect.top / size.height * 100) / 100;
-      if (top > 0) setWordsTop(Math.min(.36, top));
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(words);
-    const updates = new MutationObserver(measure);
-    updates.observe(words, { childList: true, subtree: true });
-    measure();
-    return () => { observer.disconnect(); updates.disconnect(); };
-  }, [lookout, guideShot, size.height, size.width]);
+  const wordsTop = useGuideStore((s) =>
+    lookout && size.width < 940 && size.height > 500 && s.captionTop !== undefined
+      ? Math.min(0.36, s.captionTop)
+      : undefined,
+  );
 
   const movie = useRef<MovieMove | null>(null);
   const intro = useRef<{ path: GenesisPath | null; to: Shot } | null>(null);
