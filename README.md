@@ -139,7 +139,7 @@ Weather comes from a deterministic forecast in three-hour blocks: clear, fair, c
 The clock shows the time and a sun or moon. Tap it to:
 - scrub to any hour, or run the day as a two-minute time-lapse;
 - pin the weather;
-- switch forests: **Mountain forest** (mixed woodland, two rivers that fall off the ranges and meet in a lake, a river that comes and goes under the canopy) or **Redwood grove** (foggy coast redwoods, Douglas fir, deep ferns). Mangrove and kelp forest are listed as coming soon.
+- switch forests: **Mountain forest** (mixed woodland, two rivers that fall off the ranges and meet in a lake, a river that comes and goes under the canopy) or **Redwood grove** (foggy coast redwoods, Douglas fir, deep ferns). The same accounts also grow in **Mangrove** with stilt roots and tidal channels and **Kelp forest** with drifting blades and shoals. Use the clock to change habitats or to choose a season and trigger a short eruption in a land forest.
 
 ### How health is computed
 
@@ -230,7 +230,8 @@ QA URL flags (development):
 | `?off=terrain,stream,cover,rocks,forest,accounts,wildlife,weather,fx,glass` | Drop layers to isolate rendering or performance issues (`glass` falls back to the CSS glass) |
 | `?time=6.5` / `?time=lapse` | Start at a given hour, or in time-lapse |
 | `?weather=storm` | Pin the weather (`clear`, `fair`, `cloudy`, `overcast`, `rain`, `storm`, `mist`) |
-| `?biome=redwood` | Start in a given forest |
+| `?biome=redwood` | Start in mountain, redwood, mangrove or kelp |
+| `?season=autumn` | Choose spring, summer, autumn or winter in a land forest |
 | `?fauna=cretaceous` | Start with a given wildlife cast (`modern`, `cretaceous`, `alien`) |
 | `?genesis=full` | Which opening plays: `full` (the first-visit film), `short` (the returning-visitor version) or `off`. Without it, a first visit gets `full` and later visits `short` |
 | `?genesisAt=12.5` | Hold the film at that second (with `?genesis=full`), for screenshots in slow browsers; leaves out the prologue |
@@ -300,3 +301,15 @@ Company logos in `public/logos` (the onboarding picker and the account rail) are
 ## Product vision
 
 Salesforce or HubSpot would become the system of record, Gong would supply conversation momentum, and a research agent would supply public-world signals. Territory stays the spatial reasoning layer: tree state, health and next best action. The strategy engine is a narrow interface (`src/domain/strategy.ts`), so an LLM-backed engine can replace the deterministic one without touching the UI or the scene.
+
+
+## Local review
+
+Use fictional records. Open Starbucks in the Vercel sample, then **Morning brief → Evidence & next steps → Load example**. Exclude the Slack commitment to see the calendar suggestion. Restore it and rate the suggestion. The latest rating reports subsequent activity for this account over seven days. Reopening a deal removes its credit. A rating does not establish causation. Public evidence comes through the optional Exa integration. The four example sources simulate read-only records. Import takes an array matching `packet` in `src/domain/brief.ts` and replaces this account’s brief. Personal visits save it in browser storage. A sample link keeps it in memory.
+
+For an optional two-browser rehearsal on one Mac, build with `NEXT_PUBLIC_TERRITORY_PILOT=1 npm run build` and start with `TERRITORY_PILOT_DIR="$(mktemp -d)" npm run start -- -H 127.0.0.1 -p 3497`. In **Team handoff**, create an SDR workspace and issue an AE code. Enter it in the same seller and account in an independent browser session on the same origin. Keep both panels open for updates. The code grants access to a single handoff. Revoking it removes the AE’s access on the next server check. Each room retains up to 30 revisions, expires after seven days and is removed on access after expiry or explicit deletion. Closing the tab can discard the owner code. Run on loopback in one process with fictional data only. This pilot lacks identity verification, tenant administration and managed backups. See [the workplace pilot](docs/workplace-pilot.md).
+
+### Repeatable checks
+
+- `npm run evaluate` checks sales history, access, milestones and evidence against synthetic examples. Set `BRIEF_REPORT` to an output filename to save decisions, evidence identifiers, uncertainty and latency. No live provider calls are needed.
+- `npm run review -- 3497 ../review` captures local scenes and writes an HTML gallery and JSON metrics. Supply a final port to compare against an older valley. Use an isolated production server without credentials. Playwright Core drives an installed Chrome and blocks browser requests outside the preview. It is a development dependency. Missing Chrome affects the review command only. The check flags rendering errors, missing frames, page overflow and a p95 frame interval above 50 ms. Set `REVIEW_P95_MS` for another budget. Inspect the gallery and run the opening separately before accepting animation changes.

@@ -9,7 +9,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "review": "node scripts/review.mjs",
+    "evaluate": "vitest run src/__tests__/brief.test.ts src/__tests__/handoff.test.ts src/__tests__/sellerHistory.test.ts src/__tests__/milestones.test.ts --maxWorkers=2 --minWorkers=1 && vite-node --config vitest.config.ts scripts/evaluate-brief.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
@@ -32,6 +34,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "@types/three": "^0.185.4",
+    "playwright-core": "1.66.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.0",
     "vite-node": "3.2.4",
