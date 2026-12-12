@@ -147,12 +147,11 @@ function Summary({ compact = false }: { compact?: boolean }) {
   const views = useAccountViews();
   const s = summarize(views);
   const band = healthBand(s.health);
-  const accounts = views.map((v) => v.account.name);
   const cooling = views.filter((v) => matchesFilter(v, "attention")).map((v) => v.account.name);
   // Preserve the unit of the metric. A company with two live deals appears twice.
   const opportunities = views.flatMap((v) => Array<string>(v.pipeline.count).fill(v.account.name));
   const marks = (names: string[], fallback: string | number) =>
-    accounts.length > 10 || !names.length || names.length > 10 ? fallback :
+    s.accounts > 10 || !names.length || names.length > 10 ? fallback :
       <CompanyMarks names={names} total={fallback} compact={compact} />;
   return (
     <div className="flex flex-col gap-4">
@@ -169,8 +168,17 @@ function Summary({ compact = false }: { compact?: boolean }) {
       <div className={`grid ${compact ? "grid-cols-3" : "grid-cols-2"} gap-x-4 gap-y-3`}>
         <Kpi label={compact ? "Pipeline" : "Open pipeline"} value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
         <Kpi label={compact ? "Attention" : "Needs attention"} value={marks(cooling, `${s.attention} of ${s.accounts}`)} sub="accounts cooling" warn={s.attention > 0} />
-        <Kpi label="Active opps" value={marks(opportunities, s.activeOpportunities)} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
-        {!compact && <Kpi label="Accounts" value={marks(accounts, s.accounts)} sub="strategic book" />}
+        {compact ? (
+          <Kpi label="Active opps" value={marks(opportunities, s.activeOpportunities)} />
+        ) : (
+          <div className="col-span-2 flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <span className="eyebrow">Active opps</span>
+              <span className="text-[11px] text-paper-40">{formatMoney(s.potential)} potential</span>
+            </div>
+            <span className="num text-[20px] font-semibold">{marks(opportunities, s.activeOpportunities)}</span>
+          </div>
+        )}
       </div>
     </div>
   );
