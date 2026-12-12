@@ -16,6 +16,7 @@ import { computeStrategicScore, scoreContribution } from "@/domain/score";
 import { FRUIT_HEX, SEASON_HEX } from "@/three/palette";
 import { EvidenceTag, Meter, StatusDot } from "./ui";
 import { MorningBrief } from "./MorningBrief";
+import { Handoff } from "./Handoff";
 import { IntelStatus } from "./IntelStatus";
 import { PeopleFinder } from "./PeopleFinder";
 import type { Signal } from "@/domain/types";
@@ -161,6 +162,8 @@ function PanelBody({ view }: { view: AccountView }) {
 }
 
 function Overview({ view }: { view: AccountView }) {
+  const profile = useTerritoryStore(s=>s.profile.id);
+  const scope = JSON.stringify([profile,view.account.id,view.account.name]);
   const runActivity = useTerritoryStore((s) => s.runActivity);
   const simulateNeglect = useTerritoryStore((s) => s.simulateNeglect);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
@@ -238,6 +241,7 @@ function Overview({ view }: { view: AccountView }) {
           </button>
         )}
       </MorningBrief>
+      {process.env.NEXT_PUBLIC_TERRITORY_PILOT==="1" && <Handoff key={scope} scope={scope} />}
 
       {view.crm && <FromYourTools view={view} />}
 
