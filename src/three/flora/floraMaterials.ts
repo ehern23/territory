@@ -31,6 +31,7 @@ export function supportsAlphaToCoverage() {
 }
 
 export const floraGlobals = {
+  uSeasons: {value:new THREE.Vector3()},
   uTime: { value: 0 },
   /** xz = wind direction × strength. */
   uWind: { value: new THREE.Vector3(1.0, 0, 0.35) },
@@ -140,6 +141,7 @@ void floraLimb(float limb, out float dormant, out float spring, out float focus)
 
 const FOLIAGE_PARS = /* glsl */ `
 ${COMMON_VERTEX}
+uniform vec3 uSeasons;
 uniform vec3 uPal[5];
 uniform vec3 uSpringColor;
 attribute vec3 aCenter;
@@ -174,6 +176,11 @@ const FOLIAGE_VERTEX = /* glsl */ `
     float v = clamp(uVitality + (aLeaf.x - 0.5) * 0.46, 0.0, 1.0);
     vec3 tint = leafPalette(v);
     tint = mix(tint, uSpringColor, spring * (0.55 + 0.45 * aLeaf.x));
+    #ifdef WILD_BROADLEAF
+      tint *= mix(vec3(1.), vec3(4.1,0.66,0.23), uSeasons.x * (0.58+0.42*aLeaf.x));
+      tint *= mix(vec3(1.),vec3(1.16,1.4,0.78),uSeasons.z);
+      tint = mix(tint,vec3(0.58,0.66,0.72),uSeasons.y * (0.18+0.55*aLeaf.y));
+    #endif
     vLeafTint = tint * aShade;
     vFocus = focus;
   #endif
@@ -299,7 +306,7 @@ export function createFoliageMaterial(
   const lodFade = { value: new THREE.Vector2(opts.lod?.near ?? 0, opts.lod?.far ?? 0) };
   material.onBeforeCompile = (shader) => {
     bindUniforms(shader, tree, { uTranslucency: translucency, uSunlit: sunlit, uAtlasSize: atlasSize, uLodFade: lodFade });
-    shader.defines = { ...(shader.defines ?? {}), FLORA_COLOR: "", ...(opts.lod ? { FLORA_LOD: "" } : {}) };
+    shader.defines = { ...(shader.defines ?? {}), FLORA_COLOR: "", ...(opts.lod && translucency.value>0.45?{WILD_BROADLEAF:""}:{}), ...(opts.lod ? { FLORA_LOD: "" } : {}) };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${FOLIAGE_PARS}\n${LOD_PARS_V}`)
       .replace("#include <begin_vertex>", FOLIAGE_VERTEX + LOD_VERTEX);
@@ -337,7 +344,9 @@ export function createFoliageMaterial(
         /* glsl */ `
         {
           vec3 V = normalize(vViewPosition);
-          float back = pow(saturate(dot(-V, uSunView)), 3.0);
+          float wrap = saturate(0.45 + 0.55 * dot(-V, uSunView));
+          float thin = 1.0 - smoothstep(0.15,0.8,dot(diffuseColor.rgb,vec3(0.33)));
+          float back = pow(wrap, 5.0) * (0.71 + 0.53 * thin) * (0.66 + 0.34 * abs(dot(normal,V)));
           vec3 lit = uSunlit > 0.0 ? mix(vec3(uSunlitLeaf.y), uSunlitLeaf, uSunlit) : vec3(1.0);
           outgoingLight += reflectedLight.directDiffuse * (lit - 1.0);
           // Light scatters from leaf to leaf, so the shade inside a crown is
@@ -349,7 +358,7 @@ export function createFoliageMaterial(
         `,
       );
   };
-  material.customProgramCacheKey = () => `flora-foliage-v7${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-foliage-v8${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
 
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
@@ -436,7 +445,14 @@ export function createBarkMaterial(
           // grey-brown, so crevices never crush to black.
           float l = dot(diffuseColor.rgb, vec3(0.33)) / max(dot(diffuse, vec3(0.33)), 0.001);
           diffuseColor.rgb = diffuse * (0.3 + 1.05 * l);
+          // A second scale breaks up repeated bark tiles and groups lichen
+          // on damp roots. Both scales use the local photo texture.
+          vec3 micro = texture2D(map, vMapUv * vec2(3.7, 2.9) + 0.38).rgb;
+          float grain = dot(micro,vec3(0.33));
+          float close = 1.0 - smoothstep(22.0, 130.0, length(vViewPosition));
+          diffuseColor.rgb *= mix(1.0, clamp(0.58 + 1.45 * grain,0.61,1.38), close);
           float m = smoothstep(0.25, 0.85, vUp) * uMoss;
+          m += (1.0-m) * smoothstep(0.28,0.62,grain) * (0.18+0.48*vSoil) * uMoss;
           m += (1.0-m) * vSoil * smoothstep(0.22, 0.52, l) * 0.64;
           diffuseColor.rgb = mix(diffuseColor.rgb, uMossColor * (0.55 + 0.9 * l), m);
           diffuseColor.rgb *= 1.0 - 0.31 * vSoil;
@@ -450,7 +466,7 @@ export function createBarkMaterial(
         `outgoingLight += diffuseColor.rgb * vec3(0.20, 0.20, 0.17);\n${quietGrade("vFocus")}`,
       );
   };
-  material.customProgramCacheKey = () => `flora-bark-v4${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-bark-v5${opts.lod ? "-lod" : ""}`;
   return material;
 }
 

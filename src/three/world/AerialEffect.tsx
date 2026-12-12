@@ -97,6 +97,15 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   air *= mix(vec3(1.0), mix(vec3(0.63, 0.83, 1.18), vec3(1.65, 1.16, 0.84),
     smoothstep(0.0, 0.7, facing)), grazing);
   col = mix(col, air, haze);
+  // Project one layer of broken canopy/cloud cover along the solar ray.
+  // The third coordinate is height, so a column remains anchored in wind.
+  if (grazing > 0.01 && facing > 0.18) {
+    vec3 mid = uCamPos + dir * min(dist * 0.62, 490.0);
+    vec2 sheet = mid.xz - uSunDir.xz * mid.y / max(0.09,sunY);
+    float gap = textureLod(uNoise, sheet * 0.00082 + drift, 0.0).r;
+    float ray = smoothstep(0.46,0.73,gap) * smoothstep(0.18,0.94,facing);
+    col += uSunGlow * vec3(0.24,0.19,0.13) * grazing * ray * smoothstep(25.0,450.0,dist);
+  }
 
   // Valley mist: density falls off exponentially with height, integrated
   // along the ray in closed form.

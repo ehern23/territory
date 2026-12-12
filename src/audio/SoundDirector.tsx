@@ -8,8 +8,8 @@ import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useAccountViews } from "@/store/selectors";
 import { useBiomeStore } from "@/store/useBiomeStore";
-import { castPlan, ecologyFor, monthOfDay } from "@/data/ecology";
-import { SEASON_DAY, dayOfYear } from "@/three/sky/celestial";
+import { castPlan, ecologyFor } from "@/data/ecology";
+import {months,useSeasonStore} from "@/store/useSeasonStore";
 import type { WeatherKind } from "@/three/sky/weather";
 import { playChime, playTap, restoreSound, setAmbience } from "./sound";
 
@@ -30,12 +30,13 @@ export function SoundDirector() {
   useEffect(() => setAmbience({ chorus: rounded }), [rounded]);
   // The elk rut, when this forest's ecology says it is on (and today's cast is showing).
   const biome = useBiomeStore((s) => s.biome);
+  const season=useSeasonStore(s=>s.season);
   const fauna = useWildlifeStore((s) => s.fauna);
   useEffect(() => {
     const p = ecologyFor(biome);
-    const rut = fauna === "modern" && !!p && castPlan(p, monthOfDay(SEASON_DAY ?? dayOfYear(new Date()))).elkRut;
+    const rut = fauna === "modern" && !!p && castPlan(p, months[season]).elkRut;
     setAmbience({ rut });
-  }, [biome, fauna]);
+  }, [biome, fauna,season]);
 
   useEffect(() => {
     restoreSound();

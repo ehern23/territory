@@ -41,6 +41,7 @@ ${GENESIS_PARS}
 uniform vec3 uGenVolcano[3];
 uniform vec2 uGenOrigin;
 uniform float uGenTime;
+uniform vec3 uSeasons;
 uniform sampler2D uRockColor;
 uniform sampler2D uRockNormal;
 float gRock;
@@ -171,6 +172,7 @@ export function Terrain() {
       uGenOrigin: genesisUniforms.uGenOrigin,
       uGenSea: genesisUniforms.uGenSea,
       uGenTime: floraGlobals.uTime,
+      uSeasons:floraGlobals.uSeasons,
     };
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
@@ -279,7 +281,12 @@ export function Terrain() {
                 vec3 rock = mix(vec3(0.21, 0.24, 0.26), vec3(0.60, 0.59, 0.55), strata * 0.68 + bands * 0.085 + fbm(0.024, vec2(3.0)) * 0.19);
                 rock = mix(rock, vec3(0.52, 0.47, 0.4), smoothstep(0.55, 0.8, fbm(0.017, vec2(11.0))) * 0.5);
                 float fissure = smoothstep(0.55, 0.75, fbm(0.036, vec2(h * 0.002, h * 0.006)));
-                rock *= 1.0 - fissure * 0.45;
+                // Exposed flutes narrow toward a summit and spill into pale fans.
+                float channel = abs(fbm(0.017,vec2(h*0.003,0.0))-0.48);
+                float gully = (1.0-smoothstep(0.012,0.087,channel))*smoothstep(0.18,0.58,slope);
+                rock *= 1.0 - fissure * 0.42 - 0.25*gully;
+                float talus = smoothstep(0.12,0.27,slope)*(1.0-smoothstep(0.27,0.54,slope));
+                rock = mix(rock,vec3(0.52,0.49,0.455)*(0.66+0.72*fbm(0.19,vec2(1.0))),talus*(1.0-smoothstep(0.03,0.26,channel))*0.54);
                 rock *= 0.78 + 0.4 * fbm(0.11, vec2(0.0));
                 float lichen = smoothstep(0.58, 0.75, fbm(0.045, vec2(5.0))) * (1.0 - smoothstep(0.35, 0.6, slope));
                 rock = mix(rock, vec3(0.42, 0.44, 0.3), lichen * 0.6);
@@ -298,7 +305,7 @@ export function Terrain() {
               }
               // Snow lingers on shaded benches and in gullies, but sloughs
               // off steep faces. Break up the edge like remnant late-summer snow.
-              float snowLine = 540.0 + 64.0 * vWorldNormal.z + (fbm(0.006, vec2(2.0)) - 0.5) * 265.0
+              float snowLine = 540.0 - 325.0*uSeasons.y - 104.0*uSeasons.z + 64.0 * vWorldNormal.z + (fbm(0.006, vec2(2.0)) - 0.5) * 265.0
                 + 72.0 * (fbm(0.054, vec2(0.5)) - 0.48);
               float snow = smoothstep(snowLine, snowLine + 41.0, h) * (1.0 - smoothstep(0.21, 0.55, ragged));
               range = mix(range, vec3(0.92, 0.94, 0.97), snow);
@@ -324,6 +331,10 @@ export function Terrain() {
               }
             }
 
+            if(uSeasons.y>0.001 && surface){
+              float drift = smoothstep(0.24,0.56,fbm(0.066,vec2(8.0)) + h*0.0008);
+              col=mix(col, vec3(0.83,0.87,0.92),drift*uSeasons.y*(1.0-smoothstep(0.22,0.62,slope))*(1.0-cov.a));
+            }
             // Genesis: bare crust, then soil spreading from the volcanoes, then
             // the finished ground spreading from the first glade, in patches.
             if (uGenLife.w > 0.5) {

@@ -95,6 +95,12 @@ export function buildBarkGeometry(shape: TreeShape, opts: { lowDetail?: boolean 
           const lobes = Math.pow(0.5 + 0.5 * Math.cos(theta * 5 + buttressPhase), 2.2);
           rr = r * (1 + k * (0.35 + 0.75 * lobes));
         }
+        // Fluting follows the grain around the circumference, continuous
+        // through the UV seam. Keep fine branches at their original radius.
+        if (b.level <= 1 && !opts.lowDetail) {
+          const groove = Math.cos(theta * 7 + buttressPhase + v * 0.52);
+          rr *= 1 + 0.048 * groove + 0.032 * Math.sin(theta * 3 - v * 0.65);
+        }
         pos.push(p.x + dir.x * rr, p.y + dir.y * rr, p.z + dir.z * rr);
         nor.push(dir.x, dir.y, dir.z);
         uv.push((j / radial) * uRepeat, v);

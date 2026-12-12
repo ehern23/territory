@@ -133,6 +133,7 @@ function makeTree(rng: Rng, biome: Biome, x: number, y: number, z: number, speci
 /* ------------------------------------------------------------------------ */
 
 interface SpeciesAssets {
+  deciduous:boolean;
   geometries: TreeGeometries;
   bark: THREE.Material;
   /** Shadow depth for the bark, swaying with it. */
@@ -189,6 +190,7 @@ function useSpeciesAssets(lod: LodFade, biome: Biome) {
       const bark = barkFor(sp.bark);
       return {
         geometries,
+        deciduous: !needles,
         bark: bark.lod,
         barkDepth,
         foliage: needles ? needleLod : leafLod,
@@ -412,6 +414,8 @@ const IMPOSTOR_VERT = /* glsl */ `
   uniform vec3 uWind;
   uniform vec3 uSun;
   uniform vec3 uRidgeSun;
+  uniform vec3 uSeasons;
+  attribute float aDeciduous;
   ${RIDGE_LIGHT}
   varying vec2 vUv0;
   varying vec2 vUv1;
@@ -447,7 +451,11 @@ const IMPOSTOR_VERT = /* glsl */ `
     vec3 wp = aPos + (right * position.x + up * position.y) * aSize * grow;
     float sway = sin(uTime * 0.9 + aPos.x * 0.05 + aPos.z * 0.03);
     wp.xz += uWind.xz * sway * position.y * position.y * 0.6;
-    vTint = aTint;
+    float grove = 0.5 + 0.5*sin(aPos.x*.042+sin(aPos.z*.028)*2.7+aYaw*.3);
+    vTint = aTint * mix(vec3(1.),mix(vec3(3.9,.86,.31),vec3(5.5,.29,.14),grove),
+                         uSeasons.x*aDeciduous*(.64+.36*grove));
+    vTint *= mix(vec3(1.),vec3(1.32,1.3,.66),uSeasons.z*aDeciduous);
+    vTint = mix(vTint,vec3(2.9,1.66,3.55),uSeasons.y*(0.21+0.62*grove)*smoothstep(.26,.85,uv.y));
     vCell = cellUv;
     // The light in the card's own frame (right, up, toward the viewer), so the
     // fragment shader can shade the crown as the rounded volume it stands for.
@@ -594,6 +602,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
     });
     geo.setAttribute("aPos", new THREE.InstancedBufferAttribute(pos, 3));
     geo.setAttribute("aSize", new THREE.InstancedBufferAttribute(size, 1));
+    geo.setAttribute("aDeciduous",new THREE.InstancedBufferAttribute(Float32Array.from(trees,t=>assets[t.species].deciduous?1:0),1));
     geo.setAttribute("aSpecies", new THREE.InstancedBufferAttribute(species, 1));
     geo.setAttribute("aYaw", new THREE.InstancedBufferAttribute(yaw, 1));
     geo.setAttribute("aTint", new THREE.InstancedBufferAttribute(tint, 3));
@@ -613,6 +622,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
         uSun: skyUniforms.uLightDir,
         uRelief: { value: relief(isTouch).texture },
         uRidgeSun: skyUniforms.uSunDir,
+        uSeasons:floraGlobals.uSeasons,
         uShadeAmbient: skyUniforms.uShadeAmbient,
         uShadeDirect: skyUniforms.uShadeDirect,
         uSunlitLeaf: floraGlobals.uSunlitLeaf,

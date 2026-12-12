@@ -7,6 +7,7 @@ import { useGuided } from "@/store/useGuideStore";
 import { useSkyStore } from "@/store/useSkyStore";
 import { WEATHER_KINDS, WEATHER_LABEL, type WeatherKind } from "@/three/sky/weather";
 import { BIOMES, BIOME_ORDER } from "@/three/biomes/biomes";
+import { SeasonControl } from "./SeasonControl";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { useUiStore } from "@/store/useUiStore";
 import { AURORA_MODES, useWildlifeStore } from "@/store/useWildlifeStore";
@@ -324,6 +325,7 @@ export function SkyControl() {
                       </LensGroup>
                     </div>
 
+                    {(biome==="mountain"||biome==="redwood")&&<SeasonControl/>}
                     <WildlifePicker />
 
                     <div className="flex flex-col gap-2">

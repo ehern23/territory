@@ -83,7 +83,10 @@ interface Placement {
   matrix: THREE.Matrix4;
 }
 
-function placeRocks(count: number): Placement[][] {
+const rockCache = new Map<number,Placement[][]>();
+export function placeRocks(count: number): Placement[][] {
+  const cached = rockCache.get(count);
+  if(cached)return cached;
   const rng = seededRng("rocks", count);
   const out: Placement[][] = [[], [], []];
   const push = (x: number, z: number, s: number) => {
@@ -134,6 +137,7 @@ function placeRocks(count: number): Placement[][] {
     push(x, z, big ? rng.range(2.5, 6) : rng.range(0.7, 2.2));
     made++;
   }
+  rockCache.set(count,out);
   return out;
 }
 

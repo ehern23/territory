@@ -280,7 +280,7 @@ export function generateTree(params: TreeParams): TreeShape {
         flex0: s.flex,
         flexGain: 0.18 + 0.2 * (len / H),
         tropism: whip ? -0.06 : level === 2 ? 0.07 - droop * 0.12 : 0.05 - droop * 0.2,
-        wobble: 0.16 * (1 - droop * 0.4),
+        wobble: (0.17 + 0.065 * Math.sin(az0 + i * 2.4)) * (1 - droop * 0.4),
         steps: level === 2 ? 4 : 3 + Math.round(droop * 2),
         level,
         limb,
