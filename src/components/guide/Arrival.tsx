@@ -121,7 +121,7 @@ export function Arrival() {
             <Said id="hello" label="Welcome" line="Welcome to your territory." />
           )}
           {step === "company" && (
-            <Said id="company" label="Who do you sell for?" reading line="Who do you sell for?" sub="I’ll grow a forest from the companies you sell to.">
+            <Said id="company" label="Where do you work?" reading line="Where do you work?" sub="I’ll grow a forest from the companies you sell to.">
               <div className="guide-choice">
                 <CompanyPicker companies={COMPANIES} activeId={null} size={isCompact ? 38 : 46} onPick={(id) => choose({ preset: id })} />
                 <form

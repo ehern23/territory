@@ -11,6 +11,7 @@ import { IntelStatus } from "./IntelStatus";
 import { FILTER_LABEL, matchesFilter, summarize, useAccountViews } from "@/store/selectors";
 import { formatMoney } from "@/domain/commercial";
 import { HEALTH_HEX, healthBand, healthInk } from "@/domain/health";
+import { CompanyLogo } from "./logo/CompanyLogo";
 import { CountUp } from "./CountUp";
 
 /**
@@ -116,7 +117,7 @@ export function TerritoryPanel() {
           animate="shown"
           exit="hidden"
           data-under="side"
-          className="absolute left-4 top-[76px] z-30 max-h-[calc(100%-170px)] flex"
+          className="absolute left-4 top-[98px] z-30 max-h-[calc(100%-192px)] flex"
         >
           <GlassMorph
             open={panelOpen}
@@ -146,6 +147,13 @@ function Summary({ compact = false }: { compact?: boolean }) {
   const views = useAccountViews();
   const s = summarize(views);
   const band = healthBand(s.health);
+  const accounts = views.map((v) => v.account.name);
+  const cooling = views.filter((v) => matchesFilter(v, "attention")).map((v) => v.account.name);
+  // Preserve the unit of the metric. A company with two live deals appears twice.
+  const opportunities = views.flatMap((v) => Array<string>(v.pipeline.count).fill(v.account.name));
+  const marks = (names: string[], fallback: string | number) =>
+    accounts.length > 10 || !names.length || names.length > 10 ? fallback :
+      <CompanyMarks names={names} total={fallback} compact={compact} />;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-end justify-between gap-4">
@@ -160,11 +168,25 @@ function Summary({ compact = false }: { compact?: boolean }) {
       </div>
       <div className={`grid ${compact ? "grid-cols-3" : "grid-cols-2"} gap-x-4 gap-y-3`}>
         <Kpi label={compact ? "Pipeline" : "Open pipeline"} value={<CountUp value={s.pipeline} format={formatMoney} />} sub={`${formatMoney(s.weighted)} weighted`} />
-        <Kpi label={compact ? "Attention" : "Needs attention"} value={`${s.attention} of ${s.accounts}`} sub="accounts cooling" warn={s.attention > 0} />
-        <Kpi label="Active opps" value={<CountUp value={s.activeOpportunities} />} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
-        {!compact && <Kpi label="Accounts" value={<CountUp value={s.accounts} />} sub="strategic book" />}
+        <Kpi label={compact ? "Attention" : "Needs attention"} value={marks(cooling, `${s.attention} of ${s.accounts}`)} sub="accounts cooling" warn={s.attention > 0} />
+        <Kpi label="Active opps" value={marks(opportunities, s.activeOpportunities)} sub={compact ? undefined : `${formatMoney(s.potential)} potential`} />
+        {!compact && <Kpi label="Accounts" value={marks(accounts, s.accounts)} sub="strategic book" />}
       </div>
     </div>
+  );
+}
+
+function CompanyMarks({ names, total, compact }: { names: string[]; total: number | string; compact: boolean }) {
+  const label = `${total} · ${names.join(", ")}`;
+  const size = compact ? 14 : 16;
+  return (
+    <span className="company-marks" role="img" aria-label={label} title={label}>
+      {names.map((name, i) => (
+        <span key={i} title={name}>
+          <CompanyLogo name={name} size={size} radius={compact ? 4 : 5} />
+        </span>
+      ))}
+    </span>
   );
 }
 

@@ -598,7 +598,8 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
         daysSince: { ...s.daysSince, [accountId]: 0 },
         activities: [
           ...s.activities,
-          makeActivity(accountId, "contacted", target ? `Follow-up sent to ${target.name}, ${target.title}` : "Account research refreshed"),
+          makeActivity(accountId, "contacted", target ? `Follow-up sent to ${target.name}, ${target.title}` : "Account research refreshed",
+            target ? { prospectId: target.id, businessUnitId: target.businessUnitId } : undefined),
         ],
         pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId, kind: "growth", startedAt: performance.now() }],
       });

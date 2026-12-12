@@ -53,7 +53,7 @@ export function choosePreset(id: string, role: SellerRole) {
 }
 
 /**
- * The falcon's "Who do you sell for?": the same choice without the toast and
+ * The falcon's "Where do you work?": the same choice without the toast and
  * the welcome line, because the tour that follows says both.
  */
 export function settleSeller(choice: { preset: string } | { company: string } | null) {

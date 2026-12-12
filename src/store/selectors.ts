@@ -76,6 +76,23 @@ type Slice = Pick<
   crm?: Record<string, AccountContext>;
 };
 
+/** Starting Contacted status establishes one known touch. The immutable
+ * roster stays separate from status edits, so the first send isn't counted twice. */
+export function outreachCounts(account: Account, activities: Activity[]) {
+  const counts = new Map<string, number>();
+  for (const unit of account.businessUnits) {
+    for (const team of unit.teams) {
+      for (const p of team.prospects) if (p.relationshipStatus === "contacted") counts.set(p.id, 1);
+    }
+  }
+  for (const a of activities) {
+    if (a.accountId === account.id && a.kind === "contacted" && a.prospectId) {
+      counts.set(a.prospectId, (counts.get(a.prospectId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 function isRich(p: Prospect) {
   return !/\.[pl]\d+$/.test(p.id);
 }

@@ -58,7 +58,7 @@ export function TopBar() {
     >
       <div data-topbar-mark className="relative flex items-center gap-3 pointer-events-auto min-w-0">
         {showQuota && (
-          <div className={`absolute top-full ${isCompact ? "left-0 mt-2" : "left-[38px] mt-[9px]"}`}>
+          <div className="absolute top-full left-0 mt-2">
             <QuotaBar compact={isCompact} />
           </div>
         )}
