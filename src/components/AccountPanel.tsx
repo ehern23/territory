@@ -176,15 +176,15 @@ function Overview({ view }: { view: AccountView }) {
   return (
     <div className="flex flex-col gap-6">
       {/* Health */}
-      <section className="flex items-end gap-5">
-        <div className="flex flex-col">
+      <section className="flex items-end gap-5 max-sm:gap-3">
+        <div className="flex flex-col shrink-0 max-sm:w-[96px]">
           <span className="eyebrow">Account health</span>
           <span className="flex items-baseline gap-1.5 mt-1">
-            <CountUp key={account.id} value={health.score} className="display num text-[44px]" />
-            <span className="text-paper-40 text-[13px]">/ 100</span>
+            <CountUp key={account.id} value={health.score} className="display num text-[44px] max-sm:text-[36px]" />
+            <span className="text-paper-40 text-[13px] whitespace-nowrap max-sm:text-[11px]">/ 100</span>
           </span>
         </div>
-        <ul className="flex-1 flex flex-col gap-1 pb-1.5">
+        <ul className="min-w-0 flex-1 flex flex-col gap-1 pb-1.5">
           {health.drivers.map((d) => (
             <li key={d.label} className="flex items-center gap-2 text-[12px] text-paper-80">
               <span
@@ -196,7 +196,7 @@ function Overview({ view }: { view: AccountView }) {
                   background: d.tone === "positive" ? "var(--color-thriving)" : d.tone === "negative" ? "var(--color-risk)" : "var(--color-paper-40)",
                 }}
               />
-              <span className="truncate">{d.label}</span>
+              <span className="min-w-0 leading-snug [overflow-wrap:anywhere]">{d.label}</span>
             </li>
           ))}
         </ul>
