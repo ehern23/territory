@@ -354,3 +354,14 @@ export function restoreSound() {
   window.addEventListener("pointerdown", resume, true);
   window.addEventListener("keydown", resume, true);
 }
+
+// A call placed at a visible flock. Avoid stacking sounds from adjacent groups.
+let nextFlock=0
+export function passingFlock(pan:number,distance:number){
+ if(!ctx||!useSoundStore.getState().on||ambience.night||distance>110||ctx.currentTime<nextFlock)return
+ const t=ctx.currentTime
+ nextFlock=t+6
+ const level=0.022*(1-distance/110)
+ envTone(2330,t,0.19,level,{pan,to:3140})
+ envTone(3250,t+0.22,0.29,level*.7,{pan,to:2190})
+}

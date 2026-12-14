@@ -2,6 +2,7 @@
 
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import type { AccountView } from "@/store/selectors";
+import { meetingDay } from "@/domain/history";
 import { STATUS_DESCRIPTION, STATUS_LABEL, STATUS_ORDER, nextStatus, statusRank } from "@/domain/relationship";
 import type { RelationshipStatus } from "@/domain/types";
 import { STATUS_HEX } from "@/three/palette";
@@ -90,7 +91,7 @@ export function ProspectPanel({ view, prospectId }: { view: AccountView; prospec
         </ol>
         {status === "meeting" && prospect.meetingDate && (
           <p className="text-[12px] text-paper-60">
-            Meeting {prospect.meetingDate} · leaf has fallen to the base of the tree.
+            Demo meeting · {meetingDay(prospect.meetingDate)}
           </p>
         )}
       </div>

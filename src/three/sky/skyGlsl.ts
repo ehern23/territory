@@ -18,6 +18,11 @@ vec3 skyGradient(vec3 d) {
   vec3 cool = mix(uHorizon, uZenith, 0.8) * vec3(0.86, 1.0, 1.12) + vec3(0.03, 0.008, 0.02) * lowSun;
   vec3 horizon = mix(cool, uHorizon, mix(1.0, smoothstep(0.2, 1.0, side), lowSun * lowSun));
   vec3 col = mix(horizon, uZenith, pow(smoothstep(-0.02, 0.6, h), 0.55));
+  // A band of peach between the blue zenith and sunlit horizon. Its
+  // strength follows the light colour through cloud and twilight.
+  float belt = smoothstep(-0.09, 0.045, sun.y) * (1.0 - smoothstep(0.14, 0.36, sun.y));
+  float arc = 1.0 - smoothstep(0.02, 0.36, abs(h - 0.11));
+  col += uSunGlow * vec3(0.52, 0.20, 0.08) * belt * arc * (0.12 + 0.88 * side);
   // Scattering: a tight warm glow around the sun and a broad wash over its
   // whole side of the sky, both strongest when it is low.
   float low = 1.0 - smoothstep(0.0, 0.7, h);

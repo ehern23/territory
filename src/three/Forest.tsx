@@ -10,7 +10,7 @@ import { useBiomeStore } from "@/store/useBiomeStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { matchesFilter, useAccountViews, type AccountView } from "@/store/selectors";
 import { HEALTH_HEX, HEALTH_LABEL } from "@/domain/health";
-import { formatMoney } from "@/domain/commercial";
+import { formatDeal } from "@/domain/commercial";
 import { AccountTree, type TreeVisualState } from "./flora/AccountTree";
 import { FruitCluster, type FruitSpec } from "./flora/Fruit";
 import { MAX_LIMBS } from "./flora/floraMaterials";
@@ -379,7 +379,7 @@ function TreeLabel({
           <span className="tree-label__name">{view.account.name}</span>
         </span>
         <span className="tree-label__meta">
-          {HEALTH_LABEL[band]} · {view.pipeline.open > 0 ? `${formatMoney(view.pipeline.open)} pipeline` : "No pipeline"}
+          {HEALTH_LABEL[band]} · {view.pipeline.open > 0 ? `${formatDeal(view.pipeline.open)} pipeline` : "No pipeline"}
         </span>
       </button>
     </Html>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import {passingFlock} from "@/audio/sound";
 import { createRng } from "@/lib/random";
 import { floraGlobals } from "../flora/floraMaterials";
 import { skyUniforms } from "../sky/skyState";
@@ -183,7 +184,11 @@ export function Flock({
     return Array.from({ length: count }, () => new THREE.Vector3(rng.gauss() * spread, rng.gauss() * spread * 0.35, rng.gauss() * spread));
   }, [count, seed, spread]);
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), s: new THREE.Vector3(scale, scale, scale), p: new THREE.Vector3() }), [scale]);
-  useFrame(() => {
+  const avoid=useMemo(()=>new THREE.Vector3(),[])
+  const escape=useMemo(()=>new THREE.Vector3(),[])
+  const right=useMemo(()=>new THREE.Matrix3(),[])
+  const listener=useMemo(()=>new THREE.Vector3(),[])
+  useFrame(({camera},dt) => {
     const t = floraGlobals.uTime.value * speed + seed;
     for (let i = 0; i < count; i++) {
       const o = offsets[i];
@@ -195,6 +200,18 @@ export function Flock({
       const y = height + Math.sin(tt * 3 + i) * 6;
       const wob = floraGlobals.uTime.value * 0.8 + i;
       tmp.p.set(x + o.x + Math.sin(wob) * 2, y + o.y, z + o.z + Math.cos(wob) * 2);
+      if(kind==="songbird"){
+        if(i===0){
+          listener.copy(tmp.p).sub(camera.position)
+          const dist=listener.length()
+          if(dist<28)avoid.set(listener.x,24,listener.z).normalize().multiplyScalar(19)
+          else avoid.multiplyScalar(Math.exp(-dt*0.42))
+          escape.lerp(avoid,1-Math.exp(-dt*2.8))
+          listener.applyMatrix3(right.getNormalMatrix(camera.matrixWorldInverse))
+          passingFlock(Math.max(-1,Math.min(1,listener.x/Math.max(dist,1))),dist)
+        }
+        tmp.p.addScaledVector(escape,1+i*.003)
+      }
       tmp.e.set(0, Math.atan2(dx, dz), -Math.sin(tt * 2) * look.bank);
       tmp.q.setFromEuler(tmp.e);
       tmp.m.compose(tmp.p, tmp.q, tmp.s);

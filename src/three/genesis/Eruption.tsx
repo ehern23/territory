@@ -123,12 +123,12 @@ function pointsGeometry(count: number, seed: number) {
   return g;
 }
 
-export function Eruption() {
+export function Eruption({event}:{event?:{value:THREE.Vector4}}={}) {
   const isTouch = useTerritoryStore((s) => s.isTouch);
   const size = useThree((s) => s.size);
   const pixel = useMemo(() => ({ value: 1000 }), []);
   const { embers, ash } = useMemo(() => {
-    const uniforms = { uTime: floraGlobals.uTime, uGenLife: genesisUniforms.uGenLife, uPixel: pixel };
+    const uniforms = { uTime: floraGlobals.uTime, uGenLife: event ?? genesisUniforms.uGenLife, uPixel: pixel };
     const emberMat = new THREE.ShaderMaterial({
       vertexShader: EMBER_VERT,
       fragmentShader: EMBER_FRAG,
@@ -153,7 +153,7 @@ export function Eruption() {
     ash.renderOrder = 4;
     embers.renderOrder = 5;
     return { embers, ash };
-  }, [isTouch, pixel]);
+  }, [isTouch, pixel, event]);
 
   useFrame(({ camera, gl }) => {
     // Point size in device pixels for one metre at one metre.

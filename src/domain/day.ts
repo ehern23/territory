@@ -29,6 +29,8 @@ export interface Chore {
   /** What it says once the letter is delivered. */
   done: { line: string; sub: string };
   draft: Draft;
+  /** Frozen on approval. A demo request can never become real mail. */
+  approvedAddress?: string | null;
   reasons: string[];
   /** News: the quiet branch it wakes, and where it was read (live signals only). */
   wakes?: string;
@@ -115,7 +117,7 @@ export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set
         contact: who,
         line: `${who.first} keeps writing back.`,
         sub: `It’s time to ask ${r.account.name} for a meeting.`,
-        done: { line: `${who.first} said yes.`, sub: `You meet next week.` },
+        done: { line: `Meeting requested with ${who.first}.`, sub: "Mark it booked when they confirm." },
         draft: meetingDraft(about(r, r.deals[0].o)),
         reasons: [`${who.first} is the warmest person you have at ${r.account.name}.`, worth(r)],
       };

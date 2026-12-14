@@ -6,6 +6,8 @@ import { useFrame } from "@react-three/fiber";
 import { floraGlobals } from "../flora/floraMaterials";
 import { skyUniforms } from "./skyState";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import {COAST_GLSL} from "../biomes/coastGlsl";
+import {useBiomeStore} from "@/store/useBiomeStore";
 import { SKY_GRADIENT_GLSL } from "./skyGlsl";
 
 /**
@@ -26,6 +28,7 @@ const vert = /* glsl */ `
 `;
 
 const frag = /* glsl */ `
+  uniform float uRealm;
   uniform vec3 uSunDir;
   uniform vec3 uMoonDir;
   uniform vec3 uZenith;
@@ -43,6 +46,7 @@ const frag = /* glsl */ `
   varying vec3 vDir;
 
   ${SKY_GRADIENT_GLSL}
+  ${COAST_GLSL}
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -156,6 +160,16 @@ const frag = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     float h = d.y;
+    if(uRealm>1.5){
+      // The marine ceiling has no celestial discs, even without the effects pass.
+      float light=smoothstep(-.48,.96,h);
+      vec2 surface=d.xz/(max(h,0.)+.55);
+      float caustic=fbm(surface*6.+uTime*.025);
+      vec3 sea=mix(vec3(.004,.033,.054),vec3(.032,.32,.38),light);
+      sea+=vec3(.18,.59,.57)*smoothstep(.21,.95,h)*smoothstep(.28,.78,caustic);
+      gl_FragColor=vec4(sea*(1.-.86*uNight),1.);
+      return;
+    }
     float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
     float moonDot = max(dot(d, normalize(uMoonDir)), 0.0);
     vec3 col = skyGradient(d);
@@ -215,7 +229,17 @@ const frag = /* glsl */ `
       cloud += vec3(0.75, 0.78, 0.95) * uFlash * (0.6 + 0.8 * thick);
       col = mix(col, cloud, cover * (0.62 + 0.3 * uCloudHeavy));
     } else {
-      col = mix(uHorizon, uHorizon * 0.85, smoothstep(0.0, -0.25, h));
+      col = mix(skyGradient(normalize(vec3(d.x,0.,d.z))),uHorizon*.84,smoothstep(0.,.25,-h));
+    }
+    if(uRealm>.5){
+      float twilight=smoothstep(-.23,.015,uSunDir.y)*(1.-smoothstep(.09,.34,uSunDir.y));
+      float amber=exp(-abs(h-.085)*7.);
+      vec3 afterglow=mix(vec3(.31,.092,.235),vec3(1.17,.355,.125),amber);
+      float streaks=fbm(d.xz*vec2(4.,6.)+vec2(uTime*.007,h*19.));
+      col=mix(col,afterglow,twilight*(.29+.35*streaks)*(1.-smoothstep(.08,.62,h)));
+      col+=uSunGlow*twilight*pow(sunDot,12.)*(.64+.65*streaks);
+      col=mix(coastAir(d),col,smoothstep(-.012,.102,h));
+      col+=vec3(.3,.38,.52)*pow(moonDot,75.)*uMoonIllum*uNight*clear*smoothstep(0.,.12,h);
     }
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -231,6 +255,7 @@ export function SkyDome() {
         vertexShader: vert,
         fragmentShader: frag,
         uniforms: {
+          uRealm:{value:0},
           uSunDir: skyUniforms.uSunDir,
           uMoonDir: skyUniforms.uMoonDir,
           uZenith: skyUniforms.uZenith,
@@ -255,6 +280,8 @@ export function SkyDome() {
   useEffect(() => () => material.dispose(), [material]);
   const reducedMotion = useTerritoryStore((s) => s.reducedMotion);
   useFrame(({ camera }, dt) => {
+    const biome=useBiomeStore.getState().biome;
+    material.uniforms.uRealm.value=biome==="kelp"?2:biome==="mangrove"?1:0;
     ref.current?.position.copy(camera.position);
     // The curtains drift; with reduced motion they barely move.
     material.uniforms.uAuroraTime.value += Math.min(dt, 0.1) * (reducedMotion ? 0.25 : 1);

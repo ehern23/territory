@@ -11,6 +11,7 @@ import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { getNeedleAtlas } from "./atlases";
 import { createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraGlobals, type LodFade } from "../flora/floraMaterials";
 import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
+import { relief, RIDGE_LIGHT } from "./relief";
 import { accountIds, accountPosition, fbm, groundCover, mountainFactor, terrainHeight, type GroundCover } from "../layout";
 import { onLairCliff } from "../falcon/lair";
 import { getAccountTree } from "../flora/accountTrees";
@@ -132,6 +133,7 @@ function makeTree(rng: Rng, biome: Biome, x: number, y: number, z: number, speci
 /* ------------------------------------------------------------------------ */
 
 interface SpeciesAssets {
+  deciduous:boolean;
   geometries: TreeGeometries;
   bark: THREE.Material;
   /** Shadow depth for the bark, swaying with it. */
@@ -188,6 +190,7 @@ function useSpeciesAssets(lod: LodFade, biome: Biome) {
       const bark = barkFor(sp.bark);
       return {
         geometries,
+        deciduous: !needles,
         bark: bark.lod,
         barkDepth,
         foliage: needles ? needleLod : leafLod,
@@ -410,6 +413,10 @@ const IMPOSTOR_VERT = /* glsl */ `
   uniform float uTime;
   uniform vec3 uWind;
   uniform vec3 uSun;
+  uniform vec3 uRidgeSun;
+  uniform vec3 uSeasons;
+  attribute float aDeciduous;
+  ${RIDGE_LIGHT}
   varying vec2 vUv0;
   varying vec2 vUv1;
   varying float vBlend;
@@ -444,7 +451,11 @@ const IMPOSTOR_VERT = /* glsl */ `
     vec3 wp = aPos + (right * position.x + up * position.y) * aSize * grow;
     float sway = sin(uTime * 0.9 + aPos.x * 0.05 + aPos.z * 0.03);
     wp.xz += uWind.xz * sway * position.y * position.y * 0.6;
-    vTint = aTint;
+    float grove = 0.5 + 0.5*sin(aPos.x*.042+sin(aPos.z*.028)*2.7+aYaw*.3);
+    vTint = aTint * mix(vec3(1.),mix(vec3(3.9,.86,.31),vec3(5.5,.29,.14),grove),
+                         uSeasons.x*aDeciduous*(.64+.36*grove));
+    vTint *= mix(vec3(1.),vec3(1.32,1.3,.66),uSeasons.z*aDeciduous);
+    vTint = mix(vTint,vec3(2.9,1.66,3.55),uSeasons.y*(0.21+0.62*grove)*smoothstep(.26,.85,uv.y));
     vCell = cellUv;
     // The light in the card's own frame (right, up, toward the viewer), so the
     // fragment shader can shade the crown as the rounded volume it stands for.
@@ -461,7 +472,7 @@ const IMPOSTOR_VERT = /* glsl */ `
       float r = uGiant[i].w;
       shadow = max(shadow, (1.0 - smoothstep(r * 0.55, r * 1.25, off)) * smoothstep(r * 0.6, r * 1.6, along));
     }
-    vShadow = shadow;
+    vShadow = max(shadow, 0.82 * (1.0 - ridgeLight(mid, uRidgeSun)));
     vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
@@ -472,6 +483,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
   uniform sampler2D uAtlas;
+  uniform vec3 uSeasons;
   uniform vec2 uAtlasSize;
   uniform vec2 uLod;
   uniform vec3 uShadeAmbient;
@@ -519,11 +531,17 @@ const IMPOSTOR_FRAG = /* glsl */ `
     direct *= 1.0 - 0.9 * vShadow;
     // A cool bounce on shadowed needles keeps stands from collapsing
     // into a black silhouette. Fade it in outside the near mesh transition.
-    float skyFill = 0.75 + 0.65 * vCell.y;
+    float skyFill = 0.58 + 0.82 * vCell.y;
     float crown = smoothstep(0.09, 0.78, vCell.y) * smoothstep(uLod.y, 700.0, vDist);
     vec3 scatter = vec3(0.017, 0.043, 0.047) * (0.52 + 0.48 * direct) * crown;
     vec3 col = c.rgb * vTint * (uShadeAmbient * skyFill + uShadeDirect * uSunlitLeaf * direct * 1.75);
+    // Grazing light catches exposed needles on the sunward half of a crown.
+    float rimLight = smoothstep(0.33, 0.95, dot(p, p)) * direct * crown;
+    col += c.rgb * uShadeDirect * vec3(1.1, 0.78, 0.37) * rimLight;
     col += scatter * (uShadeAmbient + 0.42 * uShadeDirect);
+    float frost=smoothstep(.21,.87,vCell.y+.12*sin(29.*vCell.x));
+    vec3 ice=(vec3(.45,.54,.69)*uShadeAmbient+vec3(.72,.79,.88)*uShadeDirect*direct)*(.65+.35*smoothstep(.04,.35,c.g));
+    col=mix(col,ice,uSeasons.y*(.27+.61*frost));
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -588,6 +606,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
     });
     geo.setAttribute("aPos", new THREE.InstancedBufferAttribute(pos, 3));
     geo.setAttribute("aSize", new THREE.InstancedBufferAttribute(size, 1));
+    geo.setAttribute("aDeciduous",new THREE.InstancedBufferAttribute(Float32Array.from(trees,t=>assets[t.species].deciduous?1:0),1));
     geo.setAttribute("aSpecies", new THREE.InstancedBufferAttribute(species, 1));
     geo.setAttribute("aYaw", new THREE.InstancedBufferAttribute(yaw, 1));
     geo.setAttribute("aTint", new THREE.InstancedBufferAttribute(tint, 3));
@@ -605,6 +624,9 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
         uTime: floraGlobals.uTime,
         uWind: floraGlobals.uWind,
         uSun: skyUniforms.uLightDir,
+        uRelief: { value: relief(isTouch).texture },
+        uRidgeSun: skyUniforms.uSunDir,
+        uSeasons:floraGlobals.uSeasons,
         uShadeAmbient: skyUniforms.uShadeAmbient,
         uShadeDirect: skyUniforms.uShadeDirect,
         uSunlitLeaf: floraGlobals.uSunlitLeaf,

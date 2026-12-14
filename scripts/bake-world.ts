@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
+import { packRelief, sampleRelief, segments } from "../src/three/world/relief";
 import { sampleMaps } from "../src/three/world/worldMaps";
 import { sampleRock } from "../src/three/world/rockTexture";
 import { sampleNoise } from "../src/three/world/noiseTexture";
@@ -12,7 +13,8 @@ const rock = sampleRock();
 const noise = sampleNoise(1024);
 for (const lite of [true, false]) {
   const { heights, cover, size } = sampleMaps(lite);
-  const bytes = Buffer.concat([new Uint8Array(heights.buffer), cover, rock.color, rock.normal, noise]);
+  const relief = packRelief(sampleRelief(segments(lite)));
+  const bytes = Buffer.concat([new Uint8Array(heights.buffer), cover, rock.color, rock.normal, noise, new Uint8Array(relief.buffer)]);
   digest.update(bytes);
   const packed = gzipSync(bytes);
   writeFileSync(`${folder}/${size}.bin`, packed);

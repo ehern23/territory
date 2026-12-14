@@ -9,7 +9,7 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { useUiStore } from "@/store/useUiStore";
 import { useGuideStore } from "@/store/useGuideStore";
-import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition, terrainHeight } from "./layout";
+import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition, walkHeight as terrainHeight } from "./layout";
 import { sky } from "./sky/skyState";
 import { getAccountTree } from "./flora/accountTrees";
 import { floraDebug } from "./flora/floraMaterials";
@@ -361,7 +361,9 @@ export function CameraDirector() {
       t.target.copy(f.from.target).lerp(f.to.target, k);
       // Distance moves in octaves, so a long zoom keeps an even pace.
       const distance = Math.exp(THREE.MathUtils.lerp(Math.log(f.from.distance), Math.log(f.to.distance), k));
-      const polar = THREE.MathUtils.lerp(f.from.polar, f.to.polar, k);
+      // Arch clear of the intervening canopy, landing with zero velocity.
+      const lift = THREE.MathUtils.smoothstep(f.from.target.distanceTo(f.to.target), 75, 420);
+      const polar = Math.max(0.04, THREE.MathUtils.lerp(f.from.polar, f.to.polar, k) - 0.17 * lift * Math.sin(k * Math.PI));
       const azimuth = THREE.MathUtils.lerp(f.from.azimuth ?? 0, f.to.azimuth ?? 0, k);
       t.fwd.setFromSphericalCoords(distance, polar, azimuth).add(t.target);
       void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, t.target.x, t.target.y, t.target.z, false);
@@ -661,7 +663,7 @@ function startFlight(c: CameraControlsImpl, to: Shot): Flight {
   c.minDistance = 1;
   c.maxDistance = 9000;
   c.smoothTime = USER_SMOOTH;
-  return { t: 0, duration: THREE.MathUtils.clamp(1.25 + travel / 850, 1.4, 3.0), from, to: dest };
+  return { t: 0, duration: THREE.MathUtils.clamp(0.95 + travel / 760, 1.05, 2.75), from, to: dest };
 }
 
 function applyShot(c: CameraControlsImpl, shot: Shot, animate: boolean, setLimits = false) {

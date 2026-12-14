@@ -70,9 +70,13 @@ export function PerfProbe() {
       }
     };
 
+    // Background tab suspension is not a slow forest frame.
+    const resetInterval = () => { lastFrame = 0; };
+    document.addEventListener("visibilitychange", resetInterval);
     const offBegin = addEffect(begin);
     const offEnd = addAfterEffect(end);
     return () => {
+      document.removeEventListener("visibilitychange", resetInterval);
       offBegin();
       offEnd();
       gl.info.autoReset = true;

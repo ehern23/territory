@@ -122,16 +122,18 @@ export function Lair({ nest: nested, contact }: { nest: boolean; contact: THREE.
     const g = group.current;
     if (!g) return;
     if (!genesis.running) {
-      if (g.position.y !== mouth.y || !g.visible) {
-        g.position.y = mouth.y;
+      if (!g.position.equals(mouth) || !g.visible) {
+        g.position.copy(mouth);
         g.visible = true;
       }
       return;
     }
     const y = genesisGroundY(mouth.x, mouth.z, mouth.y, genesis.frame);
-    // It is carved into the cliff, so it only shows once its cliff has all but finished rising.
-    g.visible = genesis.frame.plates >= 1 && y >= mouth.y * 0.85;
-    g.position.y = y;
+    // Slide the ledge out of solid basalt with the other outcrops, after
+    // uplift. A pale rock hanging ahead of the lava reads as detached.
+    const inset = (JUT + HIGH) * (1 - THREE.MathUtils.smoothstep(genesis.frame.rocks, 0, 1));
+    g.visible = genesis.frame.rocks > 0;
+    g.position.set(mouth.x - Math.sin(yaw) * inset, y, mouth.z - Math.cos(yaw) * inset);
   });
   useEffect(
     () => () => {

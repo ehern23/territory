@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useGenesisStore } from "@/store/useGenesisStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
-import { COSMOS_VOID, cosmosFlags } from "@/three/genesis/cosmos";
+import { genesis } from "@/three/genesis/genesisState";
+import { COSMOS_SECONDS, COSMOS_VOID, cosmosFlags } from "@/three/genesis/cosmos";
 import { filmSize, project, type Cue } from "@/three/genesis/renderer";
 
 /** Fade into the film, and out on a skip, in ms. */
@@ -50,7 +51,10 @@ export function Cosmos() {
       return el;
     };
     const cue = (message: Cue) => {
-      if (message.kind === "sea") setAtSea(true);
+      if (message.kind === "sea") {
+        genesis.swellEpoch = hold === null ? message.now - (message.t - COSMOS_SECONDS) * 1000 : null;
+        setAtSea(true);
+      }
     };
     function fallback() {
       if (stopped || local) return;

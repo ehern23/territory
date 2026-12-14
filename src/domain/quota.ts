@@ -1,3 +1,5 @@
+import type { Bookings } from "./history";
+
 /**
  * The seller's number: how much of this quarter's quota is booked, and how
  * that compares with where the quarter says they should be by today.
@@ -64,12 +66,15 @@ function unit(key: string): number {
 /** How far ahead of (above 1) or behind (below 1) an even pace this seller runs this quarter. */
 export const PACE_RANGE = [0.8, 1.15] as const;
 
-export function quotaStanding(input: { sellerId: string; potential: number; now: Date }): QuotaStanding | null {
+export function quotaStanding(input: { sellerId: string; potential: number; now: Date; bookings?: Bookings }): QuotaStanding | null {
   const target = roundMoney(input.potential * 0.1);
   if (target <= 0) return null;
   const quarter = quarterOf(input.now);
   const form = PACE_RANGE[0] + (PACE_RANGE[1] - PACE_RANGE[0]) * unit(`${input.sellerId}:${quarter.year}${quarter.label}`);
-  const booked = Math.round(target * quarter.elapsed * form);
+  const credited = Object.values(input.bookings ?? {})
+    .filter((win) => win.at >= quarter.start.getTime() && win.at < quarter.end.getTime())
+    .reduce((sum, win) => sum + win.amount, 0);
+  const booked = Math.round(target * quarter.elapsed * form) + credited;
   return {
     quarter,
     target,

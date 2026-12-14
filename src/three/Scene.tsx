@@ -10,11 +10,14 @@ import { Precipitation } from "./sky/Precipitation";
 import { ExploreController } from "./explore/ExploreController";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { Waterfall } from "./world/Waterfall";
+import { TidalWorld } from "./biomes/TidalWorld";
+import {tidal} from "./biomes/level";
 import { Terrain } from "./world/Terrain";
 import { GroundCover } from "./world/GroundCover";
 import { Stream } from "./world/Stream";
 import { Rocks } from "./world/Rocks";
 import { WildForest } from "./world/WildForest";
+import {Feeding} from "./wildlife/Feeding";
 import { Wildlife } from "./wildlife/Wildlife";
 import { Messenger } from "./falcon/Messenger";
 import { Effects } from "./world/Effects";
@@ -24,9 +27,12 @@ import { CameraDirector } from "./CameraDirector";
 import { OptionalScenePart } from "./SceneBoundary";
 import { installSoftShadows } from "./world/softShadows";
 import { createTimerClock } from "./timerClock";
+import { frameBounds } from "./perf/pacing";
 import { PerfProbe } from "./perf/PerfProbe";
 import { useUiStore } from "@/store/useUiStore";
 import { useGenesisStore } from "@/store/useGenesisStore";
+import {Milestones} from "./world/Milestones";
+import { Seasons } from "./world/Seasons";
 import { GenesisDirector } from "./genesis/GenesisDirector";
 import { genesis } from "./genesis/genesisState";
 
@@ -85,7 +91,9 @@ function Governor({ onDpr }: { onDpr: (dpr: number) => void }) {
     <PerformanceMonitor
       ms={500}
       iterations={6}
+      bounds={(hz) => frameBounds(budgetDpr(width, height, isTouch) * scale, isTouch, hz)}
       onDecline={() => {
+        if (document.hidden || genesis.running) return;
         if (budgetDpr(width, height, isTouch) * scale > 1.01) setScale((v) => v * 0.85);
         else setLowPower(true);
       }}
@@ -122,14 +130,13 @@ function Precompile() {
 }
 
 /**
- * Genesis: animals arrive once there is a forest to live in. They are in the
- * scene for the first seconds all the same (far too small to see from the
- * opening height), so their shaders are compiled long before they are needed.
+ * Warm the shaders under the prologue. Then skip draw calls for layers
+ * that have yet to emerge. Keep the components and their clocks mounted.
  */
-function AfterTheForest({ children }: { children: ReactNode }) {
+function GenesisLayer({ stage, children }: { stage: "rocks" | "forest" | "wildlife"; children: ReactNode }) {
   const group = useRef<THREE.Group>(null);
   useFrame(() => {
-    const show = !genesis.running || genesis.mode !== "full" || genesis.t < 4.5 || genesis.frame.wildlife > 0;
+    const show = !genesis.running || genesis.mode !== "full" || genesis.t === 0 || genesis.frame[stage] > 0;
     if (group.current && group.current.visible !== show) group.current.visible = show;
   });
   return <group ref={group}>{children}</group>;
@@ -196,25 +203,34 @@ export function Scene() {
       <Precompile />
       {perf && <PerfProbe />}
       <Atmosphere />
+      <Seasons />
       <OptionalScenePart>
         <Suspense fallback={null}>
           <ImageBasedLight />
         </Suspense>
       </OptionalScenePart>
       <Suspense fallback={null}>
+        {tidal(biome) ? <GenesisLayer stage="forest"><TidalWorld key={biome} kelp={biome==="kelp"} /></GenesisLayer> : <>
         {!OFF.has("terrain") && <Terrain />}
         {!OFF.has("stream") && <Stream />}
         {!OFF.has("stream") && <Waterfall />}
-        {!OFF.has("cover") && <GroundCover />}
-        {!OFF.has("rocks") && <Rocks />}
-        {!OFF.has("forest") && <WildForest key={biome} />}
+        <GenesisLayer stage="rocks">
+          {!OFF.has("cover") && <GroundCover />}
+          {!OFF.has("rocks") && <Rocks />}
+        </GenesisLayer>
+        <GenesisLayer stage="forest">
+          {!OFF.has("forest") && <WildForest key={biome} />}
+        </GenesisLayer>
+        </>}
         {!OFF.has("accounts") && <Forest />}
-        {!OFF.has("wildlife") && (
-          <AfterTheForest>
+        {!tidal(biome) && !OFF.has("wildlife") && (
+          <GenesisLayer stage="wildlife">
             <Wildlife />
-          </AfterTheForest>
+          </GenesisLayer>
         )}
-        {!OFF.has("weather") && <Precipitation />}
+        {biome!=="kelp" && !OFF.has("weather") && <Precipitation />}
+        {!OFF.has("wildlife") && <Feeding/>}
+        <Milestones />
         <FirstFrames />
         <CameraDirector />
         <Messenger />

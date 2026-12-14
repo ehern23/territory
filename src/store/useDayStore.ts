@@ -1,3 +1,4 @@
+import { localDate, sinceWin } from "@/domain/history";
 import { create } from "zustand";
 import { planDay, type Chore, type ChoreKind, type DayInput } from "@/domain/day";
 import type { Draft } from "@/domain/letter";
@@ -55,25 +56,22 @@ export const useDayStore = create<DayStore>((set) => ({
 const T = () => useTerritoryStore.getState();
 const D = () => useDayStore.getState();
 
-/** The seller's own calendar day. */
-export function localDate(now = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
+export { localDate };
 
 type Source = Pick<
   ReturnType<typeof T>,
-  "profile" | "accounts" | "commercial" | "prospectsById" | "businessUnitsById" | "daysSince" | "signals"
+  "profile" | "accounts" | "commercial" | "prospectsById" | "businessUnitsById" | "daysSince" | "signals" | "bookings"
 >;
 
 export function dayInput(t: Source, live: DayInput["live"], date = localDate()): DayInput {
   return {
     sellerId: t.profile.id,
     date,
-    accounts: t.accounts,
+    accounts: t.accounts.map((a) => ({ ...a, opportunities: a.opportunities.filter((o) => !t.bookings[o.id]) })),
     commercial: t.commercial,
     prospectsById: t.prospectsById,
     businessUnitsById: t.businessUnitsById,
-    daysSince: t.daysSince,
+    daysSince: Object.fromEntries(t.accounts.map((a) => [a.id, Math.min(t.daysSince[a.id] ?? 14, sinceWin(t.bookings, a.id, Date.now()))])),
     signals: t.signals,
     live,
   };
@@ -89,8 +87,7 @@ export function carryOut(chore: Chore) {
   const id = chore.contact.id;
   if (chore.wakes) T().simulateTrigger(chore.wakes);
   const status = T().prospectsById[id]?.relationshipStatus;
-  if (chore.kind === "meeting") T().setProspectStatus(id, "meeting", { silent: true });
-  else if (status === "unworked" || status === "researched") T().setProspectStatus(id, "contacted", { silent: true });
+  if (status === "unworked" || status === "researched") T().setProspectStatus(id, "contacted", { silent: true });
   else T().recordNote(id);
 }
 
@@ -119,6 +116,17 @@ export function startDay() {
   if (!alone.length) nextChore();
 }
 
+// Animation is sufficient for sample actions. A real touch requires a receipt
+// from the provider, and must never cross a reset, profile change or guided film.
+async function sendLetters(approved: Chore[]) {
+  const before = T();
+  const sent = await sendApproved(approved);
+  if (T().baseline !== before.baseline || T().demo.active || before.resetEpoch !== T().resetEpoch) return;
+  for (const c of approved) {
+    if (c.approvedAddress && sent.includes(c.id)) carryOut(c);
+  }
+}
+
 /** On to the next decision; after the last, the round; and back to the forest when there is nothing to carry. */
 export function nextChore() {
   const { queue: waiting, approved } = D();
@@ -126,18 +134,19 @@ export function nextChore() {
   if (chore) return D().set({ phase: "letter", chore, queue, alone: [], offer: null });
   if (!approved.length) return endDay();
   // The emails go now, together; the flight is how they are seen to arrive.
-  void sendApproved(approved);
+  void sendLetters(approved);
   D().set({ phase: "sent", chore: approved[0], alone: [], offer: null, delivered: 0 });
 }
 
 /** The seller's answer. `draft` is the letter as they left it, when they changed it. */
-export function answerChore(yes: boolean, draft?: Draft) {
+export function answerChore(yes: boolean, draft?: Draft, shownAddress?: string | null) {
   const { chore, phase } = D();
   if (!chore || phase !== "letter") return;
   answer([chore.id]);
   if (yes) {
     useTrustStore.getState().approve(chore.kind);
-    D().set({ approved: [...D().approved, draft ? { ...chore, draft } : chore] });
+    const approvedAddress = shownAddress === undefined ? realAddress(chore) : shownAddress;
+    D().set({ approved: [...D().approved, { ...chore, draft: draft ?? chore.draft, approvedAddress }] });
   }
   nextChore();
 }
@@ -146,7 +155,7 @@ export function answerChore(yes: boolean, draft?: Draft) {
 export function deliver() {
   const { chore, phase, approved, delivered } = D();
   if (phase !== "sent" || !chore || approved[delivered]?.id !== chore.id) return;
-  carryOut(chore);
+  if (!chore.approvedAddress) carryOut(chore);
   D().set({ delivered: delivered + 1 });
 }
 
@@ -183,8 +192,8 @@ export function askAgain() {
 /** Back to the forest. Leaving early takes back no yes: what was approved is still delivered. */
 export function endDay() {
   const { phase, approved, delivered } = D();
-  if (phase === "letter" && approved.length) void sendApproved(approved);
-  for (const c of approved.slice(delivered)) carryOut(c);
+  if (phase === "letter" && approved.length) void sendLetters(approved);
+  for (const c of approved.slice(delivered)) if (!c.approvedAddress) carryOut(c);
   D().set({ phase: null, chore: null, queue: [], approved: [], delivered: 0, alone: [], offer: null });
   useGuideStore.getState().set({ stage: null, shot: null });
   if (T().mode === "account") T().returnToForest();
@@ -193,7 +202,7 @@ export function endDay() {
 
 // A new seller, a reset or the tour starts the day afresh.
 useTerritoryStore.subscribe((s, prev) => {
-  if (s.baseline !== prev.baseline || (s.activities === s.baseline.activities && prev.activities !== prev.baseline.activities && !s.demo.active && !prev.demo.active)) {
-    useDayStore.setState({ answered: new Set() });
+  if (s.baseline !== prev.baseline || s.resetEpoch !== prev.resetEpoch) {
+    useDayStore.setState({ answered: new Set(), phase: null, queue: [], approved: [], delivered: 0, alone: [], chore: null, offer: null });
   }
 });

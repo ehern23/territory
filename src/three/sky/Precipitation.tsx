@@ -251,7 +251,7 @@ function Fireflies() {
   useFrame(({ gl }) => {
     // Out on warm, dry nights only.
     const n = Math.max(0, sky.night - 0.2) / 0.8;
-    material.uniforms.uNight.value = n * (1 - sky.weather.rain) * (1 - sky.weather.heavy * 0.6);
+    material.uniforms.uNight.value = (1-floraGlobals.uSeasons.value.y)* n * (1 - sky.weather.rain) * (1 - sky.weather.heavy * 0.6);
     material.uniforms.uPixel.value = gl.getPixelRatio() * (gl.domElement.height / gl.getPixelRatio()) / 900;
     if (points.current) points.current.visible = material.uniforms.uNight.value > 0.01;
   });

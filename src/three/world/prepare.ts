@@ -1,3 +1,4 @@
+import { installRelief, segments, unpackRelief } from "./relief";
 import { installMaps } from "./worldMaps";
 import { installRock, ROCK_SIZE } from "./rockTexture";
 import { installNoise } from "./noiseTexture";
@@ -6,8 +7,12 @@ export function unpack(data: ArrayBuffer, size: number) {
   const n = size * size;
   const rock = ROCK_SIZE * ROCK_SIZE * 4;
   const noise = 1024 * 1024;
-  if (data.byteLength !== 6 * n + 2 * rock + noise) throw new Error("Incomplete world data");
+  const offset = 6 * n + 2 * rock + noise;
+  const seg = segments(size === 384);
+  // Previous builds served the same maps without the optional mesh elevations.
+  if (data.byteLength !== offset && data.byteLength !== offset + 2 * (seg + 1) ** 2) throw new Error("Incomplete world data");
   return {
+    relief: data.byteLength === offset ? null : unpackRelief(new Uint16Array(data, offset)),
     maps: { size, heights: new Uint16Array(data, 0, n), cover: new Uint8Array(data, 2 * n, 4 * n) },
     rock: { color: new Uint8Array(data, 6 * n, rock), normal: new Uint8Array(data, 6 * n + rock, rock) },
     noise: new Uint8Array(data, 6 * n + 2 * rock, noise),
@@ -27,6 +32,7 @@ export async function prepareWorld() {
     if (!response.ok || !response.body) return;
     const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
     const data = unpack(await new Response(stream).arrayBuffer(), size);
+    if (data.relief) installRelief(segments(size === 384), data.relief);
     installMaps(data.maps);
     installRock(data.rock);
     installNoise(data.noise, 1024);

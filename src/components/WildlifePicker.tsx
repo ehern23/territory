@@ -6,8 +6,8 @@ import { LensGroup } from "./glass/Lens";
 import { FaunaIcon } from "./FaunaIcon";
 import { FAUNA, FAUNA_ORDER, abundanceLabel, useWildlifeStore, type FaunaId } from "@/store/useWildlifeStore";
 import { useBiomeStore } from "@/store/useBiomeStore";
-import { absentAnimals, castPlan, ecologyFor, monthOfDay, profileSources } from "@/data/ecology";
-import { SEASON_DAY, dayOfYear } from "@/three/sky/celestial";
+import { absentAnimals, castPlan, ecologyFor, profileSources } from "@/data/ecology";
+import { months, useSeasonStore } from "@/store/useSeasonStore";
 
 /** On touch screens the slider stays this long after the last touch. */
 const TOUCH_LINGER_MS = 4000;
@@ -22,6 +22,9 @@ export function WildlifePicker() {
   const setFauna = useWildlifeStore((s) => s.setFauna);
   const abundance = useWildlifeStore((s) => s.abundance);
   const label = abundanceLabel(abundance);
+  const biome=useBiomeStore(s=>s.biome)
+  const setAbundance=useWildlifeStore(s=>s.setAbundance)
+  if(biome==="mangrove"||biome==="kelp")return <label className="flex flex-col gap-2 text-xs"><span className="eyebrow">{biome==="kelp"?"Shoals":"Seabirds"} · {label}</span><input type="range" min="0" max="1" step=".05" value={abundance} onChange={e=>setAbundance(Number(e.target.value))}/></label>
 
   return (
     <div className="flex flex-col gap-2">
@@ -63,9 +66,10 @@ const ANIMAL_NAME: Record<string, string> = {
 /** What the researched ecology of this biome puts in the scene, with its sources. */
 function EcologyNote() {
   const biome = useBiomeStore((s) => s.biome);
+  const season = useSeasonStore(s=>s.season);
   const profile = ecologyFor(biome);
   if (!profile) return null;
-  const plan = castPlan(profile, monthOfDay(SEASON_DAY ?? dayOfYear(new Date())));
+  const plan = castPlan(profile, months[season]);
   const absent = absentAnimals(profile).map((k) => ANIMAL_NAME[k] ?? k);
   const sources = profileSources(profile);
   const canopy = profile.plants.items.filter((p) => p.layer === "canopy").map((p) => p.name.replace(/\s*\(.*?\)/g, ""));

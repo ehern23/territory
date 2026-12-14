@@ -21,8 +21,8 @@ import { Flock } from "./flyers";
 import { Jellyfish, Octopi, type FloaterHome } from "./floaters";
 import { Salmon } from "./salmon";
 import { BearFishing, EagleNest } from "./ecologyBehaviours";
-import { castPlan, ecologyFor, monthOfDay, type CastPlan, type VisitorKey } from "@/data/ecology";
-import { SEASON_DAY, dayOfYear } from "../sky/celestial";
+import { castPlan, ecologyFor, type CastPlan, type VisitorKey } from "@/data/ecology";
+import {months,useSeasonStore} from "@/store/useSeasonStore";
 
 /**
  * Life in the forest. Three casts share the same glades and sky, chosen in
@@ -449,21 +449,17 @@ const VISITOR_SPECIES: Record<VisitorKey, { species: Species; scale: number }> =
   "mountain-lion": { species: MOUNTAIN_LION, scale: 1.4 },
 };
 
-/** The month the scene shows: the sky is pinned to the equinox unless the calendar is followed. */
-function sceneMonth() {
-  return monthOfDay(SEASON_DAY ?? dayOfYear(new Date()));
-}
-
 /**
  * Who appears, from the biome's researched ecology profile (data/ecology):
  * animals the research found absent stay away, and seasonal behaviours
  * appear in their months. Biomes without a profile keep the designed cast.
  */
 function usePlan(biome: BiomeId): CastPlan | null {
+  const season=useSeasonStore(s=>s.season);
   return useMemo(() => {
     const profile = ecologyFor(biome);
-    return profile ? castPlan(profile, sceneMonth()) : null;
-  }, [biome]);
+    return profile ? castPlan(profile, months[season]) : null;
+  }, [biome,season]);
 }
 
 function ModernCast({ glades, biome, isTouch, m, moods }: CastProps & { biome: BiomeId }) {

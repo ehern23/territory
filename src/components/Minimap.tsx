@@ -6,7 +6,18 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useGuided } from "@/store/useGuideStore";
 import { useAccountViews } from "@/store/selectors";
 import { HEALTH_HEX } from "@/domain/health";
-import { LAKE, RIVERS, lakeRadiusAt, accountPosition, groundCover, mountainFactor, terrainHeight } from "@/three/layout";
+import {
+  LAKE,
+  RIVERS,
+  lakeRadiusAt,
+  accountPosition,
+  groundCover,
+  mountainFactor,
+  terrainHeight,
+} from "@/three/layout";
+import { useBiomeStore } from "@/store/useBiomeStore";
+import { tidal } from "@/three/biomes/level";
+import { garden } from "@/three/biomes/garden";
 import { cameraPose } from "@/three/cameraPose";
 import { GlassMorph, FoldButton } from "./glass/GlassMorph";
 import { useUiStore } from "@/store/useUiStore";
@@ -27,12 +38,28 @@ function toMap(x: number, z: number, size: number) {
   return [((x - MIN_X) / (MAX_X - MIN_X)) * size, ((z - MIN_Z) / (MAX_Z - MIN_Z)) * size] as const;
 }
 
-function paintTerrain(): string {
+function paintTerrain(biome: ReturnType<typeof useBiomeStore.getState>["biome"]): string {
   const canvas = document.createElement("canvas");
   canvas.width = RES;
   canvas.height = RES;
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
+  if (tidal(biome)) {
+    const deep = biome === "kelp";
+    const wash = ctx.createLinearGradient(0, 0, RES, RES);
+    wash.addColorStop(0, deep ? "#083946" : "#396768");
+    wash.addColorStop(1, deep ? "#176371" : "#669893");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, RES, RES);
+    ctx.fillStyle = deep ? "#81934566" : "#183e2bbb";
+    for (const plant of garden(deep)) {
+      const [x, y] = toMap(plant.x, plant.z, RES);
+      ctx.beginPath();
+      ctx.arc(x, y, plant.h * (deep ? 0.016 : 0.04), 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    return canvas.toDataURL();
+  }
   const img = ctx.createImageData(RES, RES);
   for (let j = 0; j < RES; j++) {
     for (let i = 0; i < RES; i++) {
@@ -67,6 +94,7 @@ function paintTerrain(): string {
 }
 
 export function Minimap() {
+  const biome = useBiomeStore((s) => s.biome);
   const mode = useTerritoryStore((s) => s.mode);
   const introDone = useTerritoryStore((s) => s.introDone);
   const isCompact = useTerritoryStore((s) => s.isCompact);
@@ -85,9 +113,9 @@ export function Minimap() {
 
   useEffect(() => {
     // Defer the paint so it never competes with the first frames of the scene.
-    const id = window.setTimeout(() => setImage(paintTerrain()), 400);
+    const id = window.setTimeout(() => setImage(paintTerrain(biome)), 150);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [biome]);
 
   useEffect(() => {
     let raf = 0;
@@ -157,7 +185,17 @@ export function Minimap() {
             blur={6}
             bubble={
               <>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
                   <path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z" />
                   <path d="M9 4v13.5M15 6.5V20" />
                 </svg>
@@ -165,64 +203,83 @@ export function Minimap() {
               </>
             }
           >
-          <div className="flex items-center justify-between px-1 pb-2">
-            <span className="eyebrow">Territory map</span>
-            <FoldButton onClick={() => setPanel("map", false)} label="Hide the map (M)" />
-          </div>
-          {(
-            <svg
-              width={size}
-              height={size}
-              viewBox={`0 0 ${size} ${size}`}
-              className="block rounded-[14px] cursor-crosshair"
-              onClick={onClick}
-              role="img"
-              aria-label="Map of accounts; click to travel"
-            >
-              <defs>
-                <radialGradient id="mm-vignette" cx="50%" cy="50%" r="70%">
-                  <stop offset="60%" stopColor="black" stopOpacity="0" />
-                  <stop offset="100%" stopColor="black" stopOpacity="0.45" />
-                </radialGradient>
-                <linearGradient id="mm-cone" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#f2eee5" stopOpacity="0.38" />
-                  <stop offset="100%" stopColor="#f2eee5" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              {image ? <image href={image} width={size} height={size} preserveAspectRatio="none" /> : <rect width={size} height={size} fill="#22301f" />}
-              {water.rivers.map((r) => (
-                <path key={r.id} d={r.d} fill="none" stroke="#9cc4d8" strokeOpacity="0.85" strokeWidth={r.width} strokeLinecap="round" strokeLinejoin="round" />
-              ))}
-              <path d={water.lake} fill="#9cc4d8" fillOpacity="0.85" />
-              <rect width={size} height={size} fill="url(#mm-vignette)" />
-              <g ref={cone}>
-                <path d="M0 0 L-16 44 L16 44 Z" fill="url(#mm-cone)" />
-                <circle r="3" fill="#f2eee5" />
-              </g>
-              {views.map((v) => {
-                const p = accountPosition(v.account.id);
-                const [x, y] = toMap(p.x, p.z, size);
-                const active = activeAccountId === v.account.id;
-                return (
-                  <g
-                    key={v.account.id}
-                    transform={`translate(${x} ${y})`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      enterAccount(v.account.id);
-                    }}
-                    onPointerEnter={() => setHovered(v.account.id)}
-                    onPointerLeave={() => setHovered(null)}
-                    className="cursor-pointer"
-                  >
-                    <title>{v.account.name}</title>
-                    <circle r={active ? 8 : 6.5} fill="rgba(10,14,11,0.6)" />
-                    <circle r={active ? 5 : 4} fill={HEALTH_HEX[v.health.band]} stroke="#f2eee5" strokeWidth={active ? 1.6 : 0.8} />
-                  </g>
-                );
-              })}
-            </svg>
-          )}
+            <div className="flex items-center justify-between px-1 pb-2">
+              <span className="eyebrow">Territory map</span>
+              <FoldButton onClick={() => setPanel("map", false)} label="Hide the map (M)" />
+            </div>
+            {
+              <svg
+                width={size}
+                height={size}
+                viewBox={`0 0 ${size} ${size}`}
+                className="block rounded-[14px] cursor-crosshair"
+                onClick={onClick}
+                role="img"
+                aria-label="Map of accounts; click to travel"
+              >
+                <defs>
+                  <radialGradient id="mm-vignette" cx="50%" cy="50%" r="70%">
+                    <stop offset="60%" stopColor="black" stopOpacity="0" />
+                    <stop offset="100%" stopColor="black" stopOpacity="0.45" />
+                  </radialGradient>
+                  <linearGradient id="mm-cone" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f2eee5" stopOpacity="0.38" />
+                    <stop offset="100%" stopColor="#f2eee5" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {image ? (
+                  <image href={image} width={size} height={size} preserveAspectRatio="none" />
+                ) : (
+                  <rect width={size} height={size} fill="#22301f" />
+                )}
+                {!tidal(biome) &&
+                  water.rivers.map((r) => (
+                    <path
+                      key={r.id}
+                      d={r.d}
+                      fill="none"
+                      stroke="#9cc4d8"
+                      strokeOpacity="0.85"
+                      strokeWidth={r.width}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ))}
+                {!tidal(biome) && <path d={water.lake} fill="#9cc4d8" fillOpacity="0.85" />}
+                <rect width={size} height={size} fill="url(#mm-vignette)" />
+                <g ref={cone}>
+                  <path d="M0 0 L-16 44 L16 44 Z" fill="url(#mm-cone)" />
+                  <circle r="3" fill="#f2eee5" />
+                </g>
+                {views.map((v) => {
+                  const p = accountPosition(v.account.id);
+                  const [x, y] = toMap(p.x, p.z, size);
+                  const active = activeAccountId === v.account.id;
+                  return (
+                    <g
+                      key={v.account.id}
+                      transform={`translate(${x} ${y})`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        enterAccount(v.account.id);
+                      }}
+                      onPointerEnter={() => setHovered(v.account.id)}
+                      onPointerLeave={() => setHovered(null)}
+                      className="cursor-pointer"
+                    >
+                      <title>{v.account.name}</title>
+                      <circle r={active ? 8 : 6.5} fill="rgba(10,14,11,0.6)" />
+                      <circle
+                        r={active ? 5 : 4}
+                        fill={HEALTH_HEX[v.health.band]}
+                        stroke="#f2eee5"
+                        strokeWidth={active ? 1.6 : 0.8}
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+            }
           </GlassMorph>
         </motion.div>
       )}

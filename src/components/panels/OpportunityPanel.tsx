@@ -4,11 +4,12 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import type { AccountView } from "@/store/selectors";
 import { MATURITY_DESCRIPTION, MATURITY_LABEL, MATURITY_ORDER, maturityRank } from "@/domain/opportunity";
 import { FRUIT_HEX } from "@/three/palette";
-import { STAGE_BY_MATURITY, WIN_PROBABILITY, formatMoney } from "@/domain/commercial";
+import { STAGE_BY_MATURITY, WIN_PROBABILITY, formatDeal, isOpenDeal } from "@/domain/commercial";
 import { EvidenceTag, Kv, Section, StatusDot } from "../ui";
 import { PanelHeader } from "./PanelHeader";
 
 export function OpportunityPanel({ view, opportunityId }: { view: AccountView; opportunityId: string }) {
+  const setWon = useTerritoryStore((s) => s.setWon);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
   const selectProspect = useTerritoryStore((s) => s.selectProspect);
   const prospectsById = useTerritoryStore((s) => s.prospectsById);
@@ -77,7 +78,7 @@ export function OpportunityPanel({ view, opportunityId }: { view: AccountView; o
       </div>
 
       <div className="grid grid-cols-2 gap-x-4">
-        <Kv k="Deal value" v={<span className="num font-medium">{formatMoney(view.commercial.dealValues[opp.id] ?? 0)}</span>} />
+        <Kv k="Deal value" v={<span className="num font-medium">{formatDeal(view.commercial.dealValues[opp.id] ?? 0)}</span>} />
         <Kv k="Win probability" v={`${Math.round(WIN_PROBABILITY[state.maturity] * 100)}%`} />
         <Kv k="Momentum" v={<span className="capitalize">{state.momentum}</span>} />
         <Kv k="Stakeholders" v={state.stakeholderCount} />
@@ -85,6 +86,18 @@ export function OpportunityPanel({ view, opportunityId }: { view: AccountView; o
         <Kv k="Meetings" v={state.meetingCount} />
         <Kv k="Champion" v={champion ? champion.name : "Not yet identified"} />
       </div>
+
+      {isOpenDeal(state.maturity) && view.commercial.dealValues[opp.id] > 0 && (
+        <div className="surface-quiet p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="eyebrow">Demo booking</span>
+            <button type="button" className="btn btn-accent btn-sm" onClick={() => setWon(opp.id, true)}>
+              Mark won · {formatDeal(view.commercial.dealValues[opp.id])}
+            </button>
+          </div>
+          <p className="text-[11.5px] text-paper-60">Moves this deal from pipeline to quota. Reopen it from the account overview. No CRM update.</p>
+        </div>
+      )}
 
       <Section title="Engagement strength">
         <div className="meter">

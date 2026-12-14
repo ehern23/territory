@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeHealth, healthBand } from "@/domain/health";
-import { formatMoney, pipelineOf } from "@/domain/commercial";
+import { formatMoney, formatDeal, isOpenDeal, pipelineOf } from "@/domain/commercial";
 import { evaluateOpportunity } from "@/domain/opportunity";
 import { territory } from "@/data";
 import type { Prospect } from "@/domain/types";
@@ -49,8 +49,19 @@ describe("pipeline", () => {
   });
 
   it("formats money compactly", () => {
+    expect(formatDeal(1_250_000)).toBe("$1.25M");
     expect(formatMoney(1_800_000)).toBe("$1.8M");
     expect(formatMoney(31_000_000)).toBe("$31M");
     expect(formatMoney(950_000)).toBe("$950K");
   });
+});
+
+
+it("allows bookings only for stages counted in open pipeline", () => {
+  for (const maturity of [null, "seed", "bud", "young", "growing", "ripe"] as const) {
+    const deal = { ...opps[0], maturity };
+    const summary = pipelineOf([deal], { [deal.opportunity.id]: 1000 });
+    expect(isOpenDeal(maturity)).toBe(summary.open > 0);
+  }
+  expect(isOpenDeal("seed")).toBe(false);
 });

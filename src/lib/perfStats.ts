@@ -1,3 +1,5 @@
+import { framePacing } from "@/three/perf/pacing";
+
 /**
  * Frame timing shared between the probe inside the canvas and the `?perf`
  * overlay. Ring buffers of the last few seconds of frames; nothing here
@@ -33,7 +35,7 @@ export function slot(back: number) {
   return (perfStats.head - 1 - back + N * 2) % N;
 }
 
-export interface PerfSummary {
+export interface PerfSummary extends ReturnType<typeof framePacing> {
   seconds: number;
   frames: number;
   refreshHz: number;
@@ -57,6 +59,7 @@ export function summarize(seconds = 5): PerfSummary {
   for (let i = 0; i < Math.min(perfStats.count, N); i++) {
     const k = slot(i);
     if (now - perfStats.at[k] > seconds * 1000) break;
+    if (perfStats.frame[k] <= 0) continue;
     frames.push(perfStats.frame[k]);
     cpu.push(perfStats.cpu[k]);
     if (!Number.isNaN(perfStats.gpu[k])) gpu.push(perfStats.gpu[k]);
@@ -68,6 +71,7 @@ export function summarize(seconds = 5): PerfSummary {
   const total = frames.reduce((a, b) => a + b, 0);
   const avg = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
   return {
+    ...framePacing(sorted),
     seconds,
     frames: frames.length,
     refreshHz: Math.round(1000 / interval),

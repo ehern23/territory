@@ -1,4 +1,5 @@
-import { create } from "zustand";
+import { create, createStore, type StateCreator } from "zustand";
+import { localDate, daysElapsed, type Booking, type Bookings, type JournalEntry, type SellerAction } from "@/domain/history";
 import type {
   Account,
   Activity,
@@ -11,7 +12,7 @@ import type {
 } from "@/domain/types";
 import { STATUS_LABEL } from "@/domain/relationship";
 import { evaluateOpportunity, type OpportunityState } from "@/domain/opportunity";
-import { STAGE_BY_MATURITY, formatMoney, type AccountCommercial } from "@/domain/commercial";
+import { STAGE_BY_MATURITY, formatMoney, isOpenDeal, type AccountCommercial } from "@/domain/commercial";
 import type { AccountSeed, SellerProfile, SellerRole } from "@/domain/profile";
 import { ARCHETYPE_LABEL, DEFAULT_TERRITORY, resolveTerritory, type ActiveTerritory } from "@/data/profiles";
 import { cleanName, saveSeller, saveViewerName } from "./persistence";
@@ -46,10 +47,13 @@ interface UndoEntry {
   label: string;
   prospects: Record<string, Prospect>;
   activitiesLength: number;
+  journalLength: number;
   daysSince: Record<string, number>;
 }
 
 interface Snapshot {
+  journal: JournalEntry[];
+  bookings: Bookings;
   prospectsById: Record<string, Prospect>;
   businessUnitsById: Record<string, BusinessUnit>;
   signals: Signal[];
@@ -64,6 +68,8 @@ interface DemoRestore extends Snapshot {
 
 function capture(s: Snapshot & { undoStack: UndoEntry[] }): DemoRestore {
   return {
+    journal: s.journal,
+    bookings: s.bookings,
     prospectsById: s.prospectsById,
     businessUnitsById: s.businessUnitsById,
     signals: s.signals,
@@ -75,7 +81,13 @@ function capture(s: Snapshot & { undoStack: UndoEntry[] }): DemoRestore {
 
 export type ResearchStatus = "idle" | "researching" | "done" | "unavailable" | "failed";
 
-interface TerritoryState {
+export interface TerritoryState {
+  journal: JournalEntry[];
+  bookings: Bookings;
+  latestWin: Booking | null;
+  resetEpoch: number;
+  historyMode: "local" | "preview" | "unavailable" | "conflict" | "invalid";
+  setWon: (opportunityId: string, won: boolean) => void;
   /** Who is selling: drives which accounts grow and how they are described. */
   profile: SellerProfile;
   /** Seeds behind a generated territory; persisted for researched profiles. */
@@ -201,11 +213,6 @@ function index<T extends { id: string }>(items: T[]): Record<string, T> {
 }
 
 let activityCounter = 0;
-function makeActivity(accountId: string, kind: ActivityKind, message: string, extra: Partial<Activity> = {}): Activity {
-  activityCounter += 1;
-  return { id: `act-${activityCounter}`, accountId, kind, message, timestamp: Date.now(), ...extra };
-}
-
 const DAY = 86_400_000;
 const SYNTHETIC_ID = /\.[pl]\d+$/;
 
@@ -250,6 +257,7 @@ function seedActivities(accounts: Account[], commercial: Record<string, AccountC
 function derive(active: ActiveTerritory) {
   const { territory, commercial } = active;
   const baseline: Snapshot = {
+    journal: [], bookings: {},
     prospectsById: index(territory.accounts.flatMap((a) => a.businessUnits.flatMap((bu) => bu.teams.flatMap((t) => t.prospects)))),
     businessUnitsById: index(territory.accounts.flatMap((a) => a.businessUnits)),
     signals: territory.accounts.flatMap((a) => a.signals),
@@ -282,6 +290,7 @@ const SELECTION_CLEARED = {
 
 /** UI state that returns to its starting point whenever the territory changes. */
 const FRESH_VIEW = {
+  latestWin: null,
   mode: "forest" as Mode,
   activeAccountId: null,
   hoveredAccountId: null,
@@ -295,8 +304,22 @@ const FRESH_VIEW = {
   pulses: [] as Pulse[],
 };
 
-export const useTerritoryStore = create<TerritoryState>((set, get) => ({
+function territoryCreator(replay?: { current: JournalEntry }): StateCreator<TerritoryState> {
+  const now = () => replay?.current.at ?? Date.now();
+  function makeActivity(accountId: string, kind: ActivityKind, message: string, extra: Partial<Activity> = {}): Activity {
+    return { id: `act-${++activityCounter}`, accountId, kind, message, timestamp: now(), ...extra };
+  }
+  function record(s: TerritoryState, action: SellerAction): JournalEntry[] {
+    if (s.demo.active) return s.journal;
+    if ("person" in action && !Object.hasOwn(s.baseline.prospectsById, action.person)) return s.journal;
+    const event = replay?.current ?? { action, at: now(), id: globalThis.crypto?.randomUUID?.() ?? `local-${now()}-${++activityCounter}` };
+    return [...s.journal, event];
+  }
+  return (set, get) => ({
   ...INITIAL,
+  latestWin: null,
+  resetEpoch: 0,
+  historyMode: "preview",
   onboardingOpen: false,
   viewerName: "",
   welcomeNonce: 0,
@@ -471,17 +494,17 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     const undoEntry: UndoEntry = {
       label: `Undo ${STATUS_LABEL[status].toLowerCase()}`,
       prospects: s.prospectsById,
-      activitiesLength: s.activities.length,
+      activitiesLength: s.activities.length, journalLength: s.journal.length,
       daysSince: s.daysSince,
     };
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate(new Date(now()));
     const updated: Prospect = {
       ...prospect,
       relationshipStatus: status,
       lastTouch: status === "unworked" ? prospect.lastTouch : today,
       nextAction: nextActionFor(status, prospect),
-      meetingDate: status === "meeting" ? demoMeetingDate() : undefined,
+      meetingDate: status === "meeting" ? demoMeetingDate(now()) : undefined,
       notes: status === "disqualified" ? [...prospect.notes, "Disqualified in demo session."] : prospect.notes,
     };
     const prospectsNext = { ...s.prospectsById, [id]: updated };
@@ -535,11 +558,20 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
       }
     }
 
+    if (status === "meeting" && !opts.silent) {
+      notices.push({
+        id: `notice-${++noticeCounter}`, kind: "growth",
+        title: `Meeting booked · ${s.accountsById[prospect.accountId].name}`,
+        body: `${prospect.name} · ${prospect.title} · Demo`,
+      });
+    }
+
     const engagedMore = status === "engaged" || status === "meeting" || status === "contacted";
     if (engagedMore) pulses.push({ id: ++pulseCounter, accountId: prospect.accountId, kind: "growth", startedAt: performance.now() });
 
     set({
       prospectsById: prospectsNext,
+      journal: record(s, { type: "status", person: id, status }),
       activities,
       daysSince: engagedMore ? { ...s.daysSince, [prospect.accountId]: 0 } : s.daysSince,
       undoStack: [...s.undoStack.slice(-19), undoEntry],
@@ -554,6 +586,7 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     if (!entry) return;
     set({
       prospectsById: entry.prospects,
+      journal: s.journal.slice(0, entry.journalLength),
       activities: s.activities.slice(0, entry.activitiesLength),
       daysSince: entry.daysSince,
       undoStack: s.undoStack.slice(0, -1),
@@ -565,13 +598,37 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     const p = s.prospectsById[prospectId];
     if (!p) return;
     set({
+      journal: record(s, { type: "touch", person: prospectId }),
       daysSince: { ...s.daysSince, [p.accountId]: 0 },
       activities: [...s.activities, makeActivity(p.accountId, "contacted", message ?? `Note sent to ${p.name}, ${p.title}`, { prospectId, businessUnitId: p.businessUnitId })],
       undoStack: [
         ...s.undoStack.slice(-19),
-        { label: "Undo note", prospects: s.prospectsById, activitiesLength: s.activities.length, daysSince: s.daysSince },
+        { label: "Undo note", prospects: s.prospectsById, activitiesLength: s.activities.length, journalLength: s.journal.length, daysSince: s.daysSince },
       ],
       pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId: p.accountId, kind: "growth", startedAt: performance.now() }],
+    });
+  },
+
+  setWon: (id, won) => {
+    const s = get();
+    const opp = s.opportunitiesById[id];
+    if (s.demo.active || !Object.hasOwn(s.opportunitiesById, id) || !opp || !!s.bookings[id] === won) return;
+    const { accountId } = opp;
+    const amount = s.commercial[accountId]?.dealValues[id];
+    if (won && (!(amount > 0) || !isOpenDeal(evaluateOpportunity(opp, s.prospectsById).maturity))) return;
+    const journal = record(s, won ? { type: "win", opportunity: id, amount } : { type: "reopen", opportunity: id });
+    const event = journal[journal.length - 1];
+    const bookings = { ...s.bookings };
+    if (won) bookings[id] = { at: event.at, amount, accountId, eventId: event.id };
+    else delete bookings[id];
+    set({
+      journal, bookings, latestWin: won ? bookings[id] : null,
+      ...SELECTION_CLEARED, undoStack: [],
+      notices: won ? s.notices : [...s.notices, { id: `notice-${++noticeCounter}`, kind: "info", title: "Deal reopened", body: `${opp.name} · Demo quota adjusted.` }],
+      activities: [...s.activities, makeActivity(accountId, "opportunity",
+        `${won ? "Closed won" : "Reopened"} · ${opp.name} · ${formatMoney(amount, { precise: true })}`,
+        { opportunityId: id, businessUnitId: opp.businessUnitId })],
+      pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId, kind: "fruit", startedAt: performance.now() }],
     });
   },
 
@@ -595,6 +652,8 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
         .filter((p) => p.relationshipStatus === "engaged" || p.relationshipStatus === "meeting" || p.relationshipStatus === "contacted")
         .sort((a, b) => rank(b) - rank(a))[0];
       set({
+        journal: record(s, { type: "follow-up", account: accountId }),
+        undoStack: [],
         daysSince: { ...s.daysSince, [accountId]: 0 },
         activities: [
           ...s.activities,
@@ -609,9 +668,9 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     if (kind === "exec-meeting") {
       const target = prospects
         .filter((p) => activeBu(p) && p.influence >= 4 && p.relationshipStatus !== "meeting" && p.relationshipStatus !== "disqualified")
-        .sort((a, b) => rank(b) - rank(a))[0];
+        .sort((a, b) => b.influence - a.influence || rank(b) - rank(a))[0];
       if (target) get().setProspectStatus(target.id, "meeting");
-      else get().runActivity(accountId, "follow-up");
+      else get().notify({ kind: "info", title: "No new meeting booked", body: "Review the existing stakeholder meetings for this account." });
       return;
     }
 
@@ -652,7 +711,14 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     const s = get();
     const account = s.accountsById[accountId];
     if (!account) return;
+    const bookings = { ...s.bookings };
+    for (const [id, win] of Object.entries(bookings)) {
+      if (win.accountId === accountId) bookings[id] = { ...win, skippedDays: (win.skippedDays ?? 0) + days };
+    }
     set({
+      bookings,
+      journal: record(s, { type: "skip", account: accountId, days }),
+      undoStack: [],
       daysSince: { ...s.daysSince, [accountId]: (s.daysSince[accountId] ?? 0) + days },
       pulses: [...s.pulses.slice(-12), { id: ++pulseCounter, accountId, kind: "wither", startedAt: performance.now() }],
       notices: [
@@ -676,7 +742,7 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
       id: `${bu.id}.sig.reactivation-${Date.now()}`,
       accountId: bu.accountId,
       businessUnitId: bu.id,
-      date: new Date().toISOString().slice(0, 10),
+      date: localDate(new Date(now())),
       ...bu.reactivation.signal,
     };
     const updatedBu: BusinessUnit = {
@@ -695,6 +761,7 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
       }
     }
     set({
+      journal: record(s, { type: "wake", unit: bu.id }),
       businessUnitsById: { ...s.businessUnitsById, [bu.id]: updatedBu },
       prospectsById: prospectsNext,
       signals: [...s.signals, signal],
@@ -724,6 +791,7 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
     const teams = bu.teams.map((t) => (t.id === p.teamId ? { ...t, prospects: [...t.prospects, p] } : t));
     if (!teams.some((t) => t.id === p.teamId)) return;
     set({
+      undoStack: [],
       businessUnitsById: { ...s.businessUnitsById, [bu.id]: { ...bu, teams } },
       prospectsById: { ...s.prospectsById, [p.id]: p },
       ...(opts.silent
@@ -742,6 +810,7 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
 
   resetDemo: () =>
     set((s) => ({
+      resetEpoch: s.resetEpoch + 1,
       ...s.baseline,
       ...FRESH_VIEW,
       demo: { active: false, step: 0 },
@@ -780,12 +849,60 @@ export const useTerritoryStore = create<TerritoryState>((set, get) => ({
         cameraNonce: s.cameraNonce + 1,
       };
     }),
-}));
+  });
+}
 
-function demoMeetingDate(): string {
-  const d = new Date();
+export const useTerritoryStore = create<TerritoryState>(territoryCreator());
+
+// Replay in an isolated store so loading never publishes intermediate changes,
+// animation pulses, notices or external effects. Only the final data crosses over.
+export function replayJournal(source: TerritoryState, entries: JournalEntry[], today = Date.now()): Snapshot {
+  if (!entries.length) return source.baseline;
+  const cursor = { current: entries[0] };
+  const scratch = createStore(territoryCreator(cursor));
+  scratch.setState({
+    baseline: source.baseline, ...source.baseline,
+    accounts: source.accounts, accountsById: source.accountsById,
+    opportunitiesById: source.opportunitiesById, commercial: source.commercial,
+  });
+  const lastTouch = new Map<string, number>();
+  for (const entry of entries) {
+    cursor.current = entry;
+    const s = scratch.getState();
+    const a = entry.action;
+    if (("person" in a && !Object.hasOwn(s.prospectsById, a.person)) ||
+        ("account" in a && !Object.hasOwn(s.accountsById, a.account)) ||
+        ("unit" in a && !Object.hasOwn(s.businessUnitsById, a.unit)) ||
+        ("opportunity" in a && !Object.hasOwn(s.opportunitiesById, a.opportunity))) {
+      throw new Error("Unknown journal reference");
+    }
+    switch (a.type) {
+      case "status": s.setProspectStatus(a.person, a.status, { silent: true }); break;
+      case "touch": s.recordNote(a.person); break;
+      case "follow-up": s.runActivity(a.account, "follow-up"); break;
+      case "skip": s.simulateNeglect(a.account, a.days); break;
+      case "wake": s.simulateTrigger(a.unit); break;
+      case "win":
+        if (s.commercial[s.opportunitiesById[a.opportunity]?.accountId]?.dealValues[a.opportunity] !== a.amount)
+          throw new Error("Opportunity value changed");
+        s.setWon(a.opportunity, true);
+        break;
+      case "reopen": s.setWon(a.opportunity, false); break;
+    }
+    const after = scratch.getState();
+    if (after.journal.length !== s.journal.length + 1) throw new Error("Journal does not match this territory");
+    if (after.daysSince !== s.daysSince && a.type !== "skip") lastTouch.set(after.activities.at(-1)!.accountId, entry.at);
+  }
+  const { daysSince, undoStack: _undo, ...snapshot } = capture(scratch.getState());
+  const aged = { ...daysSince };
+  for (const [accountId, at] of lastTouch) aged[accountId] += daysElapsed(at, today);
+  return { ...snapshot, daysSince: aged, journal: entries };
+}
+
+function demoMeetingDate(at: number): string {
+  const d = new Date(at);
   d.setDate(d.getDate() + 6);
-  return d.toISOString().slice(0, 10);
+  return localDate(d);
 }
 
 function activityVerb(status: RelationshipStatus): string {
@@ -824,12 +941,12 @@ function nextActionFor(status: RelationshipStatus, p: Prospect): string {
 
 /** Evaluate all opportunities for an account against the given state. */
 export function evaluateVisibleOpportunities(
-  s: Pick<TerritoryState, "accountsById" | "prospectsById" | "opportunitiesById">,
+  s: Pick<TerritoryState, "accountsById" | "prospectsById" | "opportunitiesById" | "bookings">,
   accountId: string,
 ): OpportunityState[] {
   const account = s.accountsById[accountId];
   if (!account) return [];
-  return account.opportunities.map((o) => evaluateOpportunity(s.opportunitiesById[o.id] ?? o, s.prospectsById));
+  return account.opportunities.filter((o) => !s.bookings[o.id]).map((o) => evaluateOpportunity(s.opportunitiesById[o.id] ?? o, s.prospectsById));
 }
 
 /** Current business units (with live status) for an account. */

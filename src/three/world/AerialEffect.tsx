@@ -2,9 +2,11 @@
 
 import { useMemo } from "react";
 import * as THREE from "three";
+import {useBiomeStore} from "@/store/useBiomeStore";
 import { useFrame } from "@react-three/fiber";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { floraGlobals } from "../flora/floraMaterials";
+import {COAST_GLSL} from "../biomes/coastGlsl";
 import { SKY_GRADIENT_GLSL } from "../sky/skyGlsl";
 import { sky, skyUniforms } from "../sky/skyState";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
@@ -37,6 +39,8 @@ uniform vec3 uSunGlow;
 uniform vec3 uMistColor;
 uniform vec3 uLightDir;
 uniform float uHaze;
+uniform float uWater;
+uniform float uCoast;
 uniform float uMist;
 uniform float uCloudShadow;
 uniform float uCloudCover;
@@ -45,6 +49,7 @@ uniform float uTime;
 uniform sampler2D uNoise;
 
 ${SKY_GRADIENT_GLSL}
+${COAST_GLSL}
 
 /** Scale height of the valley mist, metres. */
 #define MIST_FALL ${(1 / 42).toFixed(6)}
@@ -52,7 +57,7 @@ ${SKY_GRADIENT_GLSL}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   // The sky dome paints its own air.
-  if (depth >= 0.9999995) { outputColor = vec4(inputColor.rgb, 1.0); return; }
+  if (depth >= 0.9999995 && uWater < .001) { outputColor = vec4(inputColor.rgb, 1.0); return; }
   float viewZ = getViewZ(depth);
   vec3 vp = vec3((uv * 2.0 - 1.0) * uTan * -viewZ, viewZ);
   float dist = length(vp);
@@ -60,6 +65,29 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec3 wp = uCamPos + dir * dist;
   vec3 col = inputColor.rgb;
 
+  if(uWater>.001){
+    float loft=smoothstep(-.63,.5,dir.y);
+    float veil=smoothstep(90.,1650.,dist);
+    vec3 ocean=mix(vec3(.003,.04,.06),vec3(.055,.41,.47),loft);
+    vec2 q=(dir.xz+vec2(.46,-.34)*dir.y)*.36+uCamPos.xz*.00023;
+    float shafts=texture2D(uNoise,q+uTime*.00085).r;
+    float ripple=texture2D(uNoise,q*4.2-uTime*.0014).r;
+    float sunlit=.26+.5*loft;
+    ocean+=vec3(.38,.78,.72)*sunlit*(.2+.8*loft)*smoothstep(.36,.86,shafts*.81+ripple*.19);
+    ocean+=vec3(.075,.38,.44)*smoothstep(.04,.9,dir.y)*smoothstep(.38,.79,ripple);
+    ocean*=1.-.9*uNight;
+    vec3 nearCol=col*vec3(.78,.96,.91)+vec3(.001,.021,.025);
+    nearCol=mix(nearCol,ocean,depth>=.9999995?1.:min(1.,veil*.73+.14*loft+.26*smoothstep(1300.,1990.,dist)));
+    outputColor=vec4(mix(col,nearCol,uWater),1.);return;
+  }
+
+  if(uCoast>.5){
+    float fog=smoothstep(160.,2100.,dist);
+    vec3 mist=coastAir(dir);
+    // Leave clear water near the viewer. Fade to a single horizon at grazing angles.
+    float fade=max(fog*.66+.34*smoothstep(1430.,2750.,dist),smoothstep(0.,.015,dir.y)*fog);
+    outputColor=vec4(mix(col,mist,fade),1.);return;
+  }
   // Cloud shadows, cast along the light from a deck well above the peaks.
   if (uCloudShadow > 0.001) {
     vec2 q = (wp.xz + uLightDir.xz / max(uLightDir.y, 0.25) * (1500.0 - wp.y)) * (NOISE_INV / 520.0);
@@ -75,7 +103,14 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // A shallow bank of cooler air in the folds of the foothills softens
   // the foot of each ridge. Retain clear air in the immediate glade.
   float basin = smoothstep(240.0, 1300.0, dist) * (1.0 - smoothstep(90.0, 540.0, wp.y));
-  float haze = 1.0 - exp(-pow(dist * uHaze * (1.12 + 0.27 * basin), 2.0));
+  // Sample two depths in the low layer. The wisps stay in the valley
+  // under camera rotation and converge to zero at the viewer.
+  vec2 drift = uTime * vec2(0.00024, 0.00008);
+  float bank = textureLod(uNoise, mix(uCamPos.xz, wp.xz, 0.77) * vec2(0.005, 0.012) * NOISE_INV + drift, 0.0).r;
+  float wisp = textureLod(uNoise, wp.xz * vec2(0.012, 0.019) * NOISE_INV + drift * 1.6, 0.0).r;
+  float density = smoothstep(0.27, 0.69, mix(bank, wisp, 0.32));
+  float opticalDepth = dist * uHaze * (0.97 + (0.03 + 0.50 * density) * basin);
+  float haze = 1.0 - exp(-opticalDepth * opticalDepth);
   // Thin haze over nearby forest is far dimmer than the open sky; only the
   // farthest ridges reach the sky's own brightness. A low sun lights the air
   // itself: the haze glows instead of dulling to brown.
@@ -85,7 +120,20 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   float facing = max(dot(dir, normalize(uSunDir)), 0.0);
   float blue = (1.0 - 0.95 * facing * facing) * (1.0 - uNight) * (1.0 - 0.86 * uCloudCover);
   air = mix(air, uZenith * vec3(0.56, 0.72, 0.76), blue * (0.32 + 0.30 * basin) * (1.0 - haze));
+  // Cooler air in mountain shade, amber forward scatter along the sun.
+  float grazing = lowSun * (1.0 - uCloudCover) * (1.0 - haze);
+  air *= mix(vec3(1.0), mix(vec3(0.63, 0.83, 1.18), vec3(1.65, 1.16, 0.84),
+    smoothstep(0.0, 0.7, facing)), grazing);
   col = mix(col, air, haze);
+  // Project one layer of broken canopy/cloud cover along the solar ray.
+  // The third coordinate is height, so a column remains anchored in wind.
+  if (grazing > 0.01 && facing > 0.18) {
+    vec3 mid = uCamPos + dir * min(dist * 0.62, 490.0);
+    vec2 sheet = mid.xz - uSunDir.xz * mid.y / max(0.09,sunY);
+    float gap = textureLod(uNoise, sheet * 0.00082 + drift, 0.0).r;
+    float ray = smoothstep(0.46,0.73,gap) * smoothstep(0.18,0.94,facing);
+    col += uSunGlow * vec3(0.24,0.19,0.13) * grazing * ray * smoothstep(25.0,450.0,dist);
+  }
 
   // Valley mist: density falls off exponentially with height, integrated
   // along the ray in closed form.
@@ -96,7 +144,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     // two nearly equal exponentials would turn to noise along the eye line.
     float x = (y1 - y0) * MIST_FALL;
     float column = exp(-y0 * MIST_FALL) * (abs(x) > 0.02 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x);
-    float mist = 1.0 - exp(-uMist * column * dist);
+    float mist = 1.0 - exp(-uMist * column * dist * (0.46 + 1.05 * density));
     // Mist glows where the light comes through it.
     float through = pow(max(dot(dir, normalize(uSunDir)), 0.0), 6.0);
     vec3 mistCol = uMistColor + uSunGlow * through * 0.35;
@@ -134,6 +182,8 @@ class AerialEffect extends Effect {
         ["uHorizon", skyUniforms.uHorizon as THREE.Uniform],
         ["uSunGlow", skyUniforms.uSunGlow as THREE.Uniform],
         ["uMistColor", new THREE.Uniform(sky.mistColor)],
+        ["uCoast",new THREE.Uniform(0)],
+        ["uWater", new THREE.Uniform(0)],
         ["uHaze", new THREE.Uniform(0.0003)],
         ["uMist", new THREE.Uniform(0)],
         ["uCloudShadow", new THREE.Uniform(0)],
@@ -157,6 +207,8 @@ export function Aerial() {
     (u.get("uTan")!.value as THREE.Vector2).set(t * cam.aspect, t);
     // Genesis: white space has no weather; the air arrives as the veil lifts.
     const air = 1 - genesisUniforms.uGenVeil.value;
+    u.get("uCoast")!.value=useBiomeStore.getState().biome==="mangrove"?1:0;
+    u.get("uWater")!.value=useBiomeStore.getState().biome==="kelp"?air:0;
     u.get("uHaze")!.value = sky.haze * air;
     u.get("uMist")!.value = sky.mist * air;
     u.get("uCloudShadow")!.value = sky.cloudShadow * air;

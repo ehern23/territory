@@ -1,6 +1,6 @@
 import type { AccountView } from "@/store/selectors";
 import { matchesFilter, summarize } from "@/store/selectors";
-import { formatMoney } from "@/domain/commercial";
+import { formatMoney, formatDeal } from "@/domain/commercial";
 import { needsAttention, type HealthBand } from "@/domain/health";
 import { MATURITY_LABEL, maturityRank } from "@/domain/opportunity";
 import { queryTokens, rank, tokens, type Searchable } from "./match";
@@ -61,7 +61,7 @@ function accountEntry(v: AccountView, over: Partial<Entry> = {}): Entry {
     kind: "account",
     title: v.account.name,
     detail: v.next.title,
-    meta: v.pipeline.open > 0 ? formatMoney(v.pipeline.open) : undefined,
+    meta: v.pipeline.open > 0 ? formatDeal(v.pipeline.open) : undefined,
     words: `${v.account.sector} ${v.account.ticker ?? ""} account company`,
     weight: 3,
     accountId: v.account.id,
@@ -82,7 +82,7 @@ function dealsOf(v: AccountView) {
         kind: "deal",
         title: o.opportunity.name,
         detail: `${v.account.name} · ${MATURITY_LABEL[o.maturity!]}`,
-        meta: value > 0 ? formatMoney(value) : undefined,
+        meta: value > 0 ? formatDeal(value) : undefined,
         words: `${v.account.name} ${o.opportunity.stage} deal deals opportunity pipeline`,
         weight: 0.5,
         accountId: v.account.id,

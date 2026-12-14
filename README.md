@@ -24,6 +24,10 @@ On a first visit the world builds itself in a wordless time-lapse, and the camer
 
 ---
 
+## Project guides
+
+Start with the [product vision](VISION.md). The [design guide](DESIGN.md) explains how the forest should look and feel. The [architecture map](ARCHITECTURE.md) traces the data behind each tree and distinguishes local prototypes from the shared baseline. The [roadmap](ROADMAP.md) sets priorities and acceptance criteria. Contributors and coding assistants share the [development workflow](AGENTS.md).
+
 ## Reading the forest
 
 | In the forest | In the territory |
@@ -44,9 +48,9 @@ The accounts are spread across a valley and up into the mountains, the way a rea
 
 - **Territory map** (bottom right): click an account to fly to it, or click anywhere else to glide there. The cone shows where you are looking.
 - **Immerse:** the territory overview and the map each fold into a small liquid-glass bubble (the − in their corner), and the frame icon in the top bar, or **H**, folds everything away for the forest alone. **M** toggles the map. Tap a bubble to bring its panel back; the choice is remembered.
-- **Quota:** under the wordmark, a glass progress bar shows how much of this quarter's quota is booked, with a tick where an even quarter would stand today (gold behind pace, green ahead of it). Point at it, or tap it on a phone, for the dollars, the gap to pace and the days left. Quota and bookings are demo data worked out in `src/domain/quota.ts`: the quota is a round tenth of the book's potential, and bookings run a little ahead of or behind pace, the same for a seller on every visit.
+- **Quota:** under the wordmark, a glass progress bar shows how much of this quarter's quota is booked, with a tick where an even quarter would stand today (gold behind pace, green ahead of it). Point at it, or tap it on a phone, for the dollars, the gap to pace and the days left. Quota and bookings are demo data worked out in `src/domain/quota.ts`: the quota is a round tenth of the book's potential, and a simulated baseline tracks the seller’s pace. Each closed demo deal adds its value once in the quarter it was won. The meter can pass 100%. Reopening reverses that credit.
 - **Territory overview** shows a company logo for each cooling account and active opportunity. Two deals at the same company show its logo twice. Empty rows, rows with more than ten items and books above ten accounts use counts. Tap **$1M+ pipeline** or **Tier 1** to highlight the matching trees, then tap again to clear. The folded overview keeps the health ring and shows an amber dot beside companies needing attention.
-- **Key stakeholders** shows a tiny gold dot for each known outreach to a Contacted prospect. A starting Contacted status counts as one. Additional dots come from person-specific outreach recorded in this session, with a remainder after seven. This does not verify email delivery.
+- **Key stakeholders** shows a tiny gold dot for each known outreach to a Contacted prospect. A starting Contacted status counts as one. Additional dots come from person-specific outreach recorded in this territory, with a remainder after seven. This does not verify email delivery.
 - **Top bar:** the seller, search (⌘K), the frame icon, sound and a gear. The gear holds the rest: **Guided tour**, **Watch the opening again**, **How to read the forest**, **Connect my tools** and **Reset the demo data**. Arrow keys move through it and **Esc** closes it.
 - **Command bar:** **⌘K** (**Ctrl K** on Windows, **/** anywhere, or the magnifying glass in the top bar) goes to any account, person or deal, does anything a button does ("sunset", "rain", "start my day", "sell for Stripe", "replay the intro"), and answers a few plain questions: *Who needs me today? Who has gone quiet? What are my biggest deals? What's closest to closing?* A question lights the trees it is about, and the one picked out with the arrows steps forward. Nothing typed there leaves the browser and no model is involved: `src/components/command/match.ts` matches words, and the answers come from the same account views as the panels. It waits while the falcon is leading.
 - **Overview:** drag to orbit, scroll to zoom, **Q / E** to turn.
@@ -88,7 +92,7 @@ The mapping is `src/domain/forestCues.ts` and the legend ("How to read it") says
 
 **Your revenue tools (Connect).** The web says what an account is doing; your own tools say what you have done with it.
 - **Salesforce:** direct, read-only sync over OAuth (PKCE; the session is sealed in an httpOnly cookie). It brings last activity and owner, contacts and open opportunities. It needs a Connected App: set `SALESFORCE_CLIENT_ID` and `SALESFORCE_CLIENT_SECRET` (optionally `SALESFORCE_LOGIN_URL` for a sandbox and `SALESFORCE_REDIRECT_URI`), with callback `https://<your-domain>/api/connect/salesforce/callback` and the `api refresh_token` scopes.
-- **Gmail:** sends the letters you approve in **Start my day** from your own account, all together, after the last card. There is no button for it in the app: open `/api/connect/gmail` once in the browser you use and sign in with Google. It asks for permission to send and nothing else (it can't read mail), and the session is sealed in an httpOnly cookie, so nobody else who opens the site can send as you. A letter only goes out when its person is in your own CRM data, on that account, with an email address; the card then says where it is going. The demo's people are invented and have no address, so nothing is ever sent to them. A real email is always asked about, even for a kind of letter you have let the falcon handle. It needs a Google OAuth client with the Gmail API switched on: set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (optionally `GOOGLE_REDIRECT_URI`), with redirect address `https://<your-domain>/api/connect/gmail/callback` and the `gmail.send` scope. While the client is in Google's testing mode, only the test users you list can sign in.
+- **Gmail:** sends the letters you approve in **Start my day** from your own account, all together, after the last card. There is no button for it in the app: open `/api/connect/gmail` once in the browser you use and sign in with Google. It asks for permission to send and nothing else (it can't read mail), and the session is sealed in an httpOnly cookie, so nobody else who opens the site can send as you. A letter only goes out when its person is in your own CRM data, on that account, with an email address; the card then says where it is going. The demo has no addresses of its own. A unique name match on the account can supply a real address. Check the address on the card. If it changes after approval, the send is skipped. Only an accepted Gmail response adds a real send to activity. Acceptance does not guarantee delivery. A real email is always asked about, even for a kind of letter you have let the falcon handle. It needs a Google OAuth client with the Gmail API switched on: set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (optionally `GOOGLE_REDIRECT_URI`), with redirect address `https://<your-domain>/api/connect/gmail/callback` and the `gmail.send` scope. While the client is in Google's testing mode, only the test users you list can sign in.
 - **Salesforce, HubSpot, Gong or any tool:** import a report as CSV. Files are read in the browser and kept only there. Columns are recognised by their usual export names, and account names are matched to the territory ("JPMorgan Chase & Co." → JPMorganChase).
 - Fictional samples to try: `public/samples/`.
 - The real last touch sets recency, and so health and the forest. Contacts, open opportunities and recent calls show in the account; calls also join its timeline.
@@ -98,14 +102,16 @@ Ecology is researched once, not live: `node scripts/research-ecology.mjs` (with 
 
 ### Sky, weather and forests
 
-The territory keeps the seller's own clock. The sun rises in the east as their morning starts and sets in the west, and the moon keeps its own path: a full moon rises as the sun sets, crosses the sky through the night and goes down at dawn. At night the sky fills with stars and the Milky Way while fireflies drift over the clearings. The season is fixed in late September, at the harvest moon (twelve hours of daylight, golden hour around 5:30 pm all year), so an evening visit is golden in November and in June alike. The intro greets them for the sky they are looking at: open it at dawn and the territory is waking up with you.
+Open the clock and choose a habitat by its icon. Mountain and redwood have a continuous season slider. Drag between the flower, sun, maple leaf and snowflake, tap a symbol or use the arrow keys to visit a season. Foliage, wind and cloud cover blend as you drag. Spring petals give way to summer pollen, falling leaves and winter snow. Reduced motion skips these particles. The slider leaves your sales data and the length of the solar day alone.
+
+The default clock uses local time with a late September solar path. Land forests keep their harvest moon. On the coast, the moon follows an approximate date-based phase, including accelerated days in time-lapse. In mangroves the water rises and falls, and wakes glow after dark. Underwater, look up for shafts of filtered light and drifting plankton. Northern lights are limited to land. See [Habitat notes](docs/habitats.md) for sources, feeding behavior and how to check these scenes.
 
 ### Cinematic forest
 
 Use `npm ci`, `npm run build` and `npm run start`. Open the root for onboarding, `/?genesis=full` for the opening, or `/?seller=anthropic&weather=clear&time=17.35&settle` for a stationary golden-hour comparison. The latter is a QA link. Omit `settle` for normal camera movement.
 
-- **Opening** uses a dedicated WebGL worker where supported. A shared swell carries the sea into the 3D scene. The prologue keeps moving until the world has rendered several frames. During the remaining opaque portion the world loop rests. A regular canvas handles browsers without worker rendering. Tab reaches Skip without ending the film.
-- **World data** is sampled by `scripts/bake-world.ts` before a production build. Each compressed file contains height, plant coverage, colour, normals and noise. Its query key comes from the sampled bytes. Development, static previews, older browsers and failed or slow downloads use the same local samplers. Generated files are excluded from git. The eight views of each wild tree species share one orthographic atlas pass.
+- **Opening** uses a dedicated WebGL worker where supported. The worker passes its sea timestamp to the 3D scene so wave reflections continue through the dissolve, even if loading takes longer than the prologue. The coast then takes over with depth-dependent foam. The prologue keeps moving until the world has rendered several frames. During the remaining opaque portion the world loop rests. After warmup, Genesis skips drawing the hidden ground cover, wild trees and animals until their respective stages. In the distant overview the local shadow map can be reused for about 50 ms while the light and focus hold steady. A regular canvas handles browsers without worker rendering. Tab reaches Skip without ending the film.
+- **World data** is sampled by `scripts/bake-world.ts` before a production build. Each compressed file contains height, plant coverage, colour, normals, noise and the warped terrain grid. Grid elevations are delta encoded at 1/32 metre intervals. The terrain and distant canopy sample this grid toward the sun for soft ridge shadows. Its query key comes from the sampled bytes. Development, static previews, older browsers and failed or slow downloads use the same local samplers. Generated files are excluded from git. The eight views of each wild tree species share one orthographic atlas pass.
 - **On foot** the walking camera runs after orbit controls and before vegetation, shadows and wildlife. Each ground layer follows the view by 30% of its own width. The flagship clearing has a [resident doe](docs/forest-encounter.md). Enable sound to hear footsteps, water and wingbeats.
 - **Decisions** keep the company, business unit and stakeholder together. Use the question mark to review a draft's sources and any seller hypothesis. A delivery can be advanced after approval. Existing mail settings still apply. The tour and the ordinary offline demo use simulated outcomes.
 - **Profiling** with `?trace&genesis=full` emits a worker tick immediately after each prologue draw submission. Compare its absolute timestamp with `performance.timeOrigin`. Performance entries named `territory:world-decoded` and `territory:first-scene` mark successful decompression and scene readiness. These measurements do not establish monitor presentation time.
@@ -135,7 +141,7 @@ Weather comes from a deterministic forecast in three-hour blocks: clear, fair, c
 The clock shows the time and a sun or moon. Tap it to:
 - scrub to any hour, or run the day as a two-minute time-lapse;
 - pin the weather;
-- switch forests: **Mountain forest** (mixed woodland, two rivers that fall off the ranges and meet in a lake, a river that comes and goes under the canopy) or **Redwood grove** (foggy coast redwoods, Douglas fir, deep ferns). Mangrove and kelp forest are listed as coming soon.
+- switch forests: **Mountain forest** (mixed woodland, two rivers that fall off the ranges and meet in a lake, a river that comes and goes under the canopy) or **Redwood grove** (foggy coast redwoods, Douglas fir, deep ferns). The same accounts also grow in **Mangrove** with stilt roots and tidal channels and **Kelp forest** with drifting blades and shoals. Use the clock to change habitats or to choose a season and trigger a short eruption in a land forest.
 
 ### How health is computed
 
@@ -191,6 +197,14 @@ When nobody needs a letter carried it gets on with its life (`life.ts` is the sc
 - **Something new most mornings.** Live news comes first when Exa is connected. Otherwise, on about three mornings in four, a quiet part of one account stirs. Which one is drawn from the date, so it is the same all day and can't be guessed the night before (`src/domain/day.ts`).
 - **Trust grows one kind at a time.** After three yeses to the same kind of letter, the falcon offers to handle that kind. From then on it does, and opens the day with a list of what it did and **Ask me first next time** (`src/store/useTrustStore.ts`, remembered on the device).
 
+**Requesting a meeting** records outreach. Booking an executive meeting in the demo sets a sample date six local calendar days ahead and offers a stakeholder review. It creates no calendar event. Open a deal in active pipeline and choose **Mark won** to see it leave the pipeline and animate the quota meter. **Reopen** in the account overview reverses the win. Neither action writes to a CRM.
+
+### What survives a reload
+
+The regular workspace saves up to 2,000 demo actions per seller and account roster in this browser. **Activity** shows the storage status. Changes to built-in stakeholders, touches, follow-ups, reactivations, simulated absences, wins and reversals rebuild the view on reload. Free text, email bodies, the undo stack and edits to people added through web search stay out of this journal. Imported records, tracked people and settings have their own browser storage.
+
+A valid `?seller=vercel&settle=1` link opens a temporary sample. It skips the saved seller, activity, tracked people, CRM imports, research cache and email connection. The guided tour sets activity aside. **Reset the demo data** clears the active roster’s saved actions after confirmation when saving is available. A conflicting tab, full journal, invalid saved history or failed write leaves earlier data intact and warns that new work is temporary. Browser data can be cleared or lost. There is no account login, cloud backup or multi-user sync. See the [workplace pilot guide](docs/workplace-pilot.md) before using company data.
+
 Outside the demo, every account panel has **Simulate sales activity** (discovery call, executive meeting, multithread, skip 60 days) and a one-click **recommended next action**. Dormant business units can be reactivated with **Simulate trigger**.
 
 ---
@@ -205,7 +219,7 @@ npm run typecheck
 npm run build && npm start
 ```
 
-No login or database. Everything runs locally and deterministically. There are a few optional external calls, and the app never waits on any of them. `POST /api/territory` researches an unknown seller's ICP with Claude (`claude-opus-5-5`) when `ANTHROPIC_API_KEY` is set, and `POST /api/followup` writes the tour's letter with the same key. `POST /api/intel` and `POST /api/prospects` fetch live account signals and people from Exa when `EXA_API_KEY` is set. The Salesforce routes work once a Connected App is configured, and the Gmail ones (`/api/connect/gmail`, `/api/mail`) once a Google OAuth client is. Without their keys, these routes answer 501. The static preview build (`PREVIEW_EXPORT=1`) leaves the routes out.
+The sample works without a login, database or API keys. There are a few optional external calls, and the app never waits on any of them. `POST /api/territory` researches an unknown seller's ICP with Claude (`claude-opus-5-5`) when `ANTHROPIC_API_KEY` is set, and `POST /api/followup` writes the tour's letter with the same key. `POST /api/intel` and `POST /api/prospects` fetch live account signals and people from Exa when `EXA_API_KEY` is set. The Salesforce routes work once a Connected App is configured, and the Gmail ones (`/api/connect/gmail`, `/api/mail`) once a Google OAuth client is. Without their keys, these routes answer 501. The static preview build (`PREVIEW_EXPORT=1`) leaves the routes out.
 
 QA URL flags (development):
 
@@ -214,11 +228,12 @@ QA URL flags (development):
 | `?seller=anthropic` | Open straight into a seller preset and skip the questions; the tour plays on the first visit, unless `?settle` is set (`&role=AE\|SDR\|AM` optional; not saved) |
 | `?settle=1` | Snap eased visuals and camera moves to their targets (for screenshots in software-rendered browsers) |
 | `?lite` | Touch-device budget on desktop: less ground cover and forest, no alpha-to-coverage |
-| `?perf` | Turns on the frame-pacing overlay (also a switch at the bottom of the sky panel, or the **`** key): fps, 1% low, dropped frames, CPU and GPU time per frame, draw calls, and a "Copy report" button |
+| `?perf` | Turns on the frame-pacing overlay (also a switch at the bottom of the sky panel, or the **`** key): fps, 1% low, dropped frames, 95th percentile frame duration, stalls over 50 ms, CPU and GPU time per frame, draw calls, and a "Copy report" button |
 | `?off=terrain,stream,cover,rocks,forest,accounts,wildlife,weather,fx,glass` | Drop layers to isolate rendering or performance issues (`glass` falls back to the CSS glass) |
 | `?time=6.5` / `?time=lapse` | Start at a given hour, or in time-lapse |
 | `?weather=storm` | Pin the weather (`clear`, `fair`, `cloudy`, `overcast`, `rain`, `storm`, `mist`) |
-| `?biome=redwood` | Start in a given forest |
+| `?biome=redwood` | Start in mountain, redwood, mangrove or kelp |
+| `?season=autumn` | Choose spring, summer, autumn or winter in a land forest |
 | `?fauna=cretaceous` | Start with a given wildlife cast (`modern`, `cretaceous`, `alien`) |
 | `?genesis=full` | Which opening plays: `full` (the first-visit film), `short` (the returning-visitor version) or `off`. Without it, a first visit gets `full` and later visits `short` |
 | `?genesisAt=12.5` | Hold the film at that second (with `?genesis=full`), for screenshots in slow browsers; leaves out the prologue |
@@ -288,3 +303,15 @@ Company logos in `public/logos` (the onboarding picker and the account rail) are
 ## Product vision
 
 Salesforce or HubSpot would become the system of record, Gong would supply conversation momentum, and a research agent would supply public-world signals. Territory stays the spatial reasoning layer: tree state, health and next best action. The strategy engine is a narrow interface (`src/domain/strategy.ts`), so an LLM-backed engine can replace the deterministic one without touching the UI or the scene.
+
+
+## Local review
+
+Use fictional records. Open Starbucks in the Vercel sample, then **Morning brief → Evidence & next steps → Load example**. Exclude the Slack commitment to see the calendar suggestion. Restore it and rate the suggestion. The latest rating reports subsequent activity for this account over seven days. Reopening a deal removes its credit. A rating does not establish causation. Public evidence comes through the optional Exa integration. The four example sources simulate read-only records. Import takes an array matching `packet` in `src/domain/brief.ts` and replaces this account’s brief. Personal visits save it in browser storage. A sample link keeps it in memory.
+
+For an optional two-browser rehearsal on one Mac, build with `NEXT_PUBLIC_TERRITORY_PILOT=1 npm run build` and start with `TERRITORY_PILOT_DIR="$(mktemp -d)" npm run start -- -H 127.0.0.1 -p 3497`. In **Team handoff**, create an SDR workspace and issue an AE code. Enter it in the same seller and account in an independent browser session on the same origin. Keep both panels open for updates. The code grants access to a single handoff. Revoking it removes the AE’s access on the next server check. Each room retains up to 30 revisions, expires after seven days and is removed on access after expiry or explicit deletion. Closing the tab can discard the owner code. Run on loopback in one process with fictional data only. This pilot lacks identity verification, tenant administration and managed backups. See [the workplace pilot](docs/workplace-pilot.md).
+
+### Repeatable checks
+
+- `npm run evaluate` checks sales history, access, milestones and evidence against synthetic examples. Set `BRIEF_REPORT` to an output filename to save decisions, evidence identifiers, uncertainty and latency. No live provider calls are needed.
+- `npm run review -- 3497 ../review` captures local scenes and writes an HTML gallery and JSON metrics. Supply a final port to compare against an older valley. Use an isolated production server without credentials. Playwright Core drives an installed Chrome and blocks browser requests outside the preview. It is a development dependency. Missing Chrome affects the review command only. The check flags rendering errors, missing frames, page overflow and a p95 frame interval above 50 ms. It also switches habitats in one session, checks the slider and flags large horizon seams, unusual bright spots above kelp and apparently static coastal views. Set `REVIEW_P95_MS` for another budget. Inspect the gallery and run the opening separately before accepting animation changes.

@@ -1,3 +1,4 @@
+import { requestDemoReset } from "@/store/sellerHistory";
 import type { Entry } from "./entries";
 import { applyDemoStep, MOVIE_SECONDS } from "../demo/script";
 import { choosePreset } from "../onboarding/seller";
@@ -93,7 +94,7 @@ export function actionEntries(): Entry[] {
     if (profile.id !== t.profile.id) add(`sell:${profile.id}`, `Sell for ${profile.company}`, () => choosePreset(profile.id, T().profile.role), { words: "switch seller company territory change", weight: -1 });
 
   if (t.undoStack.length) add("undo", "Undo the last change", () => T().undo(), { words: "revert back mistake" });
-  add("reset", "Reset the demo data", () => T().resetDemo(), { words: "restart clear start over", weight: -1 });
+  add("reset", "Reset the demo data", requestDemoReset, { words: "restart clear start over", weight: -1 });
   return out;
 }
 

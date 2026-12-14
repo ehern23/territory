@@ -1,3 +1,4 @@
+import { isSellerPreview } from "@/data/profiles/preview";
 import { create } from "zustand";
 import { TRUST_AFTER, type ChoreKind } from "@/domain/day";
 
@@ -27,7 +28,7 @@ const NOTHING: Saved = { yes: {}, declinedAt: {}, handles: [] };
 
 function load(): Saved {
   try {
-    const raw = typeof window === "undefined" ? null : window.localStorage.getItem(KEY);
+    const raw = typeof window === "undefined" || isSellerPreview() ? null : window.localStorage.getItem(KEY);
     const saved = raw ? (JSON.parse(raw) as Partial<Saved>) : null;
     return saved ? { yes: saved.yes ?? {}, declinedAt: saved.declinedAt ?? {}, handles: Array.isArray(saved.handles) ? saved.handles : [] } : NOTHING;
   } catch {
@@ -37,6 +38,7 @@ function load(): Saved {
 
 function save({ yes, declinedAt, handles }: Saved) {
   try {
+    if (isSellerPreview()) return;
     window.localStorage.setItem(KEY, JSON.stringify({ yes, declinedAt, handles }));
   } catch {
     // Storage blocked: it asks again next time, which is the safe way to forget.

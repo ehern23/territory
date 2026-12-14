@@ -17,7 +17,9 @@ function load(): Panels {
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(KEY);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    const parsed = raw ? JSON.parse(raw) : null;
+    return typeof parsed?.overview === "boolean" && typeof parsed?.map === "boolean"
+      ? { overview: parsed.overview, map: parsed.map } : fallback;
   } catch {
     return fallback;
   }
@@ -65,8 +67,7 @@ interface UiStore extends Panels {
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
-  ...load(),
-  perf: loadPerf(),
+  overview: true, map: true, perf: false,
   railHover: null,
   setRailHover: (railHover) => set({ railHover }),
   command: false,
@@ -94,3 +95,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
 }));
 
 export const isImmersive = (s: Panels) => !s.overview && !s.map;
+
+// The server and browser must agree on the first render, even in immersive mode.
+export function restorePanels() {
+  useUiStore.setState({ ...load(), perf: loadPerf() });
+}

@@ -6,8 +6,16 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import { getAccountTree, type AccountTreeModel } from "./accountTrees";
 import { getFoliageAtlas } from "./foliageAtlas";
-import { MAX_LIMBS, createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraDebug } from "./floraMaterials";
+import {
+  MAX_LIMBS,
+  createBarkDepthMaterial,
+  createBarkMaterial,
+  createFoliageMaterial,
+  createTreeUniforms,
+  floraDebug,
+} from "./floraMaterials";
 import { BARK_TEX, configureBarkMaps } from "./barkMaps";
+import { Landmark } from "../biomes/TidalWorld";
 import { accountSlotIndex } from "../layout";
 import { genesis } from "../genesis/genesisState";
 import { accountGrowth, accountScale } from "../genesis/timeline";
@@ -45,7 +53,14 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
   const model = useMemo(() => getAccountTree(accountId), [accountId]);
   const maps = useTexture(BARK_TEX);
   const uniforms = useMemo(() => createTreeUniforms(stateRef.current.vitality), [stateRef]);
-  const bark = useMemo(() => createBarkMaterial(configureBarkMaps(maps), uniforms, { color: "#806c58", moss: 0.72 }), [maps, uniforms]);
+  const bark = useMemo(
+    () =>
+      createBarkMaterial(configureBarkMaps(maps), uniforms, {
+        color: model?.biome === "kelp" ? "#686327" : "#806c58",
+        moss: 0.72,
+      }),
+    [maps, uniforms, model],
+  );
   const barkDepth = useMemo(() => createBarkDepthMaterial(uniforms), [uniforms]);
   const foliage = useMemo(() => createFoliageMaterial(getFoliageAtlas(), uniforms, { sunlit: 0.45 }), [uniforms]);
 
@@ -99,15 +114,31 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
 
   return (
     <group ref={group} position={position}>
-      <mesh geometry={model.geometries.bark} material={bark} customDepthMaterial={barkDepth} castShadow receiveShadow />
-      <mesh
-        geometry={model.geometries.foliage}
-        material={foliage.material}
-        customDepthMaterial={foliage.depth}
-        castShadow
-        receiveShadow
-        raycast={() => undefined}
-      />
+      {(model.biome === "kelp" || model.biome === "mangrove") && (
+        <Landmark
+          kelp={model.biome === "kelp"}
+          seed={model.account.seed}
+          height={model.shape.crownTop}
+          state={stateRef}
+        />
+      )}
+      <>
+        <mesh
+          geometry={model.geometries.bark}
+          material={bark}
+          customDepthMaterial={barkDepth}
+          castShadow
+          receiveShadow
+        />
+        <mesh
+          geometry={model.geometries.foliage}
+          material={foliage.material}
+          customDepthMaterial={foliage.depth}
+          castShadow
+          receiveShadow
+          raycast={() => undefined}
+        />
+      </>
       <mesh
         geometry={hit}
         onClick={handleClick}

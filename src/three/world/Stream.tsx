@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import {placeRocks} from "./Rocks";
+import {useTerritoryStore} from "@/store/useTerritoryStore";
 import { floraGlobals } from "../flora/floraMaterials";
 import { LAKE, RIVERS, lakeDistance, lakeRadiusAt, type River } from "../layout";
 import { skyUniforms } from "../sky/skyState";
@@ -42,6 +44,26 @@ const vert = /* glsl */ `
   }
 `;
 
+// Rasterise boulder footprints once. Each fragment looks upstream to
+// find the body breaking the flow, avoiding a loop over rocks per pixel.
+function footprints(lite:boolean){
+ const side=1024, bytes=new Uint8Array(side*side)
+ const pos=new THREE.Vector3(), scale=new THREE.Vector3(),rotation=new THREE.Quaternion()
+ for(const group of placeRocks(lite?260:620))for(const {matrix} of group){
+   matrix.decompose(pos,rotation,scale)
+   const cx=side/2+pos.x/2,cy=side/2+pos.z/2,r=Math.max(scale.x,scale.z)/2+0.75
+   for(let y=Math.max(0,Math.floor(cy-r));y<=Math.min(side-1,cy+r);y++){
+    for(let x=Math.max(0,Math.floor(cx-r));x<=Math.min(side-1,cx+r);x++){
+     const d=Math.hypot(x+0.5-cx,y+0.5-cy)/r
+     if(d<1)bytes[x+y*side]=Math.max(bytes[x+y*side],Math.min(255,460*(1-d)))
+    }
+   }
+ }
+ const tex=new THREE.DataTexture(bytes,side,side,THREE.RedFormat)
+ tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true
+ return tex
+}
+
 const frag = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
@@ -54,6 +76,7 @@ const frag = /* glsl */ `
   uniform vec3 uLightColor;
   uniform vec3 uDeep;
   uniform vec3 uShallow;
+  uniform sampler2D uBoulders;
   varying vec2 vFlow;
   varying vec3 vWorld;
   varying float vSlope;
@@ -152,6 +175,11 @@ const frag = /* glsl */ `
     float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
     float shade = 0.72 + 0.28 * drift;
     vec3 bed = mix(uDeep, uShallow, smoothstep(0.46, 1.0, edge)) * uShade;
+    // Bend the sample on the shallow bed with the surface normal.
+    vec2 offset = refract(-V, N, 0.751).xz * (1.8 - 1.35 * edge);
+    float gravel = n2((vWorld.xz + offset) * 2.9);
+    float shallows = closeUp * (1.0 - fresnel) * smoothstep(0.16,0.86,edge);
+    bed *= 1.0 + (gravel - 0.5) * shallows * 0.86;
     vec3 reflection = mix(uHorizon, uZenith, 0.54 + 0.28 * thread);
     vec3 col = mix(bed, reflection, 0.09 + 0.54 * fresnel) * shade;
     float gleam = pow(max(0.0, dot(reflect(-V, N), normalize(uSun))), 155.0);
@@ -160,13 +188,17 @@ const frag = /* glsl */ `
     float white = seams * (0.12 + swift * 0.19 + 0.14 * edge);
     float boil = smoothstep(0.52, 0.87, ripple * 0.58 + thread * 0.42 + fine * 0.32);
     white *= mix(1.0, 0.2 + froth * 1.15, swift);
+    vec2 rockUV = vWorld.xz / 2048.0 + 0.5;
+    float wake = texture2D(uBoulders,rockUV-tangent*(0.0022+0.0012*ripple)).r;
+    float collar = texture2D(uBoulders,rockUV).r;
+    white += (0.65 * wake + 0.36 * collar) * smoothstep(0.2,0.88,froth * 0.6 + spray * 0.4) * (0.5+0.5*closeUp);
     white += boil * (swift * 0.23 + vFoam * 0.32);
     float fracture = mix(0.5, spray, closeUp);
     white += swift * smoothstep(0.48, 0.9, froth * 0.45 + ripple * 0.23 + fracture * 0.32) * 0.42;
     white *= mix(1.0, 0.18 + fracture * 1.55, swift);
     col += swift * vec3(0.04, 0.095, 0.095) * uShade * (0.6 + fine * 0.5);
     col = mix(col, vec3(0.81, 0.91, 0.93) * uShade, min(0.94, white));
-    return vec4(col, mix(0.95, 0.24, smoothstep(0.68, 1.0, edge)));
+    return vec4(col, mix(0.95, 0.24, smoothstep(0.68, 1.0, edge)) * (1.0 - 0.28 * shallows * (1.0-clamp(white,0.0,1.0))));
   }
 
   void main() {
@@ -380,6 +412,9 @@ function Lake() {
 }
 
 export function Stream() {
+  const lite=useTerritoryStore(s=>s.isTouch);
+  const rocks=useMemo(()=>footprints(lite),[lite]);
+  useEffect(()=>()=>rocks.dispose(),[rocks]);
   const geometries = useMemo(() => RIVERS.map(riverGeometry), []);
   const material = useMemo(
     () =>
@@ -394,6 +429,7 @@ export function Stream() {
           uZenith: skyUniforms.uZenith,
           uShade: skyUniforms.uShade,
           uLightColor: skyUniforms.uLightColor,
+          uBoulders: {value:rocks},
           uDeep: { value: new THREE.Color("#1b3939") },
           uGenWater: genesisUniforms.uGenWater,
           uShallow: { value: new THREE.Color("#5b5a44") },
@@ -403,7 +439,7 @@ export function Stream() {
         side: THREE.DoubleSide,
         fog: true,
       }),
-    [],
+    [rocks],
   );
   useEffect(() => () => geometries.forEach((g) => g.dispose()), [geometries]);
   useEffect(() => () => material.dispose(), [material]);

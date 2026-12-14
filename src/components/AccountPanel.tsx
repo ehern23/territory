@@ -8,13 +8,15 @@ import { useTerritoryStore, type PanelTab } from "@/store/useTerritoryStore";
 import { useGuided } from "@/store/useGuideStore";
 import { outreachCounts, useAccountView, type AccountView } from "@/store/selectors";
 import { HEALTH_HEX, HEALTH_LABEL, healthInk } from "@/domain/health";
-import { STAGE_BY_MATURITY, TIER_LABEL, formatDaysAgo, formatMoney } from "@/domain/commercial";
+import { STAGE_BY_MATURITY, TIER_LABEL, formatDaysAgo, formatDeal, formatMoney } from "@/domain/commercial";
 import { MATURITY_LABEL } from "@/domain/opportunity";
 import { STATUS_LABEL } from "@/domain/relationship";
 import { formatPercent } from "@/domain/penetration";
 import { computeStrategicScore, scoreContribution } from "@/domain/score";
 import { FRUIT_HEX, SEASON_HEX } from "@/three/palette";
 import { EvidenceTag, Meter, StatusDot } from "./ui";
+import { MorningBrief } from "./MorningBrief";
+import { Handoff } from "./Handoff";
 import { IntelStatus } from "./IntelStatus";
 import { PeopleFinder } from "./PeopleFinder";
 import type { Signal } from "@/domain/types";
@@ -160,6 +162,8 @@ function PanelBody({ view }: { view: AccountView }) {
 }
 
 function Overview({ view }: { view: AccountView }) {
+  const profile = useTerritoryStore(s=>s.profile.id);
+  const scope = JSON.stringify([profile,view.account.id,view.account.name]);
   const runActivity = useTerritoryStore((s) => s.runActivity);
   const simulateNeglect = useTerritoryStore((s) => s.simulateNeglect);
   const selectOpportunity = useTerritoryStore((s) => s.selectOpportunity);
@@ -168,19 +172,23 @@ function Overview({ view }: { view: AccountView }) {
   const { account, commercial, health, pipeline, opportunities, keyPeople, next } = view;
   const touches = outreachCounts(account, useTerritoryStore((s) => s.activities));
   const live = opportunities.filter((o) => o.maturity);
+  const bookings = useTerritoryStore((s) => s.bookings);
+  const setTab = useTerritoryStore((s) => s.setPanelTab);
+  const won = account.opportunities.filter((o) => bookings[o.id]);
+  const setWon = useTerritoryStore((s) => s.setWon);
 
   return (
     <div className="flex flex-col gap-6">
       {/* Health */}
-      <section className="flex items-end gap-5">
-        <div className="flex flex-col">
+      <section className="flex items-end gap-5 max-sm:gap-3">
+        <div className="flex flex-col shrink-0 max-sm:w-[96px]">
           <span className="eyebrow">Account health</span>
           <span className="flex items-baseline gap-1.5 mt-1">
-            <CountUp key={account.id} value={health.score} className="display num text-[44px]" />
-            <span className="text-paper-40 text-[13px]">/ 100</span>
+            <CountUp key={account.id} value={health.score} className="display num text-[44px] max-sm:text-[36px]" />
+            <span className="text-paper-40 text-[13px] whitespace-nowrap max-sm:text-[11px]">/ 100</span>
           </span>
         </div>
-        <ul className="flex-1 flex flex-col gap-1 pb-1.5">
+        <ul className="min-w-0 flex-1 flex flex-col gap-1 pb-1.5">
           {health.drivers.map((d) => (
             <li key={d.label} className="flex items-center gap-2 text-[12px] text-paper-80">
               <span
@@ -192,7 +200,7 @@ function Overview({ view }: { view: AccountView }) {
                   background: d.tone === "positive" ? "var(--color-thriving)" : d.tone === "negative" ? "var(--color-risk)" : "var(--color-paper-40)",
                 }}
               />
-              <span className="truncate">{d.label}</span>
+              <span className="min-w-0 leading-snug [overflow-wrap:anywhere]">{d.label}</span>
             </li>
           ))}
         </ul>
@@ -212,7 +220,7 @@ function Overview({ view }: { view: AccountView }) {
         <Figure label="Potential" value={<CountUp key={account.id} value={commercial.potentialArr} format={formatMoney} />} sub="ARR" />
         <Figure
           label="Pipeline"
-          value={pipeline.open > 0 ? <CountUp key={account.id} value={pipeline.open} format={formatMoney} /> : "—"} sub={`${formatMoney(pipeline.weighted)} weighted`} />
+          value={pipeline.open > 0 ? <CountUp key={account.id} value={pipeline.open} format={formatDeal} /> : "—"} sub={`${formatMoney(pipeline.weighted)} weighted`} />
         <Figure
           label="Last touch"
           value={view.daysSince <= 1 ? (view.daysSince === 0 ? "Today" : "1 day") : `${view.daysSince} days`}
@@ -221,22 +229,19 @@ function Overview({ view }: { view: AccountView }) {
         />
       </section>
 
-      {/* Next best action */}
-      <section className="surface-quiet p-4 flex flex-col gap-2.5" style={{ borderColor: "rgba(233,199,123,0.28)" }}>
-        <div className="flex items-center justify-between">
-          <span className="eyebrow" style={{ color: "var(--color-accent)" }}>
-            Recommended next action
-          </span>
-        </div>
-        <h3 className="text-[15px] font-semibold leading-snug">{next.title}</h3>
-        <p className="text-[12.5px] text-paper-60 leading-relaxed">{next.reason}</p>
+      <MorningBrief view={view}>
         {next.trigger && <SourceLine signal={next.trigger} />}
         {!demoActive && (
-          <button type="button" className="btn btn-accent self-start mt-1" onClick={() => runActivity(account.id, next.activity)}>
+          <button type="button" className="btn btn-accent self-start mt-1" onClick={() => {
+            if (next.activity === "review-meeting") return selectProspect(next.prepareFor ?? null);
+            if (next.activity === "review-handoff") return setTab("activity");
+            runActivity(account.id, next.activity);
+          }}>
             {next.cta}
           </button>
         )}
-      </section>
+      </MorningBrief>
+      {process.env.NEXT_PUBLIC_TERRITORY_PILOT==="1" && <Handoff key={scope} scope={scope} />}
 
       {view.crm && <FromYourTools view={view} />}
 
@@ -244,10 +249,10 @@ function Overview({ view }: { view: AccountView }) {
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="eyebrow">Opportunities · fruit</span>
-          <span className="text-[11.5px] text-paper-40">{live.length} active</span>
+          <span className="text-[11.5px] text-paper-40">{pipeline.count} active</span>
         </div>
         {live.length === 0 ? (
-          <p className="text-[12.5px] text-paper-40">No qualified pipeline yet. Engage a second stakeholder to grow fruit.</p>
+          <p className="text-[12.5px] text-paper-40">{won.length ? "No open opportunities." : "No qualified pipeline yet. Engage a second stakeholder to grow fruit."}</p>
         ) : (
           <LensGroup as="ul" radius={12} className="flex flex-col -mx-2">
             {live.map((o) => (
@@ -260,12 +265,21 @@ function Overview({ view }: { view: AccountView }) {
                       {STAGE_BY_MATURITY[o.maturity!]} · {MATURITY_LABEL[o.maturity!].toLowerCase()} fruit
                     </span>
                   </span>
-                  <span className="num text-[13px] font-medium">{formatMoney(commercial.dealValues[o.opportunity.id] ?? 0)}</span>
+                  <span className="num text-[13px] font-medium">{formatDeal(commercial.dealValues[o.opportunity.id] ?? 0)}</span>
                 </button>
               </li>
             ))}
           </LensGroup>
         )}
+        {won.map((o) => (
+          <div key={o.id} className="flex items-center gap-2 border-t border-line pt-2">
+            <div className="min-w-0 flex-1">
+              <span className="block text-[13px] truncate" title={o.name}>{o.name}</span>
+              <span className="text-[11.5px] text-[#c4ed9e]">Closed won · {formatMoney(bookings[o.id].amount, { precise: true })} · Demo</span>
+            </div>
+            <button type="button" className="btn btn-sm" aria-label={`Reopen ${o.name}`} onClick={() => setWon(o.id, false)}>Reopen</button>
+          </div>
+        ))}
       </section>
 
       {/* Stakeholders */}
@@ -468,6 +482,7 @@ function Intelligence({ view }: { view: AccountView }) {
 }
 
 function ActivityTimeline({ view }: { view: AccountView }) {
+  const mode = useTerritoryStore((s) => s.historyMode);
   const own = useTerritoryStore((s) => s.activities).filter((a) => a.accountId === view.account.id);
   // Calls from a connected call recorder join the timeline at their real dates.
   const calls = (view.crm?.calls ?? []).slice(0, 12).map((c, i) => ({
@@ -480,9 +495,16 @@ function ActivityTimeline({ view }: { view: AccountView }) {
   const activities = [...own, ...calls].sort((a, b) => a.timestamp - b.timestamp);
   const now = Date.now();
   return (
-    <ol className="flex flex-col">
+    <div className="flex flex-col gap-4">
+      <p className="text-[11.5px] text-paper-60">
+        {mode === "local" ? "Demo activity is saved in this browser for this territory."
+          : mode === "preview" ? "Shared preview · Changes last for this visit."
+          : "Storage unavailable or changed · New activity is temporary."}
+      </p>
+      <ol className="flex flex-col">
       {[...activities].reverse().map((a, i) => {
-        const days = Math.max(0, Math.round((now - a.timestamp) / 86_400_000));
+        const days = Math.max(0, Math.floor((now - a.timestamp) / 86_400_000));
+        const source = a.id.startsWith("call-") ? "Call import" : a.id.startsWith("act-seed-") ? "Sample" : "Activity";
         return (
           <li key={a.id} className="flex gap-3">
             <span className="flex flex-col items-center pt-1.5">
@@ -491,12 +513,13 @@ function ActivityTimeline({ view }: { view: AccountView }) {
             </span>
             <span className="flex-1 pb-4">
               <span className="block text-[12.5px] leading-snug">{a.message}</span>
-              <span className="block text-[11px] text-paper-40 mt-0.5">{days === 0 ? "Just now" : formatDaysAgo(days)}</span>
+              <span className="block text-[11px] text-paper-40 mt-0.5">{source} · {days === 0 ? new Date(a.timestamp).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : formatDaysAgo(days)}</span>
             </span>
           </li>
         );
       })}
-    </ol>
+      </ol>
+    </div>
   );
 }
 
