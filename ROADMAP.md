@@ -56,7 +56,8 @@ Pilot a single handoff between an SDR and an AE. Share the account, owner, promi
 
 | Idea | First experiment | Decision |
 | --- | --- | --- |
-| Mangroves and kelp | Render the same fictional account in one tidal channel or one kelp stand. Establish current, light and local wildlife behavior. | Proceed if sellers can still read health and pipeline with identical underlying data and acceptable frame timing. |
+| Play as wildlife | Start with one existing fish in the kelp forest. Let the player steer with a following camera. On release, resume foraging from the same location and restore the seller’s view. | Keep it optional. Check that leaving play always restores the selected account and that no movement or feeding event can trigger a sales action. |
+| Mangroves and kelp | Compare the same fictional account across the two coastal scenes and the original forest. | Proceed if sellers can still read health and pipeline with identical underlying data and acceptable frame timing. |
 | Rare natural events | Try a distant eruption or a reversible burn and regrowth sequence in an optional exploration session. | Keep it skippable and independent of quota. Reject it if it hides work or suggests false account loss. |
 | iOS | Observe which seller tasks happen away from a desk. Test a touch-first web flow, then a native prototype for one measured limitation. | Invest if the prototype improves that task enough to justify another client and release cycle. |
 
