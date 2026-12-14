@@ -15,6 +15,7 @@ import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { generateTree } from "../flora/generateTree";
 import { limbs } from "./biomes";
 import { fronds, garden, stilts } from "./garden";
+import { Channel } from "./Channel";
 import { shelf } from "./level";
 import type { TreeVisualState } from "../flora/AccountTree";
 
@@ -185,11 +186,13 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
   });
   useEffect(() => () => uniforms.shade.value.dispose(), [uniforms]);
   return (
-    <mesh geometry={geometry} raycast={() => undefined}>
-      <shaderMaterial
-        uniforms={uniforms}
-        vertexShader={`varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`}
-        fragmentShader={`
+    <>
+      {!kelp && <Channel shade={uniforms.shade.value} />}
+      <mesh position-y={kelp ? 0 : -6} geometry={geometry} raycast={() => undefined}>
+        <shaderMaterial
+          uniforms={uniforms}
+          vertexShader={`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`}
+          fragmentShader={`
  varying vec3 p;uniform sampler2D shade,fb;uniform vec3 light,horizon,sun;uniform float night,tm;
  float n(vec2 q){return texture2D(fb,q).r;}
  void main(){
@@ -206,22 +209,16 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
  c*= (.7+grain*.48+.65*caustic)*(1.-.73*s);
  `
      : `
- vec2 wake=q*vec2(.008,.022);
- float a=n(wake+vec2(tm*.001,-tm*.009)),b=n(wake.yx*.44+vec2(tm*.004,0.));
- vec3 normal=normalize(vec3(.22*(a-.5),1.,.32*(b-.5)));
- float f=pow(1.-clamp(dot(eye,normal),0.,1.),3.);
- vec3 r=reflect(-eye,normal);
- float canopy=texture2D(shade,.5+(q+r.xz*min(88.,22./max(.1,r.y)))/3500.).r;
- c=mix(vec3(.013,.085,.067),vec3(.09,.29,.235),smoothstep(.17,.87,cloud+.24*(a-.5)));
- c=mix(c,horizon*(.39+.55*f),.19+.78*f);
- c=mix(c,vec3(.017,.058,.023),smoothstep(.05,.75,canopy)*.86)*(1.-.8*s);
- c+=sun*pow(max(dot(r,light),0.),380.)*2.9*(1.-s);
+ float caustic=pow(max(0.,1.-abs(n(q*.003+tm*.003)-n(q*.004-tm*.002))),28.);
+ c=mix(vec3(.016,.09,.066),vec3(.16,.36,.26),cloud*.65+sand*.25+grain*.16);
+ c*= (.57+.6*grain+.25*caustic)*(1.-.89*s);
  `
  }
  gl_FragColor=vec4(c*(1.-.88*night),1.);
  }`}
-      />
-    </mesh>
+        />
+      </mesh>
+    </>
   );
 }
 // Six shoals. Shared orbit, individual formation offsets, a local startle response.

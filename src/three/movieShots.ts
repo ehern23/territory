@@ -2,7 +2,9 @@ import * as THREE from "three";
 import type { MovieFrame, MovieShot } from "@/components/demo/script";
 import { WORLD_CENTER, accountApproachAzimuth, accountIds, accountPosition } from "./layout";
 import { getAccountTree } from "./flora/accountTrees";
-import { GUIDE_OF, HABITS } from "./falcon/body";
+import {useBiomeStore} from "@/store/useBiomeStore";
+import {tidal} from "./biomes/level";
+import { guideFor, HABITS } from "./falcon/body";
 import { besideTree, fruitAzimuth, standFor } from "./falcon/perches";
 import { lairSite, lookout as lookoutPlace } from "./falcon/lair";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
@@ -150,7 +152,7 @@ function fruit(frame: Extract<MovieFrame, { on: "fruit" }>, aspect: number, comp
 }
 
 function landing(frame: Extract<MovieFrame, { on: "landing" }>, aspect: number, compact: boolean): MoviePose | null {
-  const kind = GUIDE_OF[useWildlifeStore.getState().fauna];
+  const kind = guideFor(useBiomeStore.getState().biome,useWildlifeStore.getState().fauna);
   const stand = standFor({ at: "limb", accountId: frame.accountId, unitId: frame.unitId });
   // One that goes round the crown needs the whole of it in view.
   if (!stand || kind === "quetzal")
@@ -213,9 +215,9 @@ function landing(frame: Extract<MovieFrame, { on: "landing" }>, aspect: number, 
  */
 const LOOK_AHEAD = 320;
 function lookout(frame: Extract<MovieFrame, { on: "lookout" }>, aspect: number, top?: number): MoviePose {
-  const kind = GUIDE_OF[useWildlifeStore.getState().fauna];
+  const kind = guideFor(useBiomeStore.getState().biome,useWildlifeStore.getState().fauna);
   const place = lookoutPlace(kind, HABITS[kind].wild);
-  const { mouth, yaw } = lairSite();
+  const { mouth, yaw } = tidal(useBiomeStore.getState().biome)?{mouth:place.subject,yaw:Math.PI}:lairSite();
   let swing = frame.turn ?? 0;
   if (frame.toward && accountIds().includes(frame.toward)) {
     const p = accountPosition(frame.toward);

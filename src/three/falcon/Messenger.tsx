@@ -13,7 +13,10 @@ import { getAccountTree } from "../flora/accountTrees";
 import { FalconModel } from "./FalconModel";
 import { QuetzalModel } from "./QuetzalModel";
 import { MedusaModel } from "./MedusaModel";
-import { GUIDE_OF, HABITS, type GuideBody, type GuideKind } from "./body";
+import {useBiomeStore} from "@/store/useBiomeStore";
+import {tidal} from "../biomes/level";
+import {CoastalPerch} from "./CoastalPerch";
+import { guideFor, HABITS, type GuideBody, type GuideKind } from "./body";
 import { letterMesh, preyMesh, splashMesh } from "./props";
 import { glidePose, mixPose, restPose, wingbeat } from "./pose";
 import { besideTree, roost, soarCircle, standFor, windAt, type Stand } from "./perches";
@@ -51,13 +54,14 @@ const build: Record<GuideKind, () => GuideBody> = {
 
 export function Messenger() {
   const fauna = useWildlifeStore((s) => s.fauna);
-  const kind = GUIDE_OF[fauna];
+  const biome=useBiomeStore(s=>s.biome);
+  const kind = guideFor(biome,fauna);
   const contact = useMemo(() => new THREE.Vector4(), [kind]);
   return (
     <>
-      <Guide key={kind} kind={kind} contact={contact} />
-      <Routine key={`${kind}-day`} kind={kind} />
-      <Lair nest={kind === "quetzal"} contact={contact} />
+      <Guide key={biome+kind} kind={kind} contact={contact} />
+      <Routine key={biome+kind+"-day"} kind={kind} />
+      {biome==="mangrove"?<CoastalPerch/>:!tidal(biome)&&<Lair nest={kind === "quetzal"} contact={contact} />}
     </>
   );
 }
@@ -292,7 +296,7 @@ function Guide({ kind, contact }: { kind: GuideKind; contact: THREE.Vector4 }) {
         // from the side: the viewer is brought in straight backwards, and the
         // two paths must not cross in front of the lens.
         if (st.to.at === "lookout" || (st.to.at === "home" && kind === "quetzal")) {
-          const { yaw } = lairSite();
+          const yaw = tidal(useBiomeStore.getState().biome)?Math.PI:lairSite().yaw;
           const reach = Math.min(160, far * 0.4);
           const side = st.to.at === "lookout" ? 0.9 : 0;
           v.b.copy(v.aim).add(v.c.set(Math.sin(yaw) - Math.cos(yaw) * side, 0.04, Math.cos(yaw) + Math.sin(yaw) * side).multiplyScalar(reach));
@@ -507,7 +511,7 @@ function Guide({ kind, contact }: { kind: GuideKind; contact: THREE.Vector4 }) {
         const distance = v.a.length();
         if (distance < 18) playWingbeat(distance, v.a.normalize().dot(v.right));
       }
-      body.onStone = still && st.to.at === "lookout";
+      body.onStone = still && st.to.at === "lookout" && !tidal(useBiomeStore.getState().biome);
       if (body.onStone && st.stand) {
         const { mouth, yaw } = lairSite();
         v.a.subVectors(st.stand.point, mouth).applyAxisAngle(UP, -yaw);

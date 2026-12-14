@@ -12,6 +12,10 @@ export type GuideKind = "falcon" | "quetzal" | "medusa";
 /** Each world has its own messenger. It does the same job in all of them. */
 export const GUIDE_OF: Record<FaunaId, GuideKind> = { modern: "falcon", cretaceous: "quetzal", alien: "medusa" };
 
+export function guideFor(biome: import("../biomes/biomes").BiomeId, fauna:FaunaId):GuideKind {
+ return biome==="kelp"?"medusa":biome==="mangrove"?"falcon":GUIDE_OF[fauna]
+}
+
 export interface GuideMotion {
   dt: number;
   /** Where it is in its wingbeat (or its pulse), and how hard it is working, 0 to 1. */

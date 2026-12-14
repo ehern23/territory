@@ -9,6 +9,8 @@ import { useSkyStore } from "@/store/useSkyStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useWaiting } from "@/store/useWaiting";
 import { accountApproachAzimuth, accountIds, accountPosition, lakeDistance, LAKE, mountainFactor, riverAt, terrainHeight } from "../layout";
+import {tidal} from "../biomes/level";
+import {useBiomeStore} from "@/store/useBiomeStore";
 import { salmonSites } from "../wildlife/salmon";
 import { HABITS, type GuideKind } from "./body";
 import { moodAt, nextAct, type Act, type Ground } from "./life";
@@ -19,6 +21,10 @@ const CALL = 700;
 function hunting(kind: GuideKind): Pick<Ground, "water" | "land" | "accounts"> {
   const accounts = accountIds();
   const over = HABITS[kind].wild * (kind === "quetzal" ? 1.1 : 0.55);
+  if(tidal(useBiomeStore.getState().biome)){
+    const water=accounts.map(id=>{const p=accountPosition(id);return {x:p.x+49,y:over+1,z:p.z+33}})
+    return {water,land:[],accounts}
+  }
   const water = salmonSites(accounts.map(accountPosition), 7).map(({ x, y, z }) => ({ x, y: y + over, z }));
   for (const [dx, dz] of [[-28, 20], [24, 6], [0, -30]]) {
     if (lakeDistance(LAKE.x + dx, LAKE.z + dz) < 0.7) water.push({ x: LAKE.x + dx, y: LAKE.level + over, z: LAKE.z + dz });

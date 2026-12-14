@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { WATERFALLS, WORLD_CENTER, fbm, mountainFactor, terrainHeight } from "../layout";
+import {useBiomeStore} from "@/store/useBiomeStore";
+import {tidal} from "../biomes/level";
 import type { Stand } from "./perches";
 import { boulder } from "./props";
 
@@ -195,7 +197,18 @@ function onSill([out, along]: readonly [number, number, number]) {
   return atCave([out, along, sillTop(out, along) ?? 0]);
 }
 
+export function shoreSeat(id:"kelp"|"mangrove") {
+ return new THREE.Vector3(75,id==="kelp"?42:14,95)
+}
 export function lookout(kind: "falcon" | "quetzal" | "medusa", size: number): Lookout {
+  const biome=useBiomeStore.getState().biome
+  if(biome==="mangrove"||biome==="kelp"){
+    const point=shoreSeat(biome)
+    const deep=biome==="kelp"
+    const eye=point.clone().add(deep?new THREE.Vector3(-3,1,28):new THREE.Vector3(-1.8,1.75,7.5))
+    const subject=point.clone().add(new THREE.Vector3(0,deep?0:.49*size,0))
+    return {stand:deep?null:{point,yaw:.31,flex:0},hover:deep?point:null,subject,eye}
+  }
   const place = PLACES[kind];
   const point = kind === "medusa" ? atCave(place.at) : onSill(place.at);
   const eye = atCave(place.eye);
@@ -213,6 +226,7 @@ export function lookout(kind: "falcon" | "quetzal" | "medusa", size: number): Lo
  * from the lookout.
  */
 export function lookoutFloor(x: number, z: number): number | null {
+  if(tidal(useBiomeStore.getState().biome))return null;
   const { mouth } = lairSite();
   const { out, along } = lairAxes();
   const dx = x - mouth.x;

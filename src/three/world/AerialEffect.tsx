@@ -6,6 +6,7 @@ import {useBiomeStore} from "@/store/useBiomeStore";
 import { useFrame } from "@react-three/fiber";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { floraGlobals } from "../flora/floraMaterials";
+import {COAST_GLSL} from "../biomes/coastGlsl";
 import { SKY_GRADIENT_GLSL } from "../sky/skyGlsl";
 import { sky, skyUniforms } from "../sky/skyState";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
@@ -39,6 +40,7 @@ uniform vec3 uMistColor;
 uniform vec3 uLightDir;
 uniform float uHaze;
 uniform float uWater;
+uniform float uCoast;
 uniform float uMist;
 uniform float uCloudShadow;
 uniform float uCloudCover;
@@ -47,6 +49,7 @@ uniform float uTime;
 uniform sampler2D uNoise;
 
 ${SKY_GRADIENT_GLSL}
+${COAST_GLSL}
 
 /** Scale height of the valley mist, metres. */
 #define MIST_FALL ${(1 / 42).toFixed(6)}
@@ -64,19 +67,27 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 
   if(uWater>.001){
     float loft=smoothstep(-.63,.5,dir.y);
-    float veil=smoothstep(90.,1550.,dist);
+    float veil=smoothstep(90.,1650.,dist);
     vec3 ocean=mix(vec3(.003,.04,.06),vec3(.055,.41,.47),loft);
     vec2 q=(dir.xz+vec2(.46,-.34)*dir.y)*.36+uCamPos.xz*.00023;
     float shafts=texture2D(uNoise,q+uTime*.00085).r;
     float ripple=texture2D(uNoise,q*4.2-uTime*.0014).r;
-    float sunlit=pow(max(0.,dot(dir,normalize(vec3(-.49,.42,-.75)))),4.);
+    float sunlit=.26+.5*loft;
     ocean+=vec3(.38,.78,.72)*sunlit*(.2+.8*loft)*smoothstep(.36,.86,shafts*.81+ripple*.19);
-    ocean*=1.-.8*uNight;
+    ocean+=vec3(.075,.38,.44)*smoothstep(.04,.9,dir.y)*smoothstep(.38,.79,ripple);
+    ocean*=1.-.9*uNight;
     vec3 nearCol=col*vec3(.78,.96,.91)+vec3(.001,.021,.025);
-    nearCol=mix(nearCol,ocean,depth>=.9999995?1.:min(1.,veil*.8+.18*loft));
+    nearCol=mix(nearCol,ocean,depth>=.9999995?1.:min(1.,veil*.73+.14*loft+.26*smoothstep(1300.,1990.,dist)));
     outputColor=vec4(mix(col,nearCol,uWater),1.);return;
   }
 
+  if(uCoast>.5){
+    float fog=smoothstep(160.,2100.,dist);
+    vec3 mist=coastAir(dir);
+    // Leave clear water near the viewer. Fade to a single horizon at grazing angles.
+    float fade=max(fog*.66+.34*smoothstep(1430.,2750.,dist),smoothstep(0.,.015,dir.y)*fog);
+    outputColor=vec4(mix(col,mist,fade),1.);return;
+  }
   // Cloud shadows, cast along the light from a deck well above the peaks.
   if (uCloudShadow > 0.001) {
     vec2 q = (wp.xz + uLightDir.xz / max(uLightDir.y, 0.25) * (1500.0 - wp.y)) * (NOISE_INV / 520.0);
@@ -171,6 +182,7 @@ class AerialEffect extends Effect {
         ["uHorizon", skyUniforms.uHorizon as THREE.Uniform],
         ["uSunGlow", skyUniforms.uSunGlow as THREE.Uniform],
         ["uMistColor", new THREE.Uniform(sky.mistColor)],
+        ["uCoast",new THREE.Uniform(0)],
         ["uWater", new THREE.Uniform(0)],
         ["uHaze", new THREE.Uniform(0.0003)],
         ["uMist", new THREE.Uniform(0)],
@@ -195,6 +207,7 @@ export function Aerial() {
     (u.get("uTan")!.value as THREE.Vector2).set(t * cam.aspect, t);
     // Genesis: white space has no weather; the air arrives as the veil lifts.
     const air = 1 - genesisUniforms.uGenVeil.value;
+    u.get("uCoast")!.value=useBiomeStore.getState().biome==="mangrove"?1:0;
     u.get("uWater")!.value=useBiomeStore.getState().biome==="kelp"?air:0;
     u.get("uHaze")!.value = sky.haze * air;
     u.get("uMist")!.value = sky.mist * air;
