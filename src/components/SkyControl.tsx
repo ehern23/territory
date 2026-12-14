@@ -7,6 +7,8 @@ import { useGuided } from "@/store/useGuideStore";
 import { useSkyStore } from "@/store/useSkyStore";
 import { WEATHER_KINDS, WEATHER_LABEL, type WeatherKind } from "@/three/sky/weather";
 import { BIOMES, BIOME_ORDER } from "@/three/biomes/biomes";
+import {HabitatIcon} from "./HabitatIcon";
+import {tidal} from "@/three/biomes/level";
 import { SeasonControl } from "./SeasonControl";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { useUiStore } from "@/store/useUiStore";
@@ -297,38 +299,15 @@ export function SkyControl() {
                     </div>
 
                     <div className="flex flex-col gap-2">
-                      <span className="eyebrow">Forest</span>
-                      <LensGroup className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Forest" radius={14}>
-                        {BIOME_ORDER.map((id) => {
-                          const b = BIOMES[id];
-                          const active = biome === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              role="radio"
-                              aria-checked={active}
-                              aria-disabled={!b.available}
-                              data-lens
-                              title={b.tagline}
-                              className={`biome-card ${active ? "is-active" : ""} ${b.available ? "" : "is-soon"}`}
-                              onClick={() => b.available && setBiome(id)}
-                            >
-                              <span className="biome-card__swatch" style={{ background: `linear-gradient(135deg, ${b.swatch[0]}, ${b.swatch[1]})` }} aria-hidden />
-                              <span className="flex flex-col items-start min-w-0">
-                                <span className="text-[12px] font-medium truncate">{b.name}</span>
-                                <span className="text-[10.5px] text-paper-40">{b.available ? (active ? "Growing here" : "Explore") : "Coming soon"}</span>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </LensGroup>
-                    </div>
-
-                    {(biome==="mountain"||biome==="redwood")&&<SeasonControl/>}
+                      <div className="flex justify-between items-center"><span className="eyebrow">Biome</span><span className="text-[11.5px] text-paper-80">{BIOMES[biome].name}</span></div>
+ <LensGroup className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Biome" radius={14}>
+ {BIOME_ORDER.map(id=><button key={id} type="button" className={"biome-card "+(biome===id?"is-active":"")} data-lens role="radio" aria-label={BIOMES[id].name} aria-checked={biome===id} title={BIOMES[id].name} onClick={()=>setBiome(id)}><HabitatIcon id={id}/></button>)}
+ </LensGroup>
+ </div>
+ {(biome==="mountain"||biome==="redwood")&&<SeasonControl/>}
                     <WildlifePicker />
 
-                    <div className="flex flex-col gap-2">
+                    {biome!=="kelp"&&(<div className="flex flex-col gap-2">
                       <span className="eyebrow">Weather</span>
                       <LensGroup className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Weather">
                         {(["auto", ...WEATHER_KINDS] as const).map((w) => (
@@ -346,9 +325,9 @@ export function SkyControl() {
                           </button>
                         ))}
                       </LensGroup>
-                    </div>
+                    </div>)}
 
-                    <div className="flex flex-col gap-2">
+                    {!tidal(biome)&&(<div className="flex flex-col gap-2">
                       <div className="flex items-baseline justify-between">
                         <span className="eyebrow">Northern lights</span>
                         <span className="text-[11px] text-paper-40">{aurora === "rare" ? "About 1 clear night in 6" : aurora === "always" ? "Clear nights" : "Hidden"}</span>
@@ -368,7 +347,7 @@ export function SkyControl() {
                           </button>
                         ))}
                       </LensGroup>
-                    </div>
+                    </div>)}
 
                     <label className="flex items-center justify-between gap-3 pt-3 border-t border-white/10 text-[11.5px] text-paper-60 cursor-pointer">
                       <span>

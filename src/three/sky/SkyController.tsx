@@ -32,6 +32,10 @@ import { WEATHER, autoWeather, emptyWeather, type WeatherKind, type WeatherParam
 /** A full day passes in two minutes of time-lapse. */
 const LAPSE_HOURS_PER_SECOND = 24 / 120;
 
+import {floraGlobals} from "../flora/floraMaterials"
+import {tidal} from "../biomes/level"
+import {moonAge} from "./celestial"
+import {coastalClock,reconcileTide} from "../biomes/tides"
 export function SkyController() {
   const cel = useRef<Celestial | null>(null);
   const current = useMemo<WeatherParams>(() => ({ ...WEATHER.fair }), []);
@@ -94,6 +98,12 @@ export function SkyController() {
     if (turn) hours = (((hours + turn) % 24) + 24) % 24;
 
     const clock = clockFromDate(now, hours);
+    const biome=useBiomeStore.getState().biome;
+    const sea=tidal(biome);
+    if(sea){
+     const elapsed=timeMode==="timelapse"?s.lapseOffset:hours-clockHours
+     clock.moonAge=moonAge(new Date(now.getTime()+elapsed*3600000))
+    }
     cel.current = celestial(clock, cel.current ?? undefined);
 
     // Weather: the forecast follows the (possibly accelerated) clock.
@@ -124,17 +134,33 @@ export function SkyController() {
     // out so a display gathers over a minute rather than switching on.
     const auroraTarget = auroraTonight(nightIndex(absHours), useWildlifeStore.getState().aurora);
     s.aurora += (auroraTarget - s.aurora) * (floraDebug.settle ? 1 : Math.min(1, dt * 0.25));
-    sky.aurora = s.aurora;
+    sky.aurora = sea ? 0 : s.aurora;
 
     // The biome's own air: redwood fog, sea haze.
     Object.assign(composed, current);
     composed.haze = Math.min(1, current.haze + BIOMES[useBiomeStore.getState().biome].haze);
+    if(!sea){
+     const {x:fall,y:ice,z:spring}=floraGlobals.uSeasons.value
+     composed.cover+= (1-composed.cover)*(.89*ice+.27*spring+.19*fall)
+     composed.heavy+=(1-composed.heavy)*.45*ice
+     composed.rain*=1-ice
+     composed.haze+=(1-composed.haze)*(.32*ice+.09*spring)
+     composed.wind+=.36*fall
+    }
     if (building || held > 0) {
       // …and under a clear sky: the weather arrives with the visitor's hour.
       const own = grown * (1 - held);
       for (const k of Object.keys(composed) as (keyof WeatherParams)[]) composed[k] = WEATHER.clear[k] + (composed[k] - WEATHER.clear[k]) * own;
     }
     composeSky(cel.current, composed);
+    coastalClock.tide=reconcileTide(clock.solarHours,sky.moonPhase)
+    if(biome==="mangrove"){
+      const warmth=Math.exp(-Math.pow((sky.sunDir.y-.04)/.17,2))*(1-.65*composed.heavy)
+      sky.horizon.r+=.28*warmth
+      sky.horizon.g*=1-.32*warmth
+      sky.zenith.r+=.087*warmth
+      sky.zenith.b+=.1*warmth
+    }
     syncSkyUniforms();
 
     // UI readout, a few times a second.

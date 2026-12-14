@@ -483,6 +483,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
   uniform sampler2D uAtlas;
+  uniform vec3 uSeasons;
   uniform vec2 uAtlasSize;
   uniform vec2 uLod;
   uniform vec3 uShadeAmbient;
@@ -538,6 +539,9 @@ const IMPOSTOR_FRAG = /* glsl */ `
     float rimLight = smoothstep(0.33, 0.95, dot(p, p)) * direct * crown;
     col += c.rgb * uShadeDirect * vec3(1.1, 0.78, 0.37) * rimLight;
     col += scatter * (uShadeAmbient + 0.42 * uShadeDirect);
+    float frost=smoothstep(.21,.87,vCell.y+.12*sin(29.*vCell.x));
+    vec3 ice=(vec3(.45,.54,.69)*uShadeAmbient+vec3(.72,.79,.88)*uShadeDirect*direct)*(.65+.35*smoothstep(.04,.35,c.g));
+    col=mix(col,ice,uSeasons.y*(.27+.61*frost));
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
