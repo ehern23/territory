@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import * as T from "three";
+import { useLiveUniforms } from "../useLiveUniforms";
 import { createRng } from "@/lib/random";
 import { floraGlobals } from "../flora/floraMaterials";
 import { skyUniforms } from "../sky/skyState";
@@ -20,6 +21,7 @@ export function SeasonDrift() {
     () => ({ tm: floraGlobals.uTime, weights: floraGlobals.uSeasons, night: skyUniforms.uNight }),
     [],
   );
+  const materialArgs = useLiveUniforms(uniforms);
   return (
     <points frustumCulled={false} raycast={() => undefined}>
       <bufferGeometry>
@@ -28,7 +30,7 @@ export function SeasonDrift() {
       <shaderMaterial
         transparent
         depthWrite={false}
-        uniforms={uniforms}
+        args={materialArgs}
         vertexShader={`
  uniform float tm,night;
  uniform vec3 weights;

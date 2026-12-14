@@ -1,4 +1,5 @@
 import * as T from "three";
+import { useLiveUniforms } from "../useLiveUniforms";
 import { useMemo } from "react";
 import { createRng } from "@/lib/random";
 import { floraGlobals } from "../flora/floraMaterials";
@@ -15,6 +16,7 @@ export function Plankton() {
     );
   }, [lite]);
   const uniforms = useMemo(() => ({ tm: floraGlobals.uTime, night: skyUniforms.uNight }), []);
+  const materialArgs = useLiveUniforms(uniforms);
   return (
     <points frustumCulled={false} raycast={() => undefined}>
       <bufferGeometry>
@@ -24,7 +26,7 @@ export function Plankton() {
         transparent
         blending={T.AdditiveBlending}
         depthWrite={false}
-        uniforms={uniforms}
+        args={materialArgs}
         vertexShader={`
  uniform float tm,night;
  varying vec3 hue; varying float alpha;

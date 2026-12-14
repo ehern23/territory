@@ -1,5 +1,6 @@
 "use client";
 import * as T from "three";
+import { useLiveUniforms } from "../useLiveUniforms";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { createRng } from "@/lib/random";
@@ -210,12 +211,13 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
     uniforms.night.value = sky.night;
   });
   useEffect(() => () => uniforms.shade.value.dispose(), [uniforms]);
+  const materialArgs = useLiveUniforms(uniforms);
   return (
     <>
       {!kelp && <Channel shade={uniforms.shade.value} />}
       <mesh position-y={kelp ? 0 : -6} geometry={geometry} raycast={() => undefined}>
         <shaderMaterial
-          uniforms={uniforms}
+          args={materialArgs}
           vertexShader={`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`}
           fragmentShader={`
  varying vec3 p;uniform sampler2D shade,fb;uniform vec3 light,horizon,sun;uniform float night,tm;

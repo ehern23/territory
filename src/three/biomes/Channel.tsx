@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import * as T from "three";
+import { useLiveUniforms } from "../useLiveUniforms";
 import { useFrame } from "@react-three/fiber";
 import { getFbmTexture } from "../world/noiseTexture";
 import { floraGlobals } from "../flora/floraMaterials";
@@ -35,11 +36,12 @@ export function Channel({ shade }: { shade: T.Texture }) {
   useFrame(() => {
     uniforms.tide.value = coastalClock.tide;
   });
+  const materialArgs = useLiveUniforms(uniforms);
   return (
     <mesh rotation-x={-Math.PI / 2} renderOrder={2} raycast={() => undefined}>
       <planeGeometry args={[16000, 16000]} />
       <shaderMaterial
-        uniforms={uniforms}
+        args={materialArgs}
         transparent
         depthWrite={false}
         side={T.DoubleSide}
