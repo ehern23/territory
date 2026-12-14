@@ -22,7 +22,10 @@ const cases = [
   ["Winter", "time=11&season=winter"],
   ["Redwoods", "time=10&biome=redwood"],
   ["Kelp", "time=11&biome=kelp"],
-  ["Mangroves", "time=16&biome=mangrove"],
+  ["Kelp at sunset", "time=17.35&biome=kelp"],
+  ["Kelp at night", "time=23&biome=kelp&aurora=always"],
+  ["Mangroves", "time=17.35&biome=mangrove"],
+  ["Mangroves at night", "time=23&biome=mangrove&aurora=always"],
   ["Aurora", "time=23&aurora=always"],
   ["Phone", "time=11"],
   ["Reduced motion", "time=11&genesis=full"],
@@ -31,7 +34,77 @@ const results = [];
 let html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Territory · Field review</title>
 <style>body{background:#101916;color:#f2f2e4;font:16px/1.5 system-ui;max-width:1200px;margin:6vw auto;padding:0 4vw}h1,h2{font:normal clamp(2em,5vw,4.4em) Georgia;margin:.2em 0}h2{font-size:2em}p{color:#c8d4cb;max-width:72ch}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px}article{background:#172420;border-radius:20px;overflow:hidden}article:first-child{grid-column:1/-1}img{width:100%;display:block;max-height:630px;object-fit:contain}section{padding:20px}small,a{color:#dadfb3;letter-spacing:.05em}a{text-underline-offset:4px}summary{cursor:pointer;padding:12px 20px}</style>
 <small>TERRITORY &nbsp; / &nbsp; LOCAL REVIEW</small><h1>One book, four habitats</h1><p>Each image opens a local sample. Frame intervals cover a short settled Chrome run. The phone view uses touch emulation. Visual differences include animation and are prompts for review.</p><main>`;
-async function capture(label, query, port) {
+// Exercise one continuous session. A correct first render alone won't catch
+// a stale weather menu, selection or label overlay after a biome change.
+async function controls(p, errors) {
+  p.setDefaultTimeout(10000);
+  await p
+    .getByRole("button", { name: /Change time and weather/i })
+    .first()
+    .click();
+  await p.waitForTimeout(700);
+  if (await p.locator(".tree-label").evaluateAll((nodes) => nodes.some((n) => getComputedStyle(n).opacity > 0.01)))
+    errors.push("Account label visible through sky controls");
+  const slider = p.getByRole("slider", { name: "Season", exact: true });
+  await slider.fill("2.45");
+  if ((await slider.getAttribute("aria-valuetext")) !== "Autumn to Winter") errors.push("Intermediate season missing");
+  await slider.press("End");
+  await slider.press("ArrowLeft");
+  if ((await slider.inputValue()) !== "2") errors.push("Season keyboard stop missed");
+  for (const name of ["Mangrove", "Kelp forest", "Redwood grove", "Mountain forest"]) {
+    const radio = p.getByRole("radio", { name, exact: true });
+    await radio.click();
+    await p.waitForTimeout(650);
+    const land = name === "Redwood grove" || name === "Mountain forest";
+    const hasGroup = async (label) => p.getByRole("radiogroup", { name: label, exact: true }).isVisible();
+    if (
+      (await radio.getAttribute("aria-checked")) !== "true" ||
+      (await hasGroup("Northern lights")) !== land ||
+      (await hasGroup("Weather")) !== (name !== "Kelp forest") ||
+      (await slider.isVisible()) !== land
+    )
+      errors.push("Incorrect controls in " + name);
+  }
+  if ((await slider.inputValue()) !== "2") errors.push("Lost season after leaving water");
+  await p.keyboard.press("Escape");
+}
+
+// Look for broad horizontal discontinuities and a white solar disc over kelp.
+// Sample the scene without HUD text and measure activity in a second frame.
+// These catch gross regressions. The gallery still needs a human visual pass.
+async function inspectWater(p, kelp, metric, errors) {
+  await p.keyboard.press("h");
+  await p.waitForTimeout(950);
+  const frame = async () =>
+    sharp(await p.screenshot())
+      .resize(640, 360, { fit: "fill" })
+      .greyscale()
+      .raw()
+      .toBuffer();
+  const a = await frame();
+  await p.waitForTimeout(900);
+  const b = await frame();
+  let seam = 0,
+    whites = 0,
+    motion = 0;
+  for (let y = 2; y < 150; y++) {
+    let line = 0;
+    for (let x = 0; x < 640; x++) {
+      const i = y * 640 + x;
+      if (Math.abs(a[i] - a[i - 1280]) > 12) line++;
+      if (a[i] > 225) whites++;
+    }
+    seam = Math.max(seam, line);
+  }
+  for (let i = 190 * 640; i < a.length; i++) motion += Math.abs(a[i] - b[i]);
+  metric.horizonEdge = +(seam / 640).toFixed(3);
+  metric.waterChange = +(motion / (170 * 640)).toFixed(3);
+  if (seam > 512) errors.push("Hard horizontal edge across the sky");
+  if (kelp && whites > 220) errors.push("Unexpected bright light above the kelp");
+  if (metric.waterChange < 0.15) errors.push("Coastal view appears static");
+}
+
+async function capture(label, query, port, compareOnly = false) {
   const root = "http://127.0.0.1:" + port + "/",
     phone = label === "Phone",
     reduce = label === "Reduced motion";
@@ -89,6 +162,10 @@ async function capture(label, query, port) {
       errors.push("Scene or layout check failed");
     if (!Number.isFinite(metric.p95) || metric.p95 > Number(process.env.REVIEW_P95_MS || 50))
       errors.push("Frame interval above budget");
+    if (!compareOnly) {
+      if (label === "Valley") await controls(p, errors);
+      if (/biome=(kelp|mangrove)/.test(query)) await inspectWater(p, query.includes("biome=kelp"), metric, errors);
+    }
     return { url, metric, shot, pixels, errors };
   } finally {
     await p.close();
@@ -98,7 +175,7 @@ const picture = (img) => '<img alt="Territory scene" src="data:image/jpeg;base64
 try {
   for (const [label, query] of cases) {
     try {
-      const previous = base && label === "Valley" ? await capture(label, query, base) : null;
+      const previous = base && label === "Valley" ? await capture(label, query, base, true) : null;
       const { url, metric, shot, pixels, errors } = await capture(label, query, port);
       const change = previous
         ? Math.sqrt(pixels.reduce((sum, x, i) => sum + (x - previous.pixels[i]) ** 2, 0) / pixels.length)
