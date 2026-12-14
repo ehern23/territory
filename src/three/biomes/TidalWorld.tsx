@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { createRng } from "@/lib/random";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
+import { skin, swimmer } from "../wildlife/coastModels";
 import { Flock } from "../wildlife/flyers";
 import { setWildTrunks } from "../world/treeIndex";
 import { sky } from "../sky/skyState";
@@ -14,7 +15,10 @@ import { buildTreeGeometries } from "../flora/treeMeshes";
 import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { generateTree } from "../flora/generateTree";
 import { limbs } from "./biomes";
-import { fronds, garden, stilts } from "./garden";
+import { useTexture } from "@react-three/drei";
+import { BARK_TEX } from "../flora/barkMaps";
+import { fronds, garden, stilts, propRoots } from "./garden";
+import { Plankton } from "./Plankton";
 import { Channel } from "./Channel";
 import { shelf } from "./level";
 import type { TreeVisualState } from "../flora/AccountTree";
@@ -67,10 +71,20 @@ export function Landmark({
   seed: number;
   state: React.MutableRefObject<TreeVisualState>;
 }) {
-  const geometry = useMemo(() => (kelp ? fronds(seed, 24, 46) : stilts(seed)), [kelp, seed]);
+  const bark = useTexture(BARK_TEX);
+  const geometry = useMemo(() => (kelp ? fronds(seed, 24, 46) : propRoots(seed)), [kelp, seed]);
   const material = useMemo(
-    () => (kelp ? leaves() : new T.MeshStandardMaterial({ color: "#635041", side: T.DoubleSide })),
-    [kelp],
+    () =>
+      kelp
+        ? leaves()
+        : new T.MeshStandardMaterial({
+            color: "#debf97",
+            map: bark.map,
+            normalMap: bark.normalMap,
+            roughness: 0.82,
+            side: T.DoubleSide,
+          }),
+    [kelp, bark],
   );
   useFrame(() => {
     const s = state.current;
@@ -125,6 +139,17 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
           scatter(g.foliage, leaf, patch, 30),
         );
       }
+    }
+    if (kelp) {
+      // Hummocks at the holdfasts, with the sand channels left clear.
+      const rock = new T.IcosahedronGeometry(1, 1),
+        p = rock.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const k = 1 + 0.18 * Math.sin(7 * p.getX(i) + 9 * p.getY(i) + 4 * p.getZ(i));
+        p.setXYZ(i, p.getX(i) * 0.12 * k, p.getY(i) * 0.056 * k, p.getZ(i) * 0.087 * k);
+      }
+      rock.computeVertexNormals();
+      list.push(scatter(rock, new T.MeshLambertMaterial({ color: "#3f5241" }), plants, 1));
     }
     return list;
   }, [plants, kelp]);
@@ -236,27 +261,9 @@ function Shoals({ count }: { count: number }) {
   const o = useMemo(() => new T.Object3D(), []),
     a = useMemo(() => new T.Vector3(), []);
   const fish = useMemo(() => {
-    const g = new T.SphereGeometry(1, 12, 7).scale(2.6, 0.85, 0.48),
-      p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      if (x < -1.64) {
-        p.setY(i, p.getY(i) * (x < -2.18 ? 2.9 : 0.39));
-        p.setZ(i, p.getZ(i) * 0.25);
-      }
-    }
-    g.computeVertexNormals();
-    const m = new T.MeshStandardMaterial({ color: "#91c9cd", metalness: 0.33, roughness: 0.27 });
-    m.onBeforeCompile = (s) => {
-      s.uniforms.clockTime = floraGlobals.uTime;
-      s.vertexShader =
-        "uniform float clockTime;\n" +
-        s.vertexShader.replace(
-          "#include <begin_vertex>",
-          `
- vec3 transformed=position;transformed.z+=.42*smoothstep(.1,2.6,-position.x)*sin(clockTime*6.+position.x*1.6+instanceMatrix[3].y);`,
-        );
-    };
+    const g = swimmer(false);
+    const m = skin("fish");
+    m.color.set("#e4b66b");
     return { g, m };
   }, []);
   useFrame(({ camera }, dt) => {
@@ -276,7 +283,7 @@ function Shoals({ count }: { count: number }) {
       a.setLength(Math.max(0, 38 - a.length()));
       avoid.lerp(a, 1 - Math.exp(-dt * 4));
       o.position.add(avoid);
-      o.rotation.y = -phase - Math.PI / 2 + 0.14 * Math.sin(i + t * 2);
+      o.rotation.y = -phase + 0.14 * Math.sin(i + t * 2);
       o.scale.setScalar(scale);
       o.updateMatrix();
       m.setMatrixAt(i, o.matrix);
@@ -292,6 +299,7 @@ export function TidalWorld({ kelp }: { kelp: boolean }) {
   const plants = useMemo(() => garden(kelp).filter((_, i) => !lite || i % 2 === 0), [kelp, lite]);
   return (
     <>
+      {kelp && <Plankton />}
       <Bed kelp={kelp} plants={plants} />
       <Banks kelp={kelp} plants={plants} />
       {abundance > 0 &&

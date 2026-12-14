@@ -17,6 +17,7 @@ import { GroundCover } from "./world/GroundCover";
 import { Stream } from "./world/Stream";
 import { Rocks } from "./world/Rocks";
 import { WildForest } from "./world/WildForest";
+import {Feeding} from "./wildlife/Feeding";
 import { Wildlife } from "./wildlife/Wildlife";
 import { Messenger } from "./falcon/Messenger";
 import { Effects } from "./world/Effects";
@@ -228,6 +229,7 @@ export function Scene() {
           </GenesisLayer>
         )}
         {biome!=="kelp" && !OFF.has("weather") && <Precipitation />}
+        {!OFF.has("wildlife") && <Feeding/>}
         <Milestones />
         <FirstFrames />
         <CameraDirector />

@@ -3,7 +3,7 @@ import * as T from "three";
 import { useFrame } from "@react-three/fiber";
 import { getFbmTexture } from "../world/noiseTexture";
 import { floraGlobals } from "../flora/floraMaterials";
-import { sky, skyUniforms } from "../sky/skyState";
+import { skyUniforms } from "../sky/skyState";
 import { coastalClock } from "./tides";
 import { SKY_GRADIENT_GLSL } from "../sky/skyGlsl";
 import { COAST_GLSL } from "./coastGlsl";

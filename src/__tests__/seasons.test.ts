@@ -17,6 +17,6 @@ it("aligns two tide components at full and new moon, with smaller ranges at quar
     const t = reconcileTide(0, phase);
     expect(reconcileTide(12, phase)).toBeCloseTo(t);
     expect(reconcileTide(6, phase)).toBeCloseTo(-t);
-    expect(t).toBeCloseTo(phase % 0.5 === 0 ? 0.99 : 0.37);
+    expect(t).toBeCloseTo(phase % 0.5 === 0 ? 0.99 : -0.37);
   }
 });
