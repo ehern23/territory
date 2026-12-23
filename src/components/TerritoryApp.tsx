@@ -33,9 +33,10 @@ import { Day, DayPill } from "./guide/Day";
 import { guided, useGuided } from "@/store/useGuideStore";
 
 import { prepareWorld } from "@/three/world/prepare";
+import { loadScans } from "@/three/scans";
 
 const Scene = dynamic(async () => {
-  const [scene] = await Promise.all([import("@/three/Scene"), prepareWorld()]);
+  const [scene] = await Promise.all([import("@/three/Scene"), prepareWorld(), loadScans()]);
   return scene.Scene;
 }, { ssr: false });
 

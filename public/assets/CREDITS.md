@@ -1,24 +1,30 @@
 # Assets and attribution
 
-Almost everything you see in Territory is generated at runtime:
+Shapes and movement in Territory are generated at runtime; the surfaces they wear are photographs.
 
 | Element | Source |
 | --- | --- |
-| Account trees and wild forest | Procedural (`src/three/flora/generateTree.ts`, `generateConifer.ts`) |
-| Leaf clusters, needles, grass, ferns and wildflowers | Procedurally painted atlases (`foliageAtlas.ts`, `world/atlases.ts`) |
-| Terrain, mountains, stream, rocks and logs | Procedural geometry and shaders (`layout.ts`, `world/`) |
-| Wildlife | Procedural geometry (`src/three/wildlife/`) |
-| Sky, clouds and sun | Procedural shaders (`Atmosphere.tsx`) |
-| Opportunity fruit | Procedural geometry and shader |
+| Account trees and wild forest | Procedural shape (`src/three/flora/generateTree.ts`, `generateConifer.ts`), scanned bark and leaves |
+| Terrain, mountains, streams, kelp, mangrove roots | Procedural geometry and shaders (`layout.ts`, `world/`, `biomes/`), scanned ground, cliff, sand and mud |
+| Boulders, stumps, fallen trunks | Photo-scanned models, simplified |
+| Wildflowers, wildlife, sky, clouds, fruit | Procedural |
 
-Three locally hosted texture sets come from [Poly Haven](https://polyhaven.com). License for each: **CC0 1.0 Universal** (public domain dedication). Credit is not required; it is recorded here for provenance. Runtime code never hotlinks third-party hosts.
+If the scans can't be loaded the app paints its own simpler surfaces instead (`?noscans` shows this).
 
-| Asset | Poly Haven ID | Use | Files |
-| --- | --- | --- | --- |
-| Bark PBR | [`bark_brown_02`](https://polyhaven.com/a/bark_brown_02) | Bark detail on every trunk and limb (as luminance over a tuned base colour) | `textures/bark/{diff,nor,arm}.jpg` |
-| Forest floor PBR | [`forest_leaves_03`](https://polyhaven.com/a/forest_leaves_03) | Ground micro-detail under the terrain colour field | `textures/forest_floor/{diff,nor}.jpg` |
-| Outdoor HDRI | [`noon_grass`](https://polyhaven.com/a/noon_grass) | Image-based fill light only (never the visible sky) | `hdri/noon_grass_1k.hdr` |
+Everything below is **CC0 1.0 Universal** (public domain dedication). Credit is not required; it is recorded here for provenance. Runtime code never hotlinks third-party hosts.
+
+| Use | Source and ID | Files |
+| --- | --- | --- |
+| Bark: broadleaf, redwood, pine, pale | Poly Haven [`bark_willow_02`](https://polyhaven.com/a/bark_willow_02), [`metasequoia_bark`](https://polyhaven.com/a/metasequoia_bark), [`pine_bark`](https://polyhaven.com/a/pine_bark), [`japanese_sycamore`](https://polyhaven.com/a/japanese_sycamore) | `scans/bark-*.webp` |
+| Ground: litter, moss, turf, river stone, cliff, sand, mud | Poly Haven [`forest_leaves_03`](https://polyhaven.com/a/forest_leaves_03), [`brown_mud_leaves_01`](https://polyhaven.com/a/brown_mud_leaves_01), [`forrest_ground_01`](https://polyhaven.com/a/forrest_ground_01), [`ganges_river_pebbles`](https://polyhaven.com/a/ganges_river_pebbles), [`marble_cliff_05`](https://polyhaven.com/a/marble_cliff_05), [`coast_sand_01`](https://polyhaven.com/a/coast_sand_01), [`mud_forest`](https://polyhaven.com/a/mud_forest) | `scans/ground-*.webp` |
+| Broadleaf canopy | ambientCG [LeafSet014](https://ambientcg.com/view?id=LeafSet014), [LeafSet016](https://ambientcg.com/view?id=LeafSet016), [LeafSet024](https://ambientcg.com/view?id=LeafSet024) | `scans/leaf-broad*.webp` |
+| Mangrove, willow and shrub leaves | ambientCG [LeafSet022](https://ambientcg.com/view?id=LeafSet022) | `scans/leaf-laurel*.webp` |
+| Conifer needles | ambientCG [LeafSet019](https://ambientcg.com/view?id=LeafSet019) | `scans/leaf-needle*.webp` |
+| Fronds | ambientCG [Leaf003](https://ambientcg.com/view?id=Leaf003) | `scans/leaf-fern*.webp` |
+| Grass | Poly Haven [`grass_bermuda_01`](https://polyhaven.com/a/grass_bermuda_01) | `scans/leaf-grass*.webp` |
+| Boulders, stump, fallen trunk | Poly Haven [`rock_moss_set_01`](https://polyhaven.com/a/rock_moss_set_01), [`tree_stump_01`](https://polyhaven.com/a/tree_stump_01), [`dead_tree_trunk_02`](https://polyhaven.com/a/dead_tree_trunk_02) | `scans/props.glb` |
+| Image-based fill light only (never the visible sky) | Poly Haven [`noon_grass`](https://polyhaven.com/a/noon_grass) | `hdri/noon_grass_1k.hdr` |
 
 Typeface: [Geist and Geist Mono](https://vercel.com/font) (SIL Open Font License 1.1), served locally via the `geist` package.
 
-Re-fetch with `node scripts/fetch-polyhaven.mjs` (Poly Haven requires a User-Agent header).
+Rebuild with `python3 scripts/build-scans.py` (surfaces and leaves), `node scripts/build-props.mjs` (models) and `node scripts/fetch-polyhaven.mjs` (the HDRI). The results are committed, so a normal build needs none of them.
