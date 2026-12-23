@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { airLight } from "@/three/world/airLight";
+import { AIR_SCALE, AirPass, airSize } from "@/three/world/airPass";
 import { inGap } from "@/three/world/WildForest";
 import { BIOMES } from "@/three/biomes/biomes";
 import { buildFoliageGeometry } from "@/three/flora/treeMeshes";
@@ -37,6 +38,48 @@ describe("light in the forest air", () => {
   it("loses the beams under cloud, while rain brings mist", () => {
     expect(at(14, true, { dim: 1, heavy: 1 }).beam).toBeLessThan(at(14).beam * 0.2);
     expect(at(50, true, { rain: 1 }).pool).toBeGreaterThan(at(50).pool);
+  });
+});
+
+describe("the half-size air pass", () => {
+  const shared = ["uCamWorld", "uCamPos", "uTan", "uMistColor", "uLightDir", "uWater", "uTime", "uNoise"];
+  const make = () => new AirPass(new Map(shared.map((k) => [k, new THREE.Uniform(null)])));
+  const renderer = () => {
+    const calls: string[] = [];
+    return { calls, gl: { setRenderTarget: () => calls.push("target"), render: () => calls.push("draw") } as unknown as THREE.WebGLRenderer };
+  };
+
+  it("covers every pixel of the frame, odd sizes included", () => {
+    for (const [w, h] of [[2329, 1388], [1683, 1003], [360, 740], [1, 1]]) {
+      const [aw, ah] = airSize(w, h);
+      expect(aw * AIR_SCALE).toBeGreaterThanOrEqual(w);
+      expect(ah * AIR_SCALE).toBeGreaterThanOrEqual(h);
+      expect((aw - 1) * AIR_SCALE).toBeLessThan(w);
+      expect((ah - 1) * AIR_SCALE).toBeLessThan(h);
+    }
+  });
+
+  it("draws nothing when the air is empty or there is no depth to walk to", () => {
+    const pass = make();
+    const { calls, gl } = renderer();
+    pass.uniforms.uDepth.value = new THREE.Texture();
+    expect(pass.render(gl)).toBe(false);
+    pass.uniforms.uDepth.value = null;
+    pass.uniforms.uBeam.value = 0.5;
+    expect(pass.render(gl)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("walks for beams alone or for mist alone", () => {
+    const pass = make();
+    pass.uniforms.uDepth.value = new THREE.Texture();
+    for (const [beam, pool] of [[0.5, 0], [0, 0.002]]) {
+      pass.uniforms.uBeam.value = beam;
+      pass.uniforms.uPool.value = pool;
+      const { calls, gl } = renderer();
+      expect(pass.render(gl)).toBe(true);
+      expect(calls).toEqual(["target", "draw"]);
+    }
   });
 });
 
