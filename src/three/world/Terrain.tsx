@@ -480,7 +480,7 @@ export function Terrain() {
                 }
                 lavaAmt = clamp(lavaAmt, 0.0, 1.6);
                 col = mix(col, vec3(0.07, 0.06, 0.06), clamp(lavaAmt * 1.5, 0.0, 1.0) * 0.8);
-                totalEmissiveRadiance += mix(vec3(1.0, 0.06, 0.003), vec3(1.0, 0.43, 0.055), smoothstep(0.32, 1.35, lavaAmt)) * lavaAmt * (1.8 + 1.8 * lavaAmt);
+                totalEmissiveRadiance += mix(vec3(1.0, 0.17, 0.0), vec3(1.0, 0.6, 0.03), smoothstep(0.32, 1.35, lavaAmt)) * lavaAmt * (1.8 + 1.8 * lavaAmt);
               }
             }
 
