@@ -11,6 +11,9 @@ import { SKY_GRADIENT_GLSL } from "../sky/skyGlsl";
 import { sky, skyUniforms } from "../sky/skyState";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
 import { genesisUniforms } from "../genesis/genesisState";
+import { CANOPY_GLSL, canopyUniforms, getGroundMap } from "./canopyMap";
+import { MAP_HALF } from "../layout";
+import { readSunShadow, sunShadow } from "./sunShadow";
 
 /**
  * The air between the camera and the forest, as one screen pass over the
@@ -47,6 +50,70 @@ uniform float uCloudCover;
 uniform float uNight;
 uniform float uTime;
 uniform sampler2D uNoise;
+uniform sampler2D uGround;
+uniform vec3 uBeamColor;
+uniform float uBeam;
+uniform float uPool;
+uniform float uSunPower;
+#define AIR_STEPS 20
+${CANOPY_GLSL}
+
+float groundAt(vec2 xz) { return textureLod(uGround, xz / ${(2 * MAP_HALF).toFixed(1)} + 0.5, 0.0).r; }
+
+uniform highp sampler2DShadow uSunShadow;
+uniform mat4 uSunMatrix;
+
+/** How much sun reaches a point in the air. Near the camera the sun's own shadow map knows; past it, open sky between crowns. */
+float sunReaches(vec3 p, float h) {
+  vec3 q = (uSunMatrix * vec4(p, 1.0)).xyz;
+  vec3 e = abs(q - 0.5);
+  float inside = 1.0 - smoothstep(0.42, 0.495, max(e.x, max(e.y, e.z)));
+  float far = 1.0 - 0.85 * canopyShade(p.xz + normalize(uLightDir).xz * 14.0, 1.5) * (1.0 - smoothstep(18.0, 60.0, h));
+  return inside > 0.0 ? mix(far, texture(uSunShadow, q), inside) : far;
+}
+
+/** Mist stands only this high over the ground, so only this much of a ray is worth walking. */
+#define AIR_TOP 85.0
+#define AIR_FAR 760.0
+
+/**
+ * Light in the air under the trees. Walk the ray and add what the mist at
+ * each step scatters to the eye: bright where the sun finds a way between the
+ * trunks, dim where it doesn't.
+ */
+vec3 forestAir(vec3 col, vec3 dir, float dist) {
+  float here = groundAt(uCamPos.xz);
+  float top = here + AIR_TOP;
+  float s0 = 0.0;
+  float s1 = min(dist, AIR_FAR);
+  if (uCamPos.y > top) { if (dir.y >= 0.0) return col; s0 = (uCamPos.y - top) / -dir.y; s1 = min(dist, s0 + AIR_FAR); }
+  else if (dir.y > 0.0) s1 = min(s1, (top - uCamPos.y) / dir.y);
+  if (s1 <= s0) return col;
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float cosT = dot(dir, normalize(uLightDir));
+  // Mist throws light forward, so beams blaze toward the sun and fade away from it.
+  float phase = 0.10 + 0.55 * pow(max(0.0, 0.5 + 0.5 * cosT), 4.0) + 1.1 * pow(max(cosT, 0.0), 18.0);
+  float through = 1.0;
+  vec3 glow = vec3(0.0);
+  float span = s1 - s0;
+  float bend = uCamPos.y > top ? 1.0 : 1.7;
+  float prev = 0.0;
+  for (int i = 0; i < AIR_STEPS; i++) {
+    float next = span * pow(float(i + 1) / float(AIR_STEPS), bend);
+    float ds = next - prev;
+    vec3 p = uCamPos + dir * (s0 + prev + ds * jitter);
+    prev = next;
+    float h = max(p.y - groundAt(p.xz), 0.0);
+    float n = textureLod(uNoise, p.xz * 0.0019 + vec2(uTime * 0.0011, h * 0.0024), 0.0).r;
+    float fade = 1.0 - smoothstep(0.55, 1.0, (prev) / AIR_FAR);
+    float rho = (uPool * exp(-h / 13.0) * smoothstep(0.32, 0.72, n) + uBeam * 0.0011 * exp(-h / 48.0)) * fade;
+    float a = 1.0 - exp(-rho * ds);
+    float shade = canopyShade(p.xz, 2.0) * (1.0 - smoothstep(12.0, 50.0, h));
+    glow += through * a * (uBeamColor * vec3(1.12, 0.96, 0.74) * uSunPower * phase * sunReaches(p, h) + uMistColor * mix(0.4, 0.1, shade));
+    through *= 1.0 - a;
+  }
+  return col * through + glow;
+}
 
 ${SKY_GRADIENT_GLSL}
 ${COAST_GLSL}
@@ -57,13 +124,15 @@ ${COAST_GLSL}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   // The sky dome paints its own air.
-  if (depth >= 0.9999995 && uWater < .001) { outputColor = vec4(inputColor.rgb, 1.0); return; }
+  bool open = depth >= 0.9999995 && uWater < .001;
+  if (open && uBeam < 0.001 && uPool < 0.0001) { outputColor = vec4(inputColor.rgb, 1.0); return; }
   float viewZ = getViewZ(depth);
   vec3 vp = vec3((uv * 2.0 - 1.0) * uTan * -viewZ, viewZ);
   float dist = length(vp);
   vec3 dir = normalize((uCamWorld * vec4(vp, 0.0)).xyz);
   vec3 wp = uCamPos + dir * dist;
   vec3 col = inputColor.rgb;
+  if (open) { outputColor = vec4(uCoast > .5 ? col : forestAir(col, dir, 1.0e5), 1.0); return; }
 
   if(uWater>.001){
     float loft=smoothstep(-.63,.5,dir.y);
@@ -152,6 +221,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     col = mix(col, mistCol, mist);
   }
 
+  if (uBeam > 0.001 || uPool > 0.0001) col = forestAir(col, dir, dist);
+
   // Alpha-to-coverage leaves fractional alpha along leaf edges; every later
   // effect blends by it, which drew a pale hairline around each leaf.
   // Night vision: by moonlight the eye loses colour and what is left leans
@@ -192,8 +263,22 @@ class AerialEffect extends Effect {
         ["uNight", skyUniforms.uNight as THREE.Uniform],
         ["uTime", floraGlobals.uTime as THREE.Uniform],
         ["uNoise", new THREE.Uniform(getFbmTexture())],
+        ["uCanopy", canopyUniforms.uCanopy as THREE.Uniform],
+        ["uCanopyGrown", canopyUniforms.uCanopyGrown as THREE.Uniform],
+        ["uGround", new THREE.Uniform(getGroundMap())],
+        ["uBeamColor", new THREE.Uniform(sky.lightColor)],
+        ["uBeam", new THREE.Uniform(0)],
+        ["uSunPower", new THREE.Uniform(0)],
+        ["uSunShadow", sunShadow.map as THREE.Uniform],
+        ["uSunMatrix", sunShadow.matrix as THREE.Uniform],
+        ["uPool", new THREE.Uniform(0)],
       ]),
     });
+  }
+
+  /** Runs after the scene pass, once this frame's shadow map exists. */
+  update() {
+    readSunShadow();
   }
 }
 
@@ -213,6 +298,10 @@ export function Aerial() {
     u.get("uHaze")!.value = sky.haze * air;
     u.get("uMist")!.value = sky.mist * air;
     u.get("uCloudShadow")!.value = sky.cloudShadow * air;
+    const dbg = (window as unknown as { __beam?: [number, number] }).__beam;
+    u.get("uBeam")!.value = (dbg?.[0] ?? 1) * air;
+    u.get("uSunPower")!.value = sky.lightIntensity * 0.42;
+    u.get("uPool")!.value = (dbg?.[1] ?? 0.006) * air;
   });
   return <primitive object={effect} dispose={null} />;
 }

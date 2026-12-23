@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { sunShadow } from "./sunShadow";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Environment } from "@react-three/drei";
@@ -51,7 +52,9 @@ function KeyLight() {
     const l = light.current;
     if (!l) return;
     scene.add(l.target);
+    sunShadow.light = l;
     return () => {
+      if (sunShadow.light === l) sunShadow.light = null;
       scene.remove(l.target);
     };
   }, [scene]);
