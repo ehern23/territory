@@ -2,17 +2,19 @@
 
 import { useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
-import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, ToneMapping, Vignette } from "@react-three/postprocessing";
+import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { EffectPass, FXAAEffect, ToneMappingMode } from "postprocessing";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { Aerial } from "./AerialEffect";
+import { Grade } from "./GradeEffect";
 import { GenesisVeil } from "../genesis/GenesisVeil";
 
 /**
  * The air first (see AerialEffect), then a restrained grade: a soft bloom
- * lets the sun, the water and ripe fruit breathe, and filmic tone mapping
- * keeps highlights soft. Touch devices skip MSAA to protect frame rate and
- * smooth edges with FXAA instead.
+ * lets the sun, the water and ripe fruit breathe, and AgX tone mapping rolls
+ * highlights off and holds detail in the shade the way film does. (ACES, used
+ * before, crushed the floor under trees to black and pushed greens to neon.) Touch devices skip
+ * MSAA to protect frame rate and smooth edges with FXAA instead.
  *
  * There is no screen-space ambient occlusion. Measured on a 2x display it was
  * a third of the frame, and over dense foliage it mostly added murk; crowns
@@ -24,9 +26,8 @@ export function Effects() {
     <EffectComposer multisampling={isTouch ? 0 : 4} enableNormalPass={false}>
       <Aerial />
       <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={0.4} mipmapBlur />
-      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      <HueSaturation saturation={-0.06} />
-      <BrightnessContrast brightness={0} contrast={0.04} />
+      <ToneMapping mode={ToneMappingMode.AGX} />
+      <Grade />
       <Vignette offset={0.3} darkness={0.36} />
       <GenesisVeil />
       {isTouch ? <Antialias /> : <></>}

@@ -70,11 +70,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     float veil=smoothstep(90.,1650.,dist);
     vec3 ocean=mix(vec3(.003,.04,.06),vec3(.055,.41,.47),loft);
     vec2 q=(dir.xz+vec2(.46,-.34)*dir.y)*.36+uCamPos.xz*.00023;
-    float shafts=texture2D(uNoise,q+uTime*.00085).r;
-    float ripple=texture2D(uNoise,q*4.2-uTime*.0014).r;
+    // Low mips: light in water has no hard edges.
+    float shafts=textureLod(uNoise,q+uTime*.00085,4.2).r;
+    float ripple=textureLod(uNoise,q*2.6-uTime*.0014,3.8).r;
     float sunlit=.26+.5*loft;
-    ocean+=vec3(.38,.78,.72)*sunlit*(.2+.8*loft)*smoothstep(.36,.86,shafts*.81+ripple*.19);
-    ocean+=vec3(.075,.38,.44)*smoothstep(.04,.9,dir.y)*smoothstep(.38,.79,ripple);
+    ocean+=vec3(.30,.62,.58)*sunlit*(.2+.8*loft)*smoothstep(.4,.78,shafts*.85+ripple*.15);
+    ocean+=vec3(.12,.42,.46)*smoothstep(.2,1.,dir.y)*smoothstep(.36,.72,ripple);
     ocean*=1.-.9*uNight;
     vec3 nearCol=col*vec3(.78,.96,.91)+vec3(.001,.021,.025);
     nearCol=mix(nearCol,ocean,depth>=.9999995?1.:min(1.,veil*.73+.14*loft+.26*smoothstep(1300.,1990.,dist)));
@@ -82,10 +83,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   }
 
   if(uCoast>.5){
-    float fog=smoothstep(160.,2100.,dist);
+    float fog=smoothstep(280.,2300.,dist);
     vec3 mist=coastAir(dir);
     // Leave clear water near the viewer. Fade to a single horizon at grazing angles.
-    float fade=max(fog*.66+.34*smoothstep(1430.,2750.,dist),smoothstep(0.,.015,dir.y)*fog);
+    float fade=max(fog*.52+.34*smoothstep(1430.,2750.,dist),smoothstep(0.,.015,dir.y)*fog);
     outputColor=vec4(mix(col,mist,fade),1.);return;
   }
   // Cloud shadows, cast along the light from a deck well above the peaks.

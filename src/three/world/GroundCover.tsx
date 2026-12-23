@@ -10,7 +10,9 @@ import { patchCenter } from "../explore/patch";
 import { createRng } from "@/lib/random";
 import { UNFLIPPED_NORMAL, floraGlobals } from "../flora/floraMaterials";
 import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
+import { CANOPY_GLSL, canopyUniforms } from "./canopyMap";
 import { getFernAtlas, getFlowerAtlas, getGrassAtlas } from "./atlases";
+import { leafScan } from "../scans";
 import { GEN_GROW_GLSL, genesisUniforms } from "../genesis/genesisState";
 
 /** Genesis stage that grows each layer (see three/genesis). */
@@ -188,6 +190,8 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
     const center = { value: new THREE.Vector3() };
     const uniforms = {
       ...worldMapUniforms(maps),
+      ...canopyUniforms,
+      uSeasons: floraGlobals.uSeasons,
       uCenter: center,
       uSize: { value: size },
       uScale: { value: new THREE.Vector2(...spec.scale) },
@@ -211,8 +215,9 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           uniform float uSink; uniform float uWindAmt; uniform float uTime; uniform vec3 uWind;
           uniform float uGenStage; uniform float uGenBloom; uniform vec2 uGenOrigin;
           ${GEN_GROW_GLSL}
+          ${CANOPY_GLSL}
           attribute vec4 aSeed;
-          varying float vRand; varying float vH;`,
+          varying float vRand; varying float vH; varying vec2 vShelter;`,
         )
         .replace(
           "#include <beginnormal_vertex>",
@@ -236,6 +241,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           ${spec.channel === "grass" ? "s *= 0.86 + 0.22*pocket;" : ""}
           float ang = aSeed.w * 6.2831 + aSeed.z * 17.0;
           mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+          vShelter = vec2(canopyAt(cWorld).x, canopyShade(cWorld, 1.5));
           vRand = ${spec.channel === "grass" ? "fract(aSeed.w*13.4) + 0.18*pocket" : "aSeed.w"};
           vec3 objectNormal = vec3(normal);
           objectNormal.xz = rot * objectNormal.xz;
@@ -262,7 +268,13 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           `,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying float vRand; varying float vH;`)
+        .replace("#include <common>", `#include <common>\nvarying float vRand; varying float vH; varying vec2 vShelter; uniform vec3 uSeasons;`)
+        .replace(
+          "#include <lights_fragment_end>",
+          `#include <lights_fragment_end>
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.66, 0.76, 0.56), vShelter.y) * (1.0 - 0.45 * vShelter.x);
+          reflectedLight.directDiffuse *= mix(1.0, 0.5, vShelter.y * smoothstep(120.0, 210.0, length(vViewPosition)));`,
+        )
         .replace("#include <normal_fragment_begin>", UNFLIPPED_NORMAL)
         .replace(
           "vec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;",
@@ -273,10 +285,16 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           /* glsl */ `#include <map_fragment>
           diffuseColor.rgb *= 0.78 + 0.39 * vRand;
           ${spec.channel === "grass" ? "diffuseColor.rgb *= mix(vec3(.85,1.0,.98),vec3(1.70,1.24,.74),smoothstep(.4,1.2,vRand));" : ""}
-          ${spec.channel === "pebbles" ? "" : "diffuseColor.rgb *= mix(0.44, 1.12, smoothstep(0.0, 0.8, vH));"}`,
+          ${spec.channel === "pebbles" ? "" : "diffuseColor.rgb *= mix(0.44, 1.12, smoothstep(0.0, 0.8, vH));"}
+          // Winter: bleached stalks with snow caught on them.
+          {
+            float dry = dot(diffuseColor.rgb, vec3(0.33));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.5, 1.2, 0.8) * dry, uSeasons.y * 0.75);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.76, 0.84), uSeasons.y * smoothstep(0.35, 1.0, vH + 0.3 * vRand) * 0.7);
+          }`,
         );
     };
-    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v2`;
+    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v5`;
 
     const m = new THREE.Mesh(geo, material);
     m.frustumCulled = false;
@@ -306,7 +324,7 @@ const LAYERS: LayerSpec[] = [
     count: 150000,
     size: 270,
     geometry: () => tuftGeometry(0.68, 0.8, 0.29),
-    material: () => coverMaterial(getGrassAtlas(), "#76854f"),
+    material: () => coverMaterial(getGrassAtlas(), leafScan("grass") ? "#a3ac78" : "#76854f"),
     scale: [0.51, 1.16],
     stretch: [0.74, 1.42],
     sink: 0.05,
@@ -317,7 +335,7 @@ const LAYERS: LayerSpec[] = [
     count: 12000,
     size: 300,
     geometry: fernGeometry,
-    material: () => coverMaterial(getFernAtlas(), "#8c9d6a"),
+    material: () => coverMaterial(getFernAtlas(), leafScan("fern") ? "#727f58" : "#8c9d6a"),
     scale: [1.4, 2.6],
     stretch: [0.9, 1.25],
     sink: 0.1,

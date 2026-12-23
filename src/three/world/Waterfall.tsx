@@ -49,7 +49,8 @@ const vert = /* glsl */ `
     }
     vec3 drift = vec3(uFlow.x, 0.0, uFlow.y) * life * 38.0 * uScale + vec3(uWind.x, 0.0, uWind.z) * life * 10.0;
     vec3 center = origin + drift + vec3(0.0, life * mix(55.0, 25.0, face) * uScale, 0.0);
-    float size = mix(10.0, 34.0, life) * (0.7 + aSeed.z * 0.6) * uScale;
+    // A few broad veils among many small bursts.
+    float size = mix(6.0, 26.0, life) * mix(0.55, 1.35, aSeed.x * aSeed.x) * (0.7 + aSeed.z * 0.6) * uScale;
 
     vec3 toCam = normalize(cameraPosition - center);
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
@@ -97,8 +98,8 @@ const frag = /* glsl */ `
   void main() {
     vec2 c = vUv - 0.5;
     float r = length(c) * 2.0;
-    float n = n2(vUv * 3.0 + vSeed * 17.0) * 0.6 + n2(vUv * 7.0 - vSeed * 9.0) * 0.4;
-    float a = (1.0 - smoothstep(0.0, 1.0, r)) * smoothstep(0.25, 0.75, n + 0.35 * (1.0 - r)) * vAlpha * 0.08;
+    float n = n2(vUv * 3.0 + vSeed * 17.0) * 0.5 + n2(vUv * 7.0 - vSeed * 9.0) * 0.3 + n2(vUv * 17.0 + vSeed * 5.0) * 0.2;
+    float a = (1.0 - smoothstep(0.0, 1.0, r)) * smoothstep(0.38, 0.82, n + 0.3 * (1.0 - r)) * vAlpha * 0.055;
     if (a < 0.003) discard;
 
     vec3 V = normalize(vWorld - cameraPosition);

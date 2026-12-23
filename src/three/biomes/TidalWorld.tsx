@@ -9,16 +9,16 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { skin, swimmer } from "../wildlife/coastModels";
 import { Flock } from "../wildlife/flyers";
 import { setWildTrunks } from "../world/treeIndex";
-import { sky } from "../sky/skyState";
+import { sky, skyUniforms } from "../sky/skyState";
+import { GROUND, groundScan, propScans } from "../scans";
 import { floraGlobals } from "../flora/floraMaterials";
 import { getFbmTexture } from "../world/noiseTexture";
 import { buildTreeGeometries } from "../flora/treeMeshes";
 import { getFoliageAtlas } from "../flora/foliageAtlas";
-import { generateTree } from "../flora/generateTree";
+import { generateTree, type Branch } from "../flora/generateTree";
 import { limbs } from "./biomes";
-import { useTexture } from "@react-three/drei";
-import { BARK_TEX } from "../flora/barkMaps";
-import { fronds, garden, stilts, propRoots } from "./garden";
+import { barkParameters } from "../flora/barkMaps";
+import { fronds, garden, stilts, propRoots, type Bole } from "./garden";
 import { Plankton } from "./Plankton";
 import { Channel } from "./Channel";
 import { shelf } from "./level";
@@ -43,8 +43,37 @@ function scatter(g: T.BufferGeometry, m: T.Material, plants: Plants, height: num
 }
 function leaves() {
   const m = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.47, color: "#baaf48" });
+  // The fragment work needs the blade's own coordinates.
+  m.defines = { ...m.defines, USE_UV: "" };
   m.onBeforeCompile = (s) => {
     s.uniforms.clockTime = floraGlobals.uTime;
+    s.uniforms.uLightDir = skyUniforms.uLightDir;
+    s.uniforms.uShadeDirect = skyUniforms.uShadeDirect;
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uLightDir, uShadeDirect;")
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+ float rib = abs(vUv.x - 0.5) * 2.0;
+ if (vUv.y > 0.0) {
+   // Frilled, bitten edges, and the long wrinkles that run off the midrib.
+   float frill = 0.86 + 0.13 * sin(vUv.y * 71.0 + vColor.r * 40.0) * sin(vUv.y * 27.0 + 2.0);
+   if (rib > frill) discard;
+   float wrinkle = sin((vUv.y * 34.0 - rib * 5.0) + 2.0 * sin(vUv.y * 13.0 + vColor.r * 30.0));
+   diffuseColor.rgb *= (0.86 + 0.16 * wrinkle) * mix(0.72, 1.08, smoothstep(0.03, 0.2, rib));
+   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.88, 0.7), smoothstep(0.55, 1.0, vUv.y));
+ }`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+ {
+   // Kelp is thin and full of pigment: against the sun it glows amber.
+   vec3 toLight = normalize((viewMatrix * vec4(uLightDir, 0.0)).xyz);
+   float against = 0.25 + 0.75 * pow(max(0.0, dot(normalize(-vViewPosition), toLight)), 2.0);
+   totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.45) * uShadeDirect * against * (vUv.y > 0.0 ? 0.62 : 0.2);
+ }`,
+      );
     s.vertexShader =
       "uniform float clockTime;\n" +
       s.vertexShader.replace(
@@ -59,33 +88,75 @@ function leaves() {
  `,
       );
   };
+  m.customProgramCacheKey = () => "tidal-kelp-v2";
   return m;
 }
+
+/** Mangrove wood: bark, stained dark and green up to the reach of the tide. */
+function tideWood(color: string) {
+  const m = new T.MeshStandardMaterial({ ...barkParameters("oak"), color, roughness: 0.9, envMapIntensity: 0.35, side: T.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tideNoise = { value: getFbmTexture() };
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vTide;").replace(
+      "#include <project_vertex>",
+      `#include <project_vertex>
+ vec4 tidePos = vec4(transformed, 1.0);
+ #ifdef USE_INSTANCING
+ tidePos = instanceMatrix * tidePos;
+ #endif
+ vTide = (modelMatrix * tidePos).xyz;`,
+    );
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTide;\nuniform sampler2D tideNoise;")
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+ float blot = texture2D(tideNoise, vTide.xz * 0.011 + vTide.y * 0.017).r - 0.5;
+ float wet = 1.0 - smoothstep(1.4, 4.6, vTide.y + blot * 6.0);
+ float weed = 1.0 - smoothstep(0.2, 2.4, vTide.y + blot * 5.0);
+ float barkL = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(barkL) * vec3(1.02, 0.98, 0.9), 0.4) * (0.86 + 0.5 * blot);
+ diffuseColor.rgb = mix(diffuseColor.rgb, barkL * vec3(0.42, 0.4, 0.3), wet * 0.8);
+ diffuseColor.rgb = mix(diffuseColor.rgb, barkL * vec3(0.4, 0.56, 0.2), weed * 0.7);`,
+      )
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.8, wet);");
+  };
+  m.customProgramCacheKey = () => "tidal-wood-v1";
+  return m;
+}
+
+/** Read the trunk's axis in the roots' own units. */
+function boleOf({ points, radii }: Branch, k: number): Bole {
+  return (y) => {
+    const next = points.findIndex((p) => p.y * k >= y);
+    const j = next < 0 ? points.length - 1 : Math.max(1, next);
+    const a = points[j - 1];
+    const b = points[j];
+    const f = T.MathUtils.clamp((y / k - a.y) / Math.max(1e-6, b.y - a.y), 0, 1);
+    return { x: T.MathUtils.lerp(a.x, b.x, f) * k, z: T.MathUtils.lerp(a.z, b.z, f) * k, r: T.MathUtils.lerp(radii[j - 1], radii[j], f) * k };
+  };
+}
+
 export function Landmark({
   kelp,
   height,
   seed,
   state,
+  trunk,
 }: {
   kelp: boolean;
   height: number;
   seed: number;
   state: React.MutableRefObject<TreeVisualState>;
+  trunk: Branch;
 }) {
-  const bark = useTexture(BARK_TEX);
-  const geometry = useMemo(() => (kelp ? fronds(seed, 24, 46) : propRoots(seed)), [kelp, seed]);
+  const geometry = useMemo(() => (kelp ? fronds(seed, 26, 58, 7) : propRoots(seed, boleOf(trunk, 31 / height))), [kelp, seed, trunk, height]);
   const material = useMemo(
     () =>
       kelp
         ? leaves()
-        : new T.MeshStandardMaterial({
-            color: "#debf97",
-            map: bark.map,
-            normalMap: bark.normalMap,
-            roughness: 0.82,
-            side: T.DoubleSide,
-          }),
-    [kelp, bark],
+        : tideWood("#b8a48a"),
+    [kelp],
   );
   useFrame(() => {
     const s = state.current;
@@ -109,7 +180,7 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
     const list: T.InstancedMesh[] = [];
     for (let i = 0; i < 4; i++) {
       const patch = plants.filter((_, j) => j % 4 === i);
-      if (kelp) list.push(scatter(fronds(i + 202, 4, 13), leaves(), patch, 1));
+      if (kelp) list.push(scatter(fronds(i + 202, 4, 15), leaves(), patch, 1));
       else {
         const g = buildTreeGeometries(
           generateTree({
@@ -127,11 +198,11 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
           }),
           { lowDetail: true, keep: 0.32, cardScale: 1.48 },
         );
-        const wood = new T.MeshLambertMaterial({ color: "#66503a", side: T.DoubleSide });
+        const wood = tideWood("#a8957c");
         const leaf = new T.MeshLambertMaterial({
           color: ["#7b9c39", "#749548", "#719043", "#5b833e"][i],
           side: T.DoubleSide,
-          map: getFoliageAtlas(),
+          map: getFoliageAtlas("laurel"),
           alphaTest: 0.43,
         });
         list.push(
@@ -142,15 +213,30 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
       }
     }
     if (kelp) {
-      // Hummocks at the holdfasts, with the sand channels left clear.
-      const rock = new T.IcosahedronGeometry(1, 1),
-        p = rock.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const k = 1 + 0.18 * Math.sin(7 * p.getX(i) + 9 * p.getY(i) + 4 * p.getZ(i));
-        p.setXYZ(i, p.getX(i) * 0.12 * k, p.getY(i) * 0.056 * k, p.getZ(i) * 0.087 * k);
+      // Kelp needs stone to hold on to; the sand channels between are left clear.
+      const scans = propScans();
+      if (scans) {
+        const { map, normalMap } = scans.rocks[0];
+        const stone = new T.MeshStandardMaterial({ map, normalMap, color: "#8f9a80", roughness: 0.95 });
+        scans.rocks.forEach(({ geometry }, i) => {
+          const rock = geometry.clone();
+          rock.computeBoundingBox();
+          const size = rock.boundingBox!.getSize(new T.Vector3());
+          const mid = rock.boundingBox!.getCenter(new T.Vector3());
+          const k = 0.24 / (size.x + size.z);
+          rock.translate(-mid.x, -rock.boundingBox!.min.y - size.y * 0.3, -mid.z).scale(k, k, k);
+          list.push(scatter(rock, stone, plants.filter((_, j) => j % 15 === i * 2), 1));
+        });
+      } else {
+        const rock = new T.IcosahedronGeometry(1, 1),
+          p = rock.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const k = 1 + 0.18 * Math.sin(7 * p.getX(i) + 9 * p.getY(i) + 4 * p.getZ(i));
+          p.setXYZ(i, p.getX(i) * 0.12 * k, p.getY(i) * 0.056 * k, p.getZ(i) * 0.087 * k);
+        }
+        rock.computeVertexNormals();
+        list.push(scatter(rock, new T.MeshLambertMaterial({ color: "#3f5241" }), plants, 1));
       }
-      rock.computeVertexNormals();
-      list.push(scatter(rock, new T.MeshLambertMaterial({ color: "#3f5241" }), plants, 1));
     }
     return list;
   }, [plants, kelp]);
@@ -182,6 +268,7 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
     if (kelp) for (let i = 0; i < p.count; i++) p.setY(i, shelf(p.getX(i), p.getZ(i)));
     return g;
   }, [kelp]);
+  const scan = groundScan();
   const uniforms = useMemo(() => {
     const size = 512,
       mask = new Uint8Array(size * size);
@@ -205,8 +292,9 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
       horizon: { value: sky.horizon },
       night: { value: 0 },
       sun: { value: sky.lightColor },
+      ...(scan && { ground: { value: scan.color }, groundN: { value: scan.normal }, mean: { value: scan.mean } }),
     };
-  }, [plants]);
+  }, [plants, scan]);
   useFrame(() => {
     uniforms.night.value = sky.night;
   });
@@ -221,6 +309,18 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
           vertexShader={`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`}
           fragmentShader={`
  varying vec3 p;uniform sampler2D shade,fb;uniform vec3 light,horizon,sun;uniform float night,tm;
+${
+  scan
+    ? ` uniform mediump sampler2DArray ground,groundN;uniform float mean[${Object.keys(GROUND).length}];
+ // Scanned bed, two turns of it at unrelated sizes, lit by the sun overhead.
+ vec3 bed(float layer,vec2 q,float metres){
+   vec2 a=q/metres,b=mat2(.8,.6,-.6,.8)*q/(metres*3.7);
+   vec3 c=mix(texture(ground,vec3(a,layer)).rgb,texture(ground,vec3(b,layer)).rgb,.45)/mean[int(layer)];
+   vec2 t=(texture(groundN,vec3(a,layer)).xy+texture(groundN,vec3(b,layer)).xy-1.)*1.3;
+   return c*(.35+.8*max(0.,dot(normalize(vec3(t.x,1.,-t.y)),light)));
+ }`
+    : ""
+}
  float n(vec2 q){return texture2D(fb,q).r;}
  void main(){
  vec2 q=p.xz;vec3 eye=normalize(cameraPosition-p);
@@ -233,12 +333,15 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
  float a=n(q*.002+tm*.0009),b=n(q*.0027-tm*.0012);
  float caustic=pow(max(0.,1.-abs(a-b)),24.);
  c=mix(vec3(.033,.071,.054),vec3(.46,.44,.29),smoothstep(.29,.78,cloud*.6+sand*.32+grain*.16));
+${scan ? ` float stony=smoothstep(.46,.66,sand*.7+grain*.3+.35*s);
+ c=mix(c*1.05*bed(${GROUND.sand}.,q,9.),vec3(.17,.19,.13)*bed(${GROUND.pebbles}.,q,6.5),stony);` : ""}
  c*= (.7+grain*.48+.65*caustic)*(1.-.73*s);
  `
      : `
  float caustic=pow(max(0.,1.-abs(n(q*.003+tm*.003)-n(q*.004-tm*.002))),28.);
  c=mix(vec3(.016,.09,.066),vec3(.16,.36,.26),cloud*.65+sand*.25+grain*.16);
- c*= (.57+.6*grain+.25*caustic)*(1.-.89*s);
+${scan ? ` c=mix(c,vec3(.13,.135,.075),.55)*bed(${GROUND.mud}.,q,8.);` : ""}
+ c*= (.57+.6*grain+.25*caustic)*(1.-.8*s);
  `
  }
  gl_FragColor=vec4(c*(1.-.88*night),1.);

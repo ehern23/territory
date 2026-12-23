@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createRng, type Rng } from "@/lib/random";
+import { leafScan } from "../scans";
 
 /**
  * Procedural leaf-cluster atlas (2×2 cells), painted once on a canvas.
@@ -198,7 +199,10 @@ function dilate(d: Uint8ClampedArray, size: number) {
   for (let i = 3; i < d.length; i += 4) if (d[i] === 9) d[i] = 0;
 }
 
-export function getFoliageAtlas(): THREE.DataTexture | null {
+/** Scanned sprays when they loaded; the painted ones otherwise. */
+export function getFoliageAtlas(kind: "broad" | "laurel" = "broad"): THREE.DataTexture | null {
+  const scan = leafScan(kind);
+  if (scan) return scan;
   if (cached) return cached;
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");

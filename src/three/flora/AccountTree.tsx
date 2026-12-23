@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
 import { getAccountTree, type AccountTreeModel } from "./accountTrees";
 import { getFoliageAtlas } from "./foliageAtlas";
 import {
@@ -14,7 +13,6 @@ import {
   createTreeUniforms,
   floraDebug,
 } from "./floraMaterials";
-import { BARK_TEX, configureBarkMaps } from "./barkMaps";
 import { Landmark } from "../biomes/TidalWorld";
 import { accountSlotIndex } from "../layout";
 import { genesis } from "../genesis/genesisState";
@@ -51,18 +49,17 @@ function ease(current: number, target: number, rate: number, dt: number) {
 
 export function AccountTree({ accountId, position, stateRef, onSelect, onHover, children }: Props) {
   const model = useMemo(() => getAccountTree(accountId), [accountId]);
-  const maps = useTexture(BARK_TEX);
   const uniforms = useMemo(() => createTreeUniforms(stateRef.current.vitality), [stateRef]);
   const bark = useMemo(
     () =>
-      createBarkMaterial(configureBarkMaps(maps), uniforms, {
-        color: model?.biome === "kelp" ? "#686327" : "#806c58",
-        moss: 0.72,
+      createBarkMaterial(model?.biome === "redwood" ? "redwood" : "oak", uniforms, {
+        color: model?.biome === "kelp" ? "#686327" : model?.biome === "redwood" ? "#6f5040" : model?.biome === "mangrove" ? "#6a5a48" : "#706252",
+        moss: model?.biome === "mangrove" ? 0.35 : 0.72,
       }),
-    [maps, uniforms, model],
+    [uniforms, model],
   );
   const barkDepth = useMemo(() => createBarkDepthMaterial(uniforms), [uniforms]);
-  const foliage = useMemo(() => createFoliageMaterial(getFoliageAtlas(), uniforms, { sunlit: 0.45 }), [uniforms]);
+  const foliage = useMemo(() => createFoliageMaterial(getFoliageAtlas(model?.biome === "mangrove" ? "laurel" : "broad"), uniforms, { sunlit: 0.45 }), [uniforms, model]);
 
   useEffect(
     () => () => {
@@ -120,6 +117,7 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
           seed={model.account.seed}
           height={model.shape.crownTop}
           state={stateRef}
+          trunk={model.shape.branches[0]}
         />
       )}
       <>
@@ -130,14 +128,17 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
           castShadow
           receiveShadow
         />
-        <mesh
-          geometry={model.geometries.foliage}
-          material={foliage.material}
-          customDepthMaterial={foliage.depth}
-          castShadow
-          receiveShadow
-          raycast={() => undefined}
-        />
+        {/* Kelp has fronds of its own (Landmark), coloured by the same health; a land crown would poke out of them. */}
+        {model.biome !== "kelp" && (
+          <mesh
+            geometry={model.geometries.foliage}
+            material={foliage.material}
+            customDepthMaterial={foliage.depth}
+            castShadow
+            receiveShadow
+            raycast={() => undefined}
+          />
+        )}
       </>
       <mesh
         geometry={hit}

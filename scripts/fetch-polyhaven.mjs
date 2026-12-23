@@ -1,9 +1,9 @@
 /**
- * Download the CC0 Poly Haven textures Territory uses into public/assets.
+ * Download the CC0 Poly Haven HDRI behind the image-based fill light.
  * Run: node scripts/fetch-polyhaven.mjs
  *
- * Trees, foliage, grass and flowers are procedural; only surface detail
- * (bark, forest floor) and image-based light come from Poly Haven.
+ * Scanned surfaces and models have their own scripts: build-scans.py and
+ * build-props.mjs.
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -26,19 +26,6 @@ async function save(url, dest) {
   await writeFile(dest, buf);
   console.log("wrote", dest.replace(ROOT, "public/assets/"), `${(buf.length / 1e6).toFixed(2)}MB`);
 }
-
-async function textureMaps(id, destDir, maps, res = "1k") {
-  const data = await api(id);
-  for (const map of maps) {
-    const jpg = data[map]?.[res]?.jpg;
-    if (!jpg?.url) throw new Error(`missing ${id} ${map} ${res} jpg`);
-    const name = map === "Diffuse" ? "diff" : map === "nor_gl" ? "nor" : map;
-    await save(jpg.url, join(destDir, `${name}.jpg`));
-  }
-}
-
-await textureMaps("forest_leaves_03", join(ROOT, "textures/forest_floor"), ["Diffuse", "nor_gl"]);
-await textureMaps("bark_brown_02", join(ROOT, "textures/bark"), ["Diffuse", "nor_gl", "arm"]);
 
 const hdri = await api("noon_grass");
 await save(hdri.hdri["1k"].hdr.url, join(ROOT, "hdri/noon_grass_1k.hdr"));

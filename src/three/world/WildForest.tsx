@@ -3,14 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { seededRng } from "@/lib/random";
 import { buildTreeGeometries, type TreeGeometries } from "../flora/treeMeshes";
 import { getFoliageAtlas } from "../flora/foliageAtlas";
+import type { BarkKind } from "../scans";
 import { getNeedleAtlas } from "./atlases";
-import { createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraGlobals, type LodFade } from "../flora/floraMaterials";
-import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
+import { createBarkDepthMaterial, createBarkMaterial, createFoliageMaterial, createTreeUniforms, floraGlobals, type Capture, type LodFade } from "../flora/floraMaterials";
 import { relief, RIDGE_LIGHT } from "./relief";
 import { accountIds, accountPosition, fbm, groundCover, mountainFactor, terrainHeight, type GroundCover } from "../layout";
 import { onLairCliff } from "../falcon/lair";
@@ -18,6 +17,8 @@ import { getAccountTree } from "../flora/accountTrees";
 import { BIOMES, speciesIndex, type Biome } from "../biomes/biomes";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import { skyUniforms } from "../sky/skyState";
+import { installCanopy, type Standing } from "./canopyMap";
+import { placeRocks } from "./Rocks";
 import { setWildTrunks } from "./treeIndex";
 import { GEN_FOREST_GLSL, genesisUniforms } from "../genesis/genesisState";
 
@@ -140,8 +141,7 @@ interface SpeciesAssets {
   barkDepth: THREE.Material;
   foliage: { material: THREE.Material; depth: THREE.Material };
   /** Captures without LOD dithering. */
-  captureBark: THREE.Material;
-  captureFoliage: THREE.Material;
+  capture: Record<Capture, { bark: THREE.Material; foliage: THREE.Material }>;
   /** Square capture extent and the bottom of the frame, in tree units. */
   frame: number;
   bottom: number;
@@ -150,31 +150,35 @@ interface SpeciesAssets {
 }
 
 function useSpeciesAssets(lod: LodFade, biome: Biome) {
-  const maps = useTexture(BARK_TEX);
   const assets = useMemo(() => {
-    configureBarkMaps(maps);
     const uniforms = createTreeUniforms(0.86);
     const barkDepth = createBarkDepthMaterial(uniforms);
     const leaf = getFoliageAtlas();
     const needle = getNeedleAtlas();
+    const laurel = getFoliageAtlas("laurel");
     // One bark pair per bark colour: the shared grey-brown, birch, pine.
-    const barks = new Map<string, { lod: THREE.Material; cap: THREE.Material }>();
-    const barkFor = (color = "#5b5249") => {
-      let b = barks.get(color);
+    const barks = new Map<string, { lod: THREE.Material; albedo: THREE.Material; normal: THREE.Material }>();
+    const barkFor = (kind: BarkKind = "oak", color = "#6e6253") => {
+      let b = barks.get(kind + color);
       if (!b) {
-        const moss = color === "#5b5249" ? 0.6 : 0.15;
-        b = { lod: createBarkMaterial(maps, uniforms, { color, moss, lod }), cap: createBarkMaterial(maps, uniforms, { color, moss }) };
-        barks.set(color, b);
+        const moss = kind === "oak" ? 0.6 : 0.2;
+        b = { lod: createBarkMaterial(kind, uniforms, { color, moss, lod }), albedo: createBarkMaterial(kind, uniforms, { color, moss, capture: "albedo" }), normal: createBarkMaterial(kind, uniforms, { color, moss, capture: "normal" }) };
+        barks.set(kind + color, b);
       }
       return b;
     };
     // A plain alpha cut for the wild forest: the LOD hand-off to impostors is a
     // complementary screen-space dither, which only lines up without coverage.
-    const leafLod = createFoliageMaterial(leaf, uniforms, { translucency: 0.6, alphaToCoverage: false, lod });
-    // Captured in neutral light (sunlit 0): the impostors are relit by the hour.
-    const leafCap = createFoliageMaterial(leaf, uniforms, { translucency: 0.6, alphaToCoverage: false, sunlit: 0 });
-    const needleLod = createFoliageMaterial(needle, uniforms, { translucency: 0.3, alphaToCoverage: false, lod });
-    const needleCap = createFoliageMaterial(needle, uniforms, { translucency: 0.3, alphaToCoverage: false, sunlit: 0 });
+    // The captures hold bare colour and normals: impostors are lit by the hour, like everything else.
+    const foliageFor = (atlas: THREE.Texture | null, translucency: number) => {
+      const plain = { translucency, alphaToCoverage: false };
+      return {
+        lod: createFoliageMaterial(atlas, uniforms, { ...plain, lod }),
+        albedo: createFoliageMaterial(atlas, uniforms, { ...plain, sunlit: 0, capture: "albedo" }).material,
+        normal: createFoliageMaterial(atlas, uniforms, { ...plain, sunlit: 0, capture: "normal" }).material,
+      };
+    };
+    const kinds = { broad: foliageFor(leaf, 0.6), laurel: foliageFor(laurel, 0.55), needle: foliageFor(needle, 0.3) };
     return biome.species.map((sp): SpeciesAssets => {
       const shape = sp.shape();
       const geometries = buildTreeGeometries(shape, { lowDetail: true, cardScale: sp.needles ? 1.15 : 1.35 });
@@ -187,21 +191,21 @@ function useSpeciesAssets(lod: LodFade, biome: Biome) {
       }
       const frame = Math.max(reach * 2, box.max.y - box.min.y) * 1.02;
       const needles = !!sp.needles;
-      const bark = barkFor(sp.bark);
+      const foliage = kinds[needles ? "needle" : (sp.leaves ?? "broad")];
+      const bark = barkFor(sp.barkKind, sp.bark);
       return {
         geometries,
         deciduous: !needles,
         bark: bark.lod,
         barkDepth,
-        foliage: needles ? needleLod : leafLod,
-        captureBark: bark.cap,
-        captureFoliage: needles ? needleCap.material : leafCap.material,
+        foliage: foliage.lod,
+        capture: { albedo: { bark: bark.albedo, foliage: foliage.albedo }, normal: { bark: bark.normal, foliage: foliage.normal } },
         frame,
         bottom: box.min.y,
         trunk: shape.trunkRadius,
       };
     });
-  }, [maps, lod, biome]);
+  }, [lod, biome]);
   // Free the old species' GPU geometry and programs when the forest changes
   // (switching biome on a phone otherwise only ever adds memory). Textures
   // are shared caches and stay.
@@ -211,7 +215,7 @@ function useSpeciesAssets(lod: LodFade, biome: Biome) {
       for (const a of assets) {
         a.geometries.bark.dispose();
         a.geometries.foliage.dispose();
-        for (const m of [a.bark, a.barkDepth, a.foliage.material, a.foliage.depth, a.captureBark, a.captureFoliage]) materials.add(m);
+        for (const m of [a.bark, a.barkDepth, a.foliage.material, a.foliage.depth, ...Object.values(a.capture).flatMap((c) => [c.bark, c.foliage])]) materials.add(m);
       }
       materials.forEach((m) => m.dispose());
     },
@@ -343,12 +347,12 @@ function NearForest({ trees, assets, lod, shadows }: { trees: TreeInstance[]; as
 /* Far field: impostors                                                      */
 /* ------------------------------------------------------------------------ */
 
-function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: number, msaa: boolean) {
+function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: number, msaa: boolean, what: Capture) {
   const W = VIEWS * cell;
   const H = assets.length * cell;
   const rt = new THREE.WebGLRenderTarget(W, H, {
     samples: msaa ? 4 : 0,
-    colorSpace: THREE.SRGBColorSpace,
+    colorSpace: what === "albedo" ? THREE.SRGBColorSpace : THREE.NoColorSpace,
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
     magFilter: THREE.LinearFilter,
@@ -356,11 +360,6 @@ function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: nu
   rt.texture.anisotropy = 4;
 
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight("#cfe0f2", "#6a6444", 1.6));
-  scene.add(new THREE.AmbientLight("#ffffff", 0.25));
-  const key = new THREE.DirectionalLight("#ffe6c4", 2.6);
-  key.position.set(0.4, 0.9, 1);
-  scene.add(key);
   // One orthographic pass for the entire sheet. Every angle fits a square
   // by construction (the measured radial reach plus a gutter). Resolving MSAA
   // and regenerating a 4K mip chain per angle stalls the prologue on the GPU.
@@ -371,7 +370,7 @@ function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: nu
     const scale = span / a.frame;
     for (let v = 0; v < VIEWS; v++) {
       const tree = new THREE.Group();
-      tree.add(new THREE.Mesh(a.geometries.bark, a.captureBark), new THREE.Mesh(a.geometries.foliage, a.captureFoliage));
+      tree.add(new THREE.Mesh(a.geometries.bark, a.capture[what].bark), new THREE.Mesh(a.geometries.foliage, a.capture[what].foliage));
       tree.rotation.y = -(v / VIEWS) * Math.PI * 2;
       tree.scale.setScalar(scale);
       tree.position.set((v + 0.5) * span, row * span - a.bottom * scale, 0);
@@ -388,7 +387,7 @@ function captureAtlas(gl: THREE.WebGLRenderer, assets: SpeciesAssets[], cell: nu
   try {
     gl.shadowMap.enabled = false;
     gl.autoClear = true;
-    gl.setClearColor(new THREE.Color(0.16, 0.24, 0.1), 0);
+    gl.setClearColor(0x000000, 0);
     gl.setRenderTarget(rt);
     gl.render(scene, cam);
   } finally {
@@ -424,6 +423,7 @@ const IMPOSTOR_VERT = /* glsl */ `
   varying float vDist;
   varying vec3 vLightB;
   varying float vShadow;
+  varying float vGrove;
   varying vec2 vCell;
   uniform vec2 uLod;
   uniform vec4 uGiant[GIANTS];
@@ -455,7 +455,7 @@ const IMPOSTOR_VERT = /* glsl */ `
     vTint = aTint * mix(vec3(1.),mix(vec3(3.9,.86,.31),vec3(5.5,.29,.14),grove),
                          uSeasons.x*aDeciduous*(.64+.36*grove));
     vTint *= mix(vec3(1.),vec3(1.32,1.3,.66),uSeasons.z*aDeciduous);
-    vTint = mix(vTint,vec3(2.9,1.66,3.55),uSeasons.y*(0.21+0.62*grove)*smoothstep(.26,.85,uv.y));
+    vGrove = grove;
     vCell = cellUv;
     // The light in the card's own frame (right, up, toward the viewer), so the
     // fragment shader can shade the crown as the rounded volume it stands for.
@@ -483,6 +483,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
   uniform sampler2D uAtlas;
+  uniform sampler2D uBumps;
   uniform vec3 uSeasons;
   uniform vec2 uAtlasSize;
   uniform vec2 uLod;
@@ -496,6 +497,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
   varying float vDist;
   varying vec3 vLightB;
   varying float vShadow;
+  varying float vGrove;
   varying vec2 vCell;
   void main() {
     float fadeNear = 1.0 - smoothstep(uLod.x, uLod.y, vDist);
@@ -506,6 +508,7 @@ const IMPOSTOR_FRAG = /* glsl */ `
     vec4 a = texture2D(uAtlas, vUv0);
     vec4 b = texture2D(uAtlas, vUv1);
     vec4 c = mix(a, b, vBlend);
+    float coverage = c.a;
     // Filtering reaches into the neighbouring cell at a card's rim (the trunk
     // of the species above drew a dark dash over every distant treetop).
     vec2 rim = min(vCell, 1.0 - vCell);
@@ -521,27 +524,30 @@ const IMPOSTOR_FRAG = /* glsl */ `
       if (c.a < 0.5) discard;
       float alpha = 1.0;
     #endif
-    // The atlas was cleared to foliage green, so edge texels need no unpremultiply.
-    // The atlas was captured in flat midday light. Relight it: each crown is
-    // shaded as a dome, lit on the side the light comes from and from above
-    // by the sky, so a low sun rakes across the whole canopy.
+    // The atlas holds bare colour and, beside it, the normals the tree really
+    // had: each mass of leaves catches the light on its own side and falls
+    // into shade on the other, at any hour. A rounder normal is blended in so
+    // the crown still reads as one volume.
+    // Both sheets were cleared to nothing, so an edge texel is a leaf diluted
+    // by its coverage: divide that back out or every crown gets a dark outline.
+    vec4 nb = mix(texture2D(uBumps, vUv0), texture2D(uBumps, vUv1), vBlend);
+    vec3 bump = nb.xyz / max(nb.a, 0.04) * 2.0 - 1.0;
+    vec3 leaf = c.rgb / max(coverage, 0.04);
     vec2 p = vec2(vCell.x - 0.5, vCell.y - 0.58) * vec2(2.3, 2.1);
-    vec3 n = normalize(vec3(p, sqrt(max(0.08, 1.0 - dot(p, p)))));
-    float direct = clamp(dot(n, normalize(vLightB)) * 0.84 + 0.2, 0.0, 1.0);
-    direct *= 1.0 - 0.9 * vShadow;
-    // A cool bounce on shadowed needles keeps stands from collapsing
-    // into a black silhouette. Fade it in outside the near mesh transition.
-    float skyFill = 0.58 + 0.82 * vCell.y;
-    float crown = smoothstep(0.09, 0.78, vCell.y) * smoothstep(uLod.y, 700.0, vDist);
-    vec3 scatter = vec3(0.017, 0.043, 0.047) * (0.52 + 0.48 * direct) * crown;
-    vec3 col = c.rgb * vTint * (uShadeAmbient * skyFill + uShadeDirect * uSunlitLeaf * direct * 1.75);
-    // Grazing light catches exposed needles on the sunward half of a crown.
-    float rimLight = smoothstep(0.33, 0.95, dot(p, p)) * direct * crown;
-    col += c.rgb * uShadeDirect * vec3(1.1, 0.78, 0.37) * rimLight;
-    col += scatter * (uShadeAmbient + 0.42 * uShadeDirect);
-    float frost=smoothstep(.21,.87,vCell.y+.12*sin(29.*vCell.x));
-    vec3 ice=(vec3(.45,.54,.69)*uShadeAmbient+vec3(.72,.79,.88)*uShadeDirect*direct)*(.65+.35*smoothstep(.04,.35,c.g));
-    col=mix(col,ice,uSeasons.y*(.27+.61*frost));
+    vec3 dome = normalize(vec3(p, sqrt(max(0.08, 1.0 - dot(p, p)))));
+    vec3 n = normalize(bump * 0.8 + dome * 0.35);
+    vec3 L = normalize(vLightB);
+    float direct = clamp(dot(n, L) * 0.86 + 0.14, 0.0, 1.0);
+    direct *= mix(0.16, 1.0, smoothstep(0.06, 0.5, vCell.y)) * (1.0 - 0.9 * vShadow);
+    // Open sky from above, light off the neighbouring crowns from below.
+    float skyFill = (0.62 + 0.38 * n.y) * (0.6 + 0.62 * vCell.y);
+    vec3 albedo = leaf * vTint;
+    float snow = uSeasons.y * smoothstep(-0.25, 0.55, n.y + 0.35 * (vCell.y - 0.5)) * (0.3 + 0.5 * vGrove);
+    albedo = mix(albedo, vec3(0.62, 0.68, 0.76) * (0.62 + 1.7 * dot(leaf, vec3(0.33))), snow);
+    vec3 col = albedo * (uShadeAmbient * skyFill * vec3(1.62, 1.7, 1.55) + uShadeDirect * mix(uSunlitLeaf, vec3(1.0), snow) * direct * 2.1);
+    // Light that comes through the thin edge of a crown standing against the sun.
+    float through = pow(clamp(0.5 - 0.5 * L.z, 0.0, 1.0), 3.0) * smoothstep(0.2, 0.95, dot(p, p)) * smoothstep(0.25, 0.5, vCell.y) * (1.0 - vShadow);
+    col += albedo * uShadeDirect * uSunlitLeaf * through * 1.1 * (1.0 - snow);
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -579,7 +585,8 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
   useEffect(() => {
     // Keep the atlas within 4096 px on either side.
     const cell = Math.min(isTouch ? 256 : 512, Math.floor(4096 / Math.max(VIEWS, assets.length) / 32) * 32);
-    const rt = captureAtlas(gl, assets, cell, !isTouch);
+    const rt = captureAtlas(gl, assets, cell, !isTouch, "albedo");
+    const bumps = captureAtlas(gl, assets, cell / 2, !isTouch, "normal");
     const quad = new THREE.PlaneGeometry(1, 1);
     quad.translate(0, 0.5, 0);
     const geo = new THREE.InstancedBufferGeometry();
@@ -617,6 +624,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         uAtlas: { value: rt.texture },
+        uBumps: { value: bumps.texture },
         uAtlasSize: { value: new THREE.Vector2(rt.width, rt.height) },
         uViews: { value: VIEWS },
         uSpeciesCount: { value: assets.length },
@@ -642,6 +650,7 @@ function ImpostorField({ trees, assets, lod }: { trees: TreeInstance[]; assets: 
     setMesh(m);
     return () => {
       rt.dispose();
+      bumps.dispose();
       geo.dispose();
       material.dispose();
       quad.dispose();
@@ -658,6 +667,27 @@ export function WildForest() {
   const assets = useSpeciesAssets(lod, biome);
   const trees = useMemo(() => placeForest(!isTouch, biome), [isTouch, biome]);
   useEffect(() => setWildTrunks(trees.map((t) => ({ x: t.x, z: t.z, r: assets[t.species].trunk * t.scale }))), [trees, assets]);
+  useEffect(() => {
+    const standing: Standing[] = trees.map((t) => {
+      const a = assets[t.species];
+      const height = a.geometries.bark.boundingSphere!.radius * 1.75 * t.scale;
+      return { x: t.x, z: t.z, r: a.trunk * t.scale * 1.15, height, crown: a.frame * 0.36 * t.scale };
+    });
+    for (const id of accountIds()) {
+      const shape = getAccountTree(id)?.shape;
+      if (!shape) continue;
+      const p = accountPosition(id);
+      standing.push({ x: p.x, z: p.z, r: shape.trunkRadius * 1.9 });
+    }
+    const m = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    for (const { matrix } of placeRocks(isTouch ? 260 : 620).flat()) {
+      m.setFromMatrixPosition(matrix);
+      s.setFromMatrixScale(matrix);
+      standing.push({ x: m.x, z: m.z, r: (s.x + s.z) * 0.42 });
+    }
+    return installCanopy(standing, isTouch);
+  }, [trees, assets, isTouch]);
   return (
     <group>
       <NearForest trees={trees} assets={assets} lod={lod} shadows={!isTouch} />

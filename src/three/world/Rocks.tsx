@@ -3,12 +3,14 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
 import { genesis } from "../genesis/genesisState";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { createRng, seededRng } from "@/lib/random";
 import { overCave } from "../falcon/lair";
-import { BARK_TEX, configureBarkMaps } from "../flora/barkMaps";
+import { barkParameters } from "../flora/barkMaps";
+import { floraGlobals } from "../flora/floraMaterials";
+import { propScans, type PropScan } from "../scans";
+import { CANOPY_GLSL, canopyUniforms } from "./canopyMap";
 import {
   GLADE_RADIUS,
   RIVERS,
@@ -20,7 +22,10 @@ import {
 } from "../layout";
 
 /**
- * Boulders and fallen logs. Rocks are displaced, flattened icosahedra with
+ * Boulders, stumps and fallen logs, photo-scanned (see three/scans) and set
+ * down where a river or a storm would leave them.
+ *
+ * Without the scans they are made here instead. Rocks are displaced, flattened icosahedra with
  * moss on their upper faces; they gather along the stream banks and lie
  * scattered through the forest. Logs are bark-textured trunks lying in the
  * leaf litter with a mossy top.
@@ -47,8 +52,10 @@ function rockGeometry(seed: number) {
   return g;
 }
 
+const STONE = { made: "#8a857c", scanned: "#b9b4aa" };
+
 function rockMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: new THREE.Color("#8a857c"), roughness: 0.92, metalness: 0, envMapIntensity: 0.5 });
+  const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(STONE.made), roughness: 0.92, metalness: 0, envMapIntensity: 0.5 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vRockN;\nvarying vec3 vRockP;")
@@ -72,6 +79,57 @@ function rockMaterial() {
       );
   };
   m.customProgramCacheKey = () => "territory-rock-v1";
+  return m;
+}
+
+/** Centre a scan on its footprint and give it the size the placements expect. */
+function seated(prop: PropScan, fit: (size: THREE.Vector3) => THREE.Vector3, sink: number) {
+  const g = prop.geometry.clone();
+  g.computeBoundingBox();
+  const size = g.boundingBox!.getSize(new THREE.Vector3());
+  if (size.z > size.x) {
+    g.rotateY(Math.PI / 2);
+    g.computeBoundingBox();
+    g.boundingBox!.getSize(size);
+  }
+  const mid = g.boundingBox!.getCenter(new THREE.Vector3());
+  g.translate(-mid.x, -g.boundingBox!.min.y, -mid.z);
+  const k = fit(size);
+  g.scale(k.x, k.y, k.z);
+  g.translate(0, sink, 0);
+  return g;
+}
+
+/** Scanned stone or wood: snow settles on it, trees shade it, and moss joins the browns and greys. */
+function propMaterial(prop: PropScan, tint: string, moss: number) {
+  const m = new THREE.MeshStandardMaterial({ map: prop.map, normalMap: prop.normalMap, color: new THREE.Color(tint), roughness: 0.93, metalness: 0, envMapIntensity: 0.4 });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, canopyUniforms, { uSeasons: floraGlobals.uSeasons });
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPropN;\nvarying vec3 vPropP;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+         vPropN = normalize(mat3(instanceMatrix) * normal);
+         vPropP = (instanceMatrix * vec4(position, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\nuniform vec3 uSeasons;\nvarying vec3 vPropN;\nvarying vec3 vPropP;\n${CANOPY_GLSL}`)
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+         float propL = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+         float top = normalize(vPropN).y;
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.86, 0.24) * propL, smoothstep(0.35, 0.9, top + propL) * ${moss.toFixed(2)});
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.79, 0.86), uSeasons.y * smoothstep(0.3, 0.62, top + propL * 0.5) * 0.94);`,
+      )
+      .replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+         reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.66, 0.76, 0.56), canopyShade(vPropP.xz, 1.5)) * (0.55 + 0.45 * smoothstep(-0.7, 0.4, top));`,
+      );
+  };
+  m.customProgramCacheKey = () => `territory-prop-v1-${moss}`;
   return m;
 }
 
@@ -181,65 +239,91 @@ function placeLogs(count: number) {
   return out;
 }
 
+function placeStumps(count: number) {
+  const rng = seededRng("stumps", count);
+  const out: THREE.Matrix4[] = [];
+  for (let guard = 0; out.length < count && guard < count * 10; guard++) {
+    const a = rng.range(0, Math.PI * 2);
+    const r = Math.sqrt(rng.next()) * 800;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r - 120;
+    const c = groundCover(x, z);
+    if (c.water > 0.05 || c.trees < 0.3 || nearGlade(x, z, GLADE_RADIUS) || overCave(x, z)) continue;
+    const s = rng.range(1.5, 3.1);
+    out.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, terrainHeight(x, z), z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(rng.gauss() * 0.05, rng.range(0, Math.PI * 2), rng.gauss() * 0.05)),
+        new THREE.Vector3(s, s * rng.range(0.7, 1.25), s),
+      ),
+    );
+  }
+  return out;
+}
+
+function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, list: THREE.Matrix4[], shadows: boolean) {
+  const m = new THREE.InstancedMesh(geometry, material, Math.max(1, list.length));
+  list.forEach((matrix, k) => m.setMatrixAt(k, matrix));
+  m.count = list.length;
+  m.userData.full = list.length;
+  m.castShadow = shadows;
+  m.receiveShadow = true;
+  m.raycast = () => undefined;
+  m.instanceMatrix.needsUpdate = true;
+  m.computeBoundingSphere();
+  return m;
+}
+
+/** Bark tubes with a mossy top, for when there are no scans. */
+function logMaterial() {
+  const m = new THREE.MeshStandardMaterial({ ...barkParameters("oak"), color: new THREE.Color("#7d7468"), roughness: 0.95 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vUpN;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvUpN = normalize(mat3(instanceMatrix) * normal).y;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vUpN;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.32, 0.1), smoothstep(0.3, 0.9, vUpN) * 0.8);`,
+      );
+  };
+  m.customProgramCacheKey = () => "territory-log-v1";
+  return m;
+}
+
 export function Rocks() {
   const isTouch = useTerritoryStore((s) => s.isTouch);
-  const barkMaps = useTexture(BARK_TEX);
-  const sets = useMemo(() => {
-    const geos = [rockGeometry(1), rockGeometry(2), rockGeometry(3)];
-    const mat = rockMaterial();
-    const placed = placeRocks(isTouch ? 260 : 620);
-    const meshes = geos.map((g, i) => {
-      const list = placed[i];
-      const m = new THREE.InstancedMesh(g, mat, Math.max(1, list.length));
-      list.forEach((p, k) => m.setMatrixAt(k, p.matrix));
-      m.count = list.length;
-      m.userData.full = list.length;
-      m.castShadow = !isTouch;
-      m.receiveShadow = true;
-      m.raycast = () => undefined;
-      m.instanceMatrix.needsUpdate = true;
-      m.computeBoundingSphere();
-      return m;
-    });
-    const logMat = new THREE.MeshStandardMaterial({
-      ...(() => {
-        const maps = configureBarkMaps(barkMaps);
-        return { map: maps.map, normalMap: maps.normalMap, roughnessMap: maps.arm };
-      })(),
-      color: new THREE.Color("#7d7468"),
-      roughness: 0.95,
-    });
-    logMat.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying float vUpN;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvUpN = normalize(mat3(instanceMatrix) * normal).y;");
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying float vUpN;")
-        .replace(
-          "#include <map_fragment>",
-          `#include <map_fragment>
-           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.32, 0.1), smoothstep(0.3, 0.9, vUpN) * 0.8);`,
-        );
-    };
-    logMat.customProgramCacheKey = () => "territory-log-v1";
+  const { meshes, stone } = useMemo(() => {
+    const scans = propScans();
+    const placed = placeRocks(isTouch ? 260 : 620).map((set) => set.map((p) => p.matrix));
     const logs = placeLogs(isTouch ? 30 : 70);
-    const logMesh = new THREE.InstancedMesh(logGeometry(), logMat, Math.max(1, logs.length));
-    logs.forEach((m, k) => logMesh.setMatrixAt(k, m));
-    logMesh.count = logs.length;
-    logMesh.userData.full = logs.length;
-    logMesh.castShadow = !isTouch;
-    logMesh.receiveShadow = true;
-    logMesh.raycast = () => undefined;
-    logMesh.instanceMatrix.needsUpdate = true;
-    logMesh.computeBoundingSphere();
-    return { meshes, logMesh, mat, logMat };
-  }, [isTouch, barkMaps]);
+    const shadows = !isTouch;
+    if (!scans) {
+      const stone = rockMaterial();
+      return { stone, meshes: [...placed.map((list, i) => instanced(rockGeometry(i + 1), stone, list, shadows)), instanced(logGeometry(), logMaterial(), logs, shadows)] };
+    }
+    const { rocks, stump, trunk } = scans;
+    const stone = propMaterial(rocks[0], STONE.scanned, 0.35);
+    // Three sets of places, six stones: deal each set out between two.
+    const meshes = rocks.map((rock, i) => {
+      const geometry = seated(rock, (s) => new THREE.Vector3().setScalar(4 / (s.x + s.z)), -0.18);
+      const list = placed[i % 3].filter((_, k) => k % 2 === Math.floor(i / 3) % 2);
+      return instanced(geometry, stone, list, shadows);
+    });
+    meshes.push(
+      instanced(seated(stump, (s) => new THREE.Vector3().setScalar(2 / (s.x + s.z)), -0.06), propMaterial(stump, "#a89c8c", 0.4), placeStumps(isTouch ? 24 : 64), shadows),
+      instanced(seated(trunk, (s) => new THREE.Vector3(1 / s.x, 1 / s.y, 1 / s.z), -0.42), propMaterial(trunk, "#a39685", 0.45), logs, shadows),
+    );
+    return { stone, meshes };
+  }, [isTouch]);
 
   // Genesis: boulders and deadfall are set down one at a time.
   useFrame(() => {
     const k = genesis.running ? genesis.frame.rocks : 1;
-    sets.mat.color.set("#8a857c").multiplyScalar(0.26 + 0.74 * (genesis.running ? genesis.frame.life : 1));
-    for (const m of [...sets.meshes, sets.logMesh]) {
+    stone.color.set(propScans() ? STONE.scanned : STONE.made).multiplyScalar(0.26 + 0.74 * (genesis.running ? genesis.frame.life : 1));
+    for (const m of meshes) {
       const full = m.userData.full as number;
       const n = k >= 1 ? full : Math.floor(full * k);
       if (m.count !== n) m.count = n;
@@ -248,20 +332,19 @@ export function Rocks() {
 
   useEffect(
     () => () => {
-      sets.meshes.forEach((m) => m.geometry.dispose());
-      sets.mat.dispose();
-      sets.logMesh.geometry.dispose();
-      sets.logMat.dispose();
+      for (const m of meshes) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
     },
-    [sets],
+    [meshes],
   );
 
   return (
     <group>
-      {sets.meshes.map((m, i) => (
+      {meshes.map((m, i) => (
         <primitive key={i} object={m} />
       ))}
-      <primitive object={sets.logMesh} />
     </group>
   );
 }

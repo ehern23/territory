@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createRng } from "@/lib/random";
+import { leafScan } from "../scans";
 
 /**
  * Procedurally painted alpha atlases for ground cover. Colour is dilated into
@@ -41,6 +42,8 @@ function toTexture(data: Uint8ClampedArray, W: number, H: number) {
 let grassTex: THREE.DataTexture | null = null;
 
 export function getGrassAtlas() {
+  const scan = leafScan("grass");
+  if (scan) return scan;
   if (grassTex || typeof document === "undefined") return grassTex;
   const W = 512;
   const H = 256;
@@ -189,6 +192,8 @@ let fernTex: THREE.DataTexture | null = null;
  * a curved rachis with paired pinnae that shorten toward the tip.
  */
 export function getFernAtlas() {
+  const scan = leafScan("fern");
+  if (scan) return scan;
   if (fernTex || typeof document === "undefined") return fernTex;
   const W = 256;
   const H = 512;
@@ -248,6 +253,8 @@ let needleTex: THREE.DataTexture | null = null;
 
 /** Spruce sprigs in a 2×2 atlas, matching the broadleaf card layout. */
 export function getNeedleAtlas() {
+  const scan = leafScan("needle");
+  if (scan) return scan;
   if (needleTex || typeof document === "undefined") return needleTex;
   const C = 256;
   const canvas = document.createElement("canvas");

@@ -67,7 +67,9 @@ export function Channel({ shade }: { shade: T.Texture }) {
  float swell=n(q*.002+vec2(.0035,-.0052)*tm);
  vec2 fine=vec2(n(q*.016+vec2(.011,-.009)*tm),n(q.yx*.023+vec2(-.013,.009)*tm))-.5;
  vec2 slope=vec2(sin(dot(q,vec2(.32,.22))+tm*1.81+3.1*swell),cos(dot(q,vec2(.13,-.41))-tm*1.35+4.*swell))*.043;
- slope+=vec2(swell-.5,n(q*.0047-tm*.002)-.5)*.29+fine*.29;
+ slope+=vec2(swell-.5,n(q*.0047-tm*.002)-.5)*.2+fine*.2;
+ // Cat's-paws: small wind ripples, lost to distance before they can shimmer.
+ slope+=(vec2(n(q*.071+vec2(.021,.013)*tm),n(q.yx*.083-vec2(.017,.023)*tm))-.5)*.24*(1.-smoothstep(40.,300.,rangeToEye));
  float ring=0.;
  for(int i=0;i<8;i++){
    vec4 hit=wakes[i]; float age=tm-hit.z;
@@ -82,8 +84,8 @@ export function Channel({ shade }: { shade: T.Texture }) {
  float f=pow(1.-max(dot(v,normal),0.),3.);
  vec3 light=skyGradient(normalize(vec3(refl.x,abs(refl.y),refl.z)));
  float canopy=texture2D(shade,.5+(q+refl.xz*min(105.,25./max(.1,refl.y)))/3500.).r;
- vec3 c=mix(vec3(.008,.098,.084),vec3(.054,.33,.295),swell)*(1.-.85*night);
- c=mix(c,light,.13+.68*f);
+ vec3 c=mix(vec3(.014,.066,.05),vec3(.052,.2,.15),swell)*(1.-.85*night);
+ c=mix(c,light,.05+.72*f);
  c=mix(c,vec3(.014,.044,.025)*(1.-.88*night),smoothstep(.06,.79,canopy)*.85);
  c*=1.-edge*.71;
  float shine=pow(max(0.,dot(refl,uSunDir)),440.)*smoothstep(-.03,.04,uSunDir.y);
@@ -95,7 +97,7 @@ export function Channel({ shade }: { shade: T.Texture }) {
  c+=vec3(.004,.77,1.16)*night*(luminous*.82+foam*.44+ring*1.28);
  float mist=smoothstep(780.,2600.,rangeToEye);
  c=mix(c,coastAir(-v),mist);
- gl_FragColor=vec4(c,mix(clamp(.32+.36*f+.12*edge+.06*ring,.25,.92),1.,mist));
+ gl_FragColor=vec4(c,mix(clamp(.5+.34*f+.12*edge+.06*ring,.25,.92),1.,mist));
  }`}
       />
     </mesh>

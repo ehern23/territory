@@ -1,20 +1,13 @@
 import * as THREE from "three";
+import { PACKED_NORMAL, barkScan, type BarkKind } from "../scans";
 
-/** CC0 bark (Poly Haven `bark_brown_02`), shared by every tree. */
-export const BARK_TEX = {
-  map: "assets/textures/bark/diff.jpg",
-  normalMap: "assets/textures/bark/nor.jpg",
-  arm: "assets/textures/bark/arm.jpg",
-};
-
-export function configureBarkMaps(maps: { map: THREE.Texture; normalMap: THREE.Texture; arm: THREE.Texture }) {
-  for (const t of [maps.map, maps.normalMap, maps.arm]) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
-    t.needsUpdate = true;
-  }
-  maps.map.colorSpace = THREE.SRGBColorSpace;
-  maps.normalMap.colorSpace = THREE.NoColorSpace;
-  maps.arm.colorSpace = THREE.NoColorSpace;
-  return maps;
+/**
+ * The scanned bark a material needs, as MeshStandardMaterial parameters. With
+ * no scans to hand it is plain wood in the asked-for colour.
+ */
+export function barkParameters(kind: BarkKind): THREE.MeshStandardMaterialParameters {
+  const scan = barkScan(kind);
+  // `defines` is a real material property, only missing from the parameter types.
+  const defines = { STANDARD: "", ...(scan ? PACKED_NORMAL : {}) };
+  return { map: scan?.map ?? null, normalMap: scan?.normalMap ?? null, ...({ defines } as object) };
 }

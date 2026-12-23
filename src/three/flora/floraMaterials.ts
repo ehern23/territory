@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { barkScan, type BarkKind } from "../scans";
+import { barkParameters } from "./barkMaps";
 import { GEN_FOREST_GLSL, genesisUniforms } from "../genesis/genesisState";
 
 /**
@@ -49,8 +51,8 @@ export const floraGlobals = {
       new THREE.Color("#94582c"),
       new THREE.Color("#c08636"),
       new THREE.Color("#a29a3a"),
-      new THREE.Color("#5f9234"),
-      new THREE.Color("#3f8a2e"),
+      new THREE.Color("#658c3a"),
+      new THREE.Color("#487f34"),
     ],
   },
   uSpringColor: { value: new THREE.Color("#b5dc6e") },
@@ -150,6 +152,7 @@ attribute float aShade;
 #ifdef FLORA_COLOR
 varying vec3 vLeafTint;
 varying float vFocus;
+varying float vLeafSnow;
 #endif
 
 vec3 leafPalette(float v) {
@@ -173,13 +176,22 @@ const FOLIAGE_VERTEX = /* glsl */ `
   transformed = aCenter + (transformed - aCenter) * keep;
 
   #ifdef FLORA_COLOR
+    vLeafSnow = 0.0;
     float v = clamp(uVitality + (aLeaf.x - 0.5) * 0.46, 0.0, 1.0);
     vec3 tint = leafPalette(v);
     tint = mix(tint, uSpringColor, spring * (0.55 + 0.45 * aLeaf.x));
     #ifdef WILD_BROADLEAF
       tint *= mix(vec3(1.), vec3(4.1,0.66,0.23), uSeasons.x * (0.58+0.42*aLeaf.x));
       tint *= mix(vec3(1.),vec3(1.16,1.4,0.78),uSeasons.z);
-      tint = mix(tint,vec3(0.58,0.66,0.72),uSeasons.y * (0.18+0.55*aLeaf.y));
+      vLeafSnow = uSeasons.y * smoothstep(-0.35, 0.6, normal.y) * (0.3 + 0.66 * aLeaf.y);
+    #else
+      // Snow settles on the upper cards of an account tree and leaves the rest
+      // showing: its colour is still its health.
+      #ifdef USE_INSTANCING
+        vLeafSnow = uSeasons.y * smoothstep(-0.2, 0.7, normal.y) * (0.16 + 0.6 * aLeaf.y);
+      #else
+        vLeafSnow = uSeasons.y * smoothstep(0.35, 0.95, normal.y) * (0.12 + 0.4 * aLeaf.y);
+      #endif
     #endif
     vLeafTint = tint * aShade;
     vFocus = focus;
@@ -279,6 +291,16 @@ function bindUniforms(shader: THREE.WebGLProgramParametersWithUniforms, tree: Tr
   Object.assign(shader.uniforms, floraGlobals, tree, extra, { uGenForest: genesisUniforms.uGenForest });
 }
 
+export type Capture = "albedo" | "normal";
+
+/** Runs last, over whatever the lit material worked out. */
+const captureOutput = (c?: Capture) =>
+  c === "albedo"
+    ? "#include <dithering_fragment>\ngl_FragColor = vec4(diffuseColor.rgb, gl_FragColor.a);\n#include <colorspace_fragment>"
+    : c === "normal"
+      ? "#include <dithering_fragment>\ngl_FragColor = vec4(normal * 0.5 + 0.5, gl_FragColor.a);"
+      : "#include <dithering_fragment>";
+
 /** Leaf-card foliage. One per tree (per-tree uniforms), or shared for the backdrop. */
 export function createFoliageMaterial(
   atlas: THREE.Texture | null,
@@ -287,6 +309,8 @@ export function createFoliageMaterial(
     translucency?: number;
     alphaToCoverage?: boolean;
     lod?: LodFade;
+    /** For the impostor atlas: write unlit colour, or the view-space normal, instead of lit colour. */
+    capture?: Capture;
     /** How far sunlight turns the lit leaves toward gold, 0-1. Lower on the account trees, whose colour is their health. */
     sunlit?: number;
   } = {},
@@ -313,7 +337,7 @@ export function createFoliageMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform float uTranslucency;\nuniform float uSunlit;\nuniform vec2 uAtlasSize;\nvarying vec3 vLeafTint;\nvarying float vFocus;`,
+        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform float uTranslucency;\nuniform float uSunlit;\nuniform vec2 uAtlasSize;\nvarying vec3 vLeafTint;\nvarying float vFocus;\nvarying float vLeafSnow;`,
       )
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${LOD_FRAGMENT}`)
       .replace("#include <alphatest_fragment>", SHARP_ALPHATEST)
@@ -336,7 +360,9 @@ export function createFoliageMaterial(
           texel.a *= 1.0 + lod * 0.45;
           diffuseColor *= texel;
         #endif
+        float leafLum = dot(diffuseColor.rgb, vec3(0.33));
         diffuseColor.rgb *= vLeafTint;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.8, 0.88) * (0.62 + 1.1 * leafLum), vLeafSnow);
         `,
       )
       .replace(
@@ -351,14 +377,15 @@ export function createFoliageMaterial(
           outgoingLight += reflectedLight.directDiffuse * (lit - 1.0);
           // Light scatters from leaf to leaf, so the shade inside a crown is
           // deep green, never black.
-          outgoingLight += reflectedLight.indirectDiffuse * 0.6 * step(0.01, uSunlit);
+          outgoingLight += reflectedLight.indirectDiffuse * vec3(1.15, 1.3, 0.95) * step(0.01, uSunlit);
           outgoingLight += diffuseColor.rgb * uSunColor * lit * (back * uTranslucency + 0.05);
         }
         ${quietGrade("vFocus")}
         `,
-      );
+      )
+      .replace("#include <dithering_fragment>", captureOutput(opts.capture));
   };
-  material.customProgramCacheKey = () => `flora-foliage-v8${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-foliage-v11${opts.capture ?? ""}${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
 
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
@@ -382,7 +409,7 @@ ${COMMON_VERTEX}
 attribute vec2 aBark;
 varying float vDormant;
 varying float vFocus;
-varying float vUp; varying float vSoil;
+varying float vUp; varying float vSoil; varying vec3 vBarkN; varying float vBarkY;
 `;
 
 const BARK_VERTEX = /* glsl */ `
@@ -400,32 +427,30 @@ const BARK_VERTEX = /* glsl */ `
     n = mat3(instanceMatrix) * n;
   #endif
   vSoil = 1.0 - smoothstep(0.0, 3.8, position.y);
-  vUp = normalize(mat3(modelMatrix) * n).y;
+  vBarkY = position.y;
+  vBarkN = normalize(mat3(modelMatrix) * n);
+  vUp = vBarkN.y;
 }
 `;
 
 export function createBarkMaterial(
-  maps: { map: THREE.Texture; normalMap: THREE.Texture; arm: THREE.Texture } | null,
+  kind: BarkKind,
   tree: TreeUniforms,
-  opts: { color?: THREE.ColorRepresentation; moss?: number; lod?: LodFade } = {},
+  opts: { color?: THREE.ColorRepresentation; moss?: number; lod?: LodFade; capture?: Capture } = {},
 ) {
   const material = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(opts.color ?? "#5b5249"),
-    // null, not undefined: three warns on undefined parameters.
-    map: maps?.map ?? null,
-    normalMap: maps?.normalMap ?? null,
-    roughnessMap: maps?.arm ?? null,
-    aoMap: maps?.arm ?? null,
-    aoMapIntensity: 0.35,
-    roughness: 0.92,
+    ...barkParameters(kind),
+    color: new THREE.Color(opts.color ?? "#6b5f50"),
+    roughness: 0.94,
     metalness: 0,
-    normalScale: new THREE.Vector2(0.9, 0.9),
+    normalScale: new THREE.Vector2(1.15, 1.15),
     envMapIntensity: 0.5,
   });
+  const mean = { value: barkScan(kind)?.mean ?? new THREE.Color(1, 1, 1) };
   const moss = { value: opts.moss ?? 0.5 };
   const lodFade = { value: new THREE.Vector2(opts.lod?.near ?? 0, opts.lod?.far ?? 0) };
   material.onBeforeCompile = (shader) => {
-    bindUniforms(shader, tree, { uMoss: moss, uLodFade: lodFade });
+    bindUniforms(shader, tree, { uMoss: moss, uLodFade: lodFade, uBarkMean: mean });
     if (opts.lod) shader.defines = { ...(shader.defines ?? {}), FLORA_LOD: "" };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${BARK_PARS}\n${LOD_PARS_V}`)
@@ -433,40 +458,55 @@ export function createBarkMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform vec3 uMossColor;\nuniform float uMoss;\nvarying float vDormant;\nvarying float vFocus;\nvarying float vUp; varying float vSoil;`,
+        `#include <common>\n${SHARED_FRAGMENT_PARS}\n${LOD_PARS_F}\nuniform vec3 uMossColor;\nuniform float uMoss;\nuniform vec3 uBarkMean;\nuniform vec3 uSeasons;\nvarying float vDormant;\nvarying float vFocus;\nvarying float vUp; varying float vSoil; varying vec3 vBarkN; varying float vBarkY;`,
       )
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${LOD_FRAGMENT}`)
       .replace(
         "#include <map_fragment>",
         /* glsl */ `
-        #include <map_fragment>
+        float barkSnow = 0.0;
         {
-          // The photo bark is treated as luminance detail over a controlled
-          // grey-brown, so crevices never crush to black.
-          float l = dot(diffuseColor.rgb, vec3(0.33)) / max(dot(diffuse, vec3(0.33)), 0.001);
-          diffuseColor.rgb = diffuse * (0.3 + 1.05 * l);
-          // A second scale breaks up repeated bark tiles and groups lichen
-          // on damp roots. Both scales use the local photo texture.
-          vec3 micro = texture2D(map, vMapUv * vec2(3.7, 2.9) + 0.38).rgb;
-          float grain = dot(micro,vec3(0.33));
-          float close = 1.0 - smoothstep(22.0, 130.0, length(vViewPosition));
-          diffuseColor.rgb *= mix(1.0, clamp(0.58 + 1.45 * grain,0.61,1.38), close);
-          float m = smoothstep(0.25, 0.85, vUp) * uMoss;
-          m += (1.0-m) * smoothstep(0.28,0.62,grain) * (0.18+0.48*vSoil) * uMoss;
-          m += (1.0-m) * vSoil * smoothstep(0.22, 0.52, l) * 0.64;
-          diffuseColor.rgb = mix(diffuseColor.rgb, uMossColor * (0.55 + 0.9 * l), m);
-          diffuseColor.rgb *= 1.0 - 0.31 * vSoil;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.05, 1.02, 1.0), vDormant * 0.65);
+          float relief = 0.5;
+          float l = 1.0;
+          float patches = 0.5;
+          #ifdef USE_MAP
+            // The scan relative to its own average, over the species' colour:
+            // cracks, plates and lichen keep their hue without deciding the tree's.
+            vec3 rel = min(texture2D(map, vMapUv).rgb / uBarkMean, vec3(3.0));
+            relief = texture2D(normalMap, vNormalMapUv).b;
+            // A second, much larger reading breaks up the repeat.
+            vec2 broad = vMapUv * vec2(0.23, 0.17) + 0.37;
+            float far = dot(texture2D(map, broad).rgb / uBarkMean, vec3(0.33));
+            patches = clamp(far * 0.5, 0.0, 1.0);
+            l = dot(rel, vec3(0.33));
+            diffuseColor.rgb = diffuse * mix(vec3(l), rel, 0.6) * mix(0.44, 0.84, patches);
+          #endif
+          // Moss keeps to the damp: the foot of the bole, ledges, one side, and up out of the cracks.
+          float damp = 0.5 + 0.5 * dot(normalize(vBarkN.xz + 1e-4), vec2(-0.45, -0.89));
+          float m = smoothstep(0.45, 1.0, vUp + 0.5 * (patches - 0.5)) * 0.75 + vSoil * (0.35 + 0.65 * damp) * smoothstep(0.3, 0.62, patches + 0.25 * (0.5 - relief));
+          m = clamp(m * uMoss * 1.25, 0.0, 0.92);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uMossColor * (0.35 + 0.65 * l) * (0.8 + 0.5 * patches), m);
+          diffuseColor.rgb *= 1.0 - 0.28 * vSoil;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))) * vec3(1.75, 1.7, 1.66), vDormant * 0.65);
+          // Snow lies along the top of every limb and is driven into the bark on the windward side.
+          barkSnow = uSeasons.y * clamp(smoothstep(0.25, 0.62, vUp + (relief - 0.5) * 0.35) + 0.6 * smoothstep(0.86, 1.25, dot(vBarkN, vec3(-0.82, 0.05, -0.57)) + (relief - 0.5) * 0.9 + (patches - 0.5) * 0.5), 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.92), barkSnow * 0.94);
         }
         `,
       )
       .replace(
         "#include <opaque_fragment>",
-        // A little bounce light keeps shaded bark from collapsing to black.
-        `outgoingLight += diffuseColor.rgb * vec3(0.20, 0.20, 0.17);\n${quietGrade("vFocus")}`,
-      );
+        // Past the shadow map a wild trunk would stand in full sun under a closed canopy.
+        `#ifdef FLORA_LOD
+          outgoingLight -= reflectedLight.directDiffuse * 0.75 * smoothstep(95.0, 150.0, vLodDist) * (1.0 - smoothstep(9.0, 20.0, vBarkY));
+        #endif
+        ` +
+        // Light off the leaves and litter around it keeps shaded bark from collapsing to black.
+        `outgoingLight += diffuseColor.rgb * vec3(0.07, 0.075, 0.055);\n${quietGrade("vFocus")}`,
+      )
+      .replace("#include <dithering_fragment>", captureOutput(opts.capture));
   };
-  material.customProgramCacheKey = () => `flora-bark-v5${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-bark-v7-${kind}${opts.capture ?? ""}${opts.lod ? "-lod" : ""}`;
   return material;
 }
 
