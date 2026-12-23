@@ -191,7 +191,11 @@ export function SkyControl() {
   const show = useCallback((next: boolean) => {
     const pill = pillRef.current;
     if (pill) setPillSize({ w: pill.offsetWidth, h: pill.offsetHeight });
-    if (next) setPanelLive(true);
+    if (next) {
+      setPanelLive(true);
+      // A phone has room for one card at a time.
+      if (useTerritoryStore.getState().isCompact) useUiStore.getState().setLegend(false);
+    }
     // Put the clip back before folding. Set on the node directly: once it starts leaving, React no longer renders it.
     else panelRef.current?.removeAttribute("data-grown");
     setOpen(next);
@@ -419,7 +423,7 @@ export function SkyControl() {
 
                     <label className="flex items-center justify-between gap-3 pt-3 border-t border-white/10 text-[11.5px] text-paper-60 cursor-pointer">
                       <span>
-                        Performance stats <span className="text-paper-40">· ` key</span>
+                        Performance stats {!isCompact && <span className="text-paper-40">· ` key</span>}
                       </span>
                       <input
                         type="checkbox"

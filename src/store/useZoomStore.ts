@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { LAST_STOP, ZOOM_SECONDS, stopTime, type ZoomPlan } from "@/domain/zoom";
+import { LAST_STOP, ZOOM_SECONDS, stopAt, stopTime, type ZoomPlan } from "@/domain/zoom";
 import { useExploreStore } from "./useExploreStore";
 import { guided, useGuideStore } from "./useGuideStore";
 import { useTerritoryStore } from "./useTerritoryStore";
@@ -67,6 +67,11 @@ export function zoomBy(seconds: number) {
 
 export function toggleZoom() {
   const { playing } = useZoomStore.getState();
+  if (useTerritoryStore.getState().reducedMotion) {
+    // Play would be nineteen seconds of moving camera. Turn to the next still instead, and round again from the last.
+    const at = stopAt(zoomClock.goal ?? zoomClock.t);
+    return zoomTo(at >= LAST_STOP ? 0 : at + 1);
+  }
   if (!playing && zoomClock.t >= ZOOM_SECONDS - 0.05) zoomClock.t = 0;
   zoomClock.goal = null;
   useZoomStore.setState({ playing: !playing });

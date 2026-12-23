@@ -21,6 +21,7 @@ import { celestial, clockFromDate } from "./sky/celestial";
 import { genesis } from "./genesis/genesisState";
 import { tickZoom, useZoomStore, zoomClock } from "@/store/useZoomStore";
 import { zoomProgress, type ZoomPlan } from "@/domain/zoom";
+import { isPortrait, portraitOverview } from "./overviewFrame";
 import { zoomPath, type ZoomPath } from "./zoomPath";
 import { focus } from "./focus";
 import { CAVE_GLIDE_S, lookoutFloor } from "./falcon/lair";
@@ -66,15 +67,15 @@ interface Shot {
 }
 
 function overviewShot(aspect: number): Shot {
-  const portrait = aspect < 0.9;
+  if (isPortrait(aspect)) return { ...portraitOverview(), minDistance: 30, maxDistance: 2600 };
   // On desktop the territory panel sits on the left: push the territory right.
-  const shift = portrait ? 0 : -125;
+  const shift = -125;
   // Low enough that the giants stand above the canopy with the ranges and a
   // strip of sky behind them, high enough that all eight stay apart.
   return {
-    target: new THREE.Vector3(WORLD_CENTER.x + shift, portrait ? 70 : 105, WORLD_CENTER.z - (portrait ? 110 : 40)),
-    distance: portrait ? 1560 : aspect < 1.3 ? 1400 : 1290,
-    polar: portrait ? 1.3 : 1.45,
+    target: new THREE.Vector3(WORLD_CENTER.x + shift, 105, WORLD_CENTER.z - 40),
+    distance: aspect < 1.3 ? 1400 : 1290,
+    polar: 1.45,
     azimuth: 0.05,
     minDistance: 30,
     maxDistance: 2600,
