@@ -59,6 +59,8 @@ export interface LeafCard {
   size: number;
   limb: number;
   flex: number;
+  /** Which way the spray grows. Without it the card is turned at random, which suits a cluster of round leaves. */
+  along?: THREE.Vector3;
 }
 
 export interface LimbFrame {

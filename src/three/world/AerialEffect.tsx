@@ -14,6 +14,10 @@ import { genesisUniforms } from "../genesis/genesisState";
 import { CANOPY_GLSL, canopyUniforms, getGroundMap } from "./canopyMap";
 import { MAP_HALF } from "../layout";
 import { readSunShadow, sunShadow } from "./sunShadow";
+import { airLight } from "./airLight";
+import { BIOMES } from "../biomes/biomes";
+import { tidal } from "../biomes/level";
+import { useTerritoryStore } from "@/store/useTerritoryStore";
 
 /**
  * The air between the camera and the forest, as one screen pass over the
@@ -24,6 +28,9 @@ import { readSunShadow, sunShadow } from "./sunShadow";
  *   away from it. A single fog colour can only ever match one side.
  * - Valley mist. A thin layer that thickens toward the valley floor: the
  *   canopy sits in it at dawn and the account giants stand clear of it.
+ * - Light in the air. Under the trees the ray is walked step by step and the
+ *   sun's shadow map says which of it is lit, so trunks and crowns cut the
+ *   low sun into beams and mist pools between them (see airLight).
  * - Cloud shadows. Soft patches that drift over the whole valley with the
  *   wind, sized and thinned by the cloud cover.
  *
@@ -55,21 +62,29 @@ uniform vec3 uBeamColor;
 uniform float uBeam;
 uniform float uPool;
 uniform float uSunPower;
-#define AIR_STEPS 20
+uniform float uTidal;
+/** Strides per ray, and how far out the trees are solid. */
+uniform int uSteps;
+uniform float uSolid;
 ${CANOPY_GLSL}
 
-float groundAt(vec2 xz) { return textureLod(uGround, xz / ${(2 * MAP_HALF).toFixed(1)} + 0.5, 0.0).r; }
+float groundAt(vec2 xz) { return uTidal > 0.5 ? 0.0 : textureLod(uGround, xz / ${(2 * MAP_HALF).toFixed(1)} + 0.5, 0.0).r; }
 
 uniform highp sampler2DShadow uSunShadow;
 uniform mat4 uSunMatrix;
 
 /** How much sun reaches a point in the air. Near the camera the sun's own shadow map knows; past it, open sky between crowns. */
-float sunReaches(vec3 p, float h) {
+float sunReaches(vec3 p, float h, float along) {
   vec3 q = (uSunMatrix * vec4(p, 1.0)).xyz;
   vec3 e = abs(q - 0.5);
   float inside = 1.0 - smoothstep(0.42, 0.495, max(e.x, max(e.y, e.z)));
   float far = 1.0 - 0.85 * canopyShade(p.xz + normalize(uLightDir).xz * 14.0, 1.5) * (1.0 - smoothstep(18.0, 60.0, h));
-  return inside > 0.0 ? mix(far, texture(uSunShadow, q), inside) : far;
+  // Too far off to tell one gap from the next: settle to the forest's average, or whole hillsides hang in stripes.
+  far = mix(far, 0.55, max(uTidal, smoothstep(180.0, 420.0, along)));
+  if (inside <= 0.0) return far;
+  // Beyond the solid trees stand pictures of trees, which cast nothing into the map: there it knows only the giants.
+  float solid = max(uTidal, 1.0 - smoothstep(0.62 * uSolid, uSolid, distance(p, uCamPos)));
+  return mix(far, texture(uSunShadow, q) * mix(far, 1.0, solid), inside);
 }
 
 /** Mist stands only this high over the ground, so only this much of a ray is worth walking. */
@@ -98,8 +113,8 @@ vec3 forestAir(vec3 col, vec3 dir, float dist) {
   float span = s1 - s0;
   float bend = uCamPos.y > top ? 1.0 : 1.7;
   float prev = 0.0;
-  for (int i = 0; i < AIR_STEPS; i++) {
-    float next = span * pow(float(i + 1) / float(AIR_STEPS), bend);
+  for (int i = 0; i < uSteps; i++) {
+    float next = span * pow(float(i + 1) / float(uSteps), bend);
     float ds = next - prev;
     vec3 p = uCamPos + dir * (s0 + prev + ds * jitter);
     prev = next;
@@ -109,10 +124,33 @@ vec3 forestAir(vec3 col, vec3 dir, float dist) {
     float rho = (uPool * exp(-h / 13.0) * smoothstep(0.32, 0.72, n) + uBeam * 0.0011 * exp(-h / 48.0)) * fade;
     float a = 1.0 - exp(-rho * ds);
     float shade = canopyShade(p.xz, 2.0) * (1.0 - smoothstep(12.0, 50.0, h));
-    glow += through * a * (uBeamColor * vec3(1.12, 0.96, 0.74) * uSunPower * phase * sunReaches(p, h) + uMistColor * mix(0.4, 0.1, shade));
+    glow += through * a * (uBeamColor * vec3(1.12, 0.96, 0.74) * uSunPower * phase * sunReaches(p, h, s0 + prev) + uMistColor * mix(0.4, 0.1, shade));
     through *= 1.0 - a;
   }
   return col * through + glow;
+}
+
+/** Under water the surface is the canopy: ripples let the sun down in blades, and the kelp cuts into them. */
+vec3 seaShafts(vec3 dir, float dist) {
+  float s1 = min(dist, 380.0);
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 l = normalize(uLightDir);
+  vec2 slant = l.xz / max(l.y, 0.3);
+  float sum = 0.0;
+  float prev = 0.0;
+  for (int i = 0; i < uSteps; i++) {
+    float next = s1 * pow(float(i + 1) / float(uSteps), 1.5);
+    float ds = next - prev;
+    float s = prev + ds * jitter;
+    prev = next;
+    vec3 p = uCamPos + dir * s;
+    // Where this point's light came in through the surface.
+    vec2 q = p.xz + slant * (120.0 - p.y);
+    float rip = textureLod(uNoise, q * 0.0052 + uTime * vec2(0.0021, -0.0013), 1.0).r * 0.62 + textureLod(uNoise, q * 0.0113 - uTime * vec2(0.0016, 0.0024), 1.0).r * 0.38;
+    sum += ds * exp(-s * 0.0052) * smoothstep(0.5, 0.68, rip) * sunReaches(p, 0.0, s) * smoothstep(-30.0, 110.0, p.y);
+  }
+  float toward = 0.45 + 0.9 * pow(max(dot(dir, l), 0.0), 3.0);
+  return vec3(0.34, 0.74, 0.66) * uSunPower * uBeam * toward * sum * 0.0034;
 }
 
 ${SKY_GRADIENT_GLSL}
@@ -132,7 +170,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec3 dir = normalize((uCamWorld * vec4(vp, 0.0)).xyz);
   vec3 wp = uCamPos + dir * dist;
   vec3 col = inputColor.rgb;
-  if (open) { outputColor = vec4(uCoast > .5 ? col : forestAir(col, dir, 1.0e5), 1.0); return; }
+  if (open) { outputColor = vec4(forestAir(col, dir, 1.0e5), 1.0); return; }
 
   if(uWater>.001){
     float loft=smoothstep(-.63,.5,dir.y);
@@ -143,11 +181,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     float shafts=textureLod(uNoise,q+uTime*.00085,4.2).r;
     float ripple=textureLod(uNoise,q*2.6-uTime*.0014,3.8).r;
     float sunlit=.26+.5*loft;
-    ocean+=vec3(.30,.62,.58)*sunlit*(.2+.8*loft)*smoothstep(.4,.78,shafts*.85+ripple*.15);
+    ocean+=vec3(.30,.62,.58)*sunlit*(.2+.8*loft)*smoothstep(.4,.78,shafts*.85+ripple*.15)*.6;
     ocean+=vec3(.12,.42,.46)*smoothstep(.2,1.,dir.y)*smoothstep(.36,.72,ripple);
     ocean*=1.-.9*uNight;
     vec3 nearCol=col*vec3(.78,.96,.91)+vec3(.001,.021,.025);
     nearCol=mix(nearCol,ocean,depth>=.9999995?1.:min(1.,veil*.73+.14*loft+.26*smoothstep(1300.,1990.,dist)));
+    if(uBeam>.001) nearCol+=seaShafts(dir,depth>=.9999995?1.e5:dist);
     outputColor=vec4(mix(col,nearCol,uWater),1.);return;
   }
 
@@ -156,7 +195,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     vec3 mist=coastAir(dir);
     // Leave clear water near the viewer. Fade to a single horizon at grazing angles.
     float fade=max(fog*.52+.34*smoothstep(1430.,2750.,dist),smoothstep(0.,.015,dir.y)*fog);
-    outputColor=vec4(mix(col,mist,fade),1.);return;
+    col=mix(col,mist,fade);
+    if(uBeam>.001||uPool>.0001) col=forestAir(col,dir,dist);
+    outputColor=vec4(col,1.);return;
   }
   // Cloud shadows, cast along the light from a deck well above the peaks.
   if (uCloudShadow > 0.001) {
@@ -176,8 +217,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   // Sample two depths in the low layer. The wisps stay in the valley
   // under camera rotation and converge to zero at the viewer.
   vec2 drift = uTime * vec2(0.00024, 0.00008);
-  float bank = textureLod(uNoise, mix(uCamPos.xz, wp.xz, 0.77) * vec2(0.005, 0.012) * NOISE_INV + drift, 0.0).r;
-  float wisp = textureLod(uNoise, wp.xz * vec2(0.012, 0.019) * NOISE_INV + drift * 1.6, 0.0).r;
+  float bank = textureLod(uNoise, (mix(uCamPos.xz, wp.xz, 0.77) + wp.y * vec2(0.9, 0.7)) * vec2(0.005, 0.012) * NOISE_INV + drift, 0.0).r;
+  // Height counts too, or on a cliff, where only height changes, the wisps hang in stripes.
+  float wisp = textureLod(uNoise, (wp.xz + wp.y * vec2(0.8, 1.1)) * vec2(0.012, 0.019) * NOISE_INV + drift * 1.6, 0.0).r;
   float density = smoothstep(0.27, 0.69, mix(bank, wisp, 0.32));
   float opticalDepth = dist * uHaze * (0.97 + (0.03 + 0.50 * density) * basin);
   float haze = 1.0 - exp(-opticalDepth * opticalDepth);
@@ -272,6 +314,9 @@ class AerialEffect extends Effect {
         ["uSunShadow", sunShadow.map as THREE.Uniform],
         ["uSunMatrix", sunShadow.matrix as THREE.Uniform],
         ["uPool", new THREE.Uniform(0)],
+        ["uTidal", new THREE.Uniform(0)],
+        ["uSteps", new THREE.Uniform(20)],
+        ["uSolid", new THREE.Uniform(150)],
       ]),
     });
   }
@@ -282,7 +327,10 @@ class AerialEffect extends Effect {
   }
 }
 
+const AIR = { beam: 0, pool: 0, power: 0 };
+
 export function Aerial() {
+  // One effect for the life of the scene: the composer would go on drawing the first if it were ever replaced.
   const effect = useMemo(() => new AerialEffect(), []);
   useFrame(({ camera }) => {
     const u = effect.uniforms;
@@ -298,10 +346,16 @@ export function Aerial() {
     u.get("uHaze")!.value = sky.haze * air;
     u.get("uMist")!.value = sky.mist * air;
     u.get("uCloudShadow")!.value = sky.cloudShadow * air;
-    const dbg = (window as unknown as { __beam?: [number, number] }).__beam;
-    u.get("uBeam")!.value = (dbg?.[0] ?? 1) * air;
-    u.get("uSunPower")!.value = sky.lightIntensity * 0.42;
-    u.get("uPool")!.value = (dbg?.[1] ?? 0.006) * air;
+    const biome = BIOMES[useBiomeStore.getState().biome];
+    const lit = airLight(sky, biome.air ?? 1, AIR);
+    u.get("uBeam")!.value = lit.beam * air;
+    u.get("uPool")!.value = biome.id === "kelp" ? 0 : lit.pool * air;
+    u.get("uSunPower")!.value = lit.power;
+    // A phone, or a machine that is struggling, walks the air in half as many strides.
+    const { isTouch, lowPower } = useTerritoryStore.getState();
+    u.get("uSteps")!.value = isTouch || lowPower ? 10 : 20;
+    u.get("uSolid")!.value = isTouch ? 95 : 150;
+    u.get("uTidal")!.value = tidal(biome.id) ? 1 : 0;
   });
   return <primitive object={effect} dispose={null} />;
 }

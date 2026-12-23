@@ -1,5 +1,6 @@
 "use client";
 
+import { getFoliageAtlas } from "../flora/foliageAtlas";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
@@ -21,6 +22,7 @@ const GENESIS_STAGE = {
   ferns: genesisUniforms.uGenFerns,
   flowers: genesisUniforms.uGenFlowers,
   pebbles: genesisUniforms.uGenPebbles,
+  saplings: genesisUniforms.uGenFerns,
 } as const;
 
 /**
@@ -33,7 +35,7 @@ const GENESIS_STAGE = {
  * cost is the same whether you are in a glade or on the far side of the map.
  */
 
-type Channel = "grass" | "ferns" | "flowers" | "pebbles";
+type Channel = "grass" | "ferns" | "flowers" | "pebbles" | "saplings";
 
 interface LayerSpec {
   channel: Channel;
@@ -48,13 +50,20 @@ interface LayerSpec {
   wind: number;
   /** Atlas laid out as N cells side by side; one is picked per instance. */
   cells?: number;
+  /** How much light comes through its leaves from behind. */
+  glow?: number;
 }
+
+/** Plants gather in beds a few strides across, with bare litter between. */
+const DRIFT = "smoothstep(-0.5, 0.9, sin(dot(cWorld, vec2(0.11, 0.07)) + 1.7 * sin(cWorld.y * 0.09)) + 0.7 * sin(dot(cWorld, vec2(-0.13, 0.19))))";
 
 const CHANNEL_EXPR: Record<Channel, string> = {
   grass: "cov.r",
-  ferns: "cov.g",
+  ferns: `max(cov.g, uUnderstory * ${DRIFT} * (1.0 - smoothstep(0.02, 0.2, cov.a)))`,
   // The first meadow is thick with flowers wherever the land is open (uGenBloom; zero once the forest has grown).
   flowers: "max(cov.b, uGenBloom * 0.85 * smoothstep(0.78, 1.0, cov.r) * (1.0 - cov.a))",
+  // Saplings come up in loose drifts where the ferns are, thickest where a gap in the trees lets the light down.
+  saplings: "max(cov.g, uUnderstory * 0.8 * (1.0 - smoothstep(0.02, 0.2, cov.a))) * smoothstep(0.1, 0.9, sin(cWorld.x * 0.043 + 2.0 * sin(cWorld.y * 0.021)) + sin(cWorld.y * 0.057 + 1.3)) * (0.4 + 0.6 * (1.0 - canopyShade(cWorld, 2.0))) * (1.0 - canopyAt(cWorld).x)",
   // Pebbles gather on stream banks and lightly everywhere else.
   pebbles: "max(smoothstep(0.02, 0.4, cov.a) * (1.0 - smoothstep(0.75, 0.95, cov.a)), 0.06)",
 };
@@ -87,45 +96,91 @@ function tuftGeometry(w: number, h: number, splay: number, quads = 3) {
   return g;
 }
 
-/** A fern: fronds arching out and down from the crown, each a strip of quads. */
-function fernGeometry() {
-  const g = new THREE.BufferGeometry();
+/** Collects quads for the plants below. */
+function quads() {
   const pos: number[] = [];
   const uv: number[] = [];
   const nor: number[] = [];
   const idx: number[] = [];
-  const fronds = 6;
-  const segs = 3;
+  return {
+    pos, uv, nor, idx,
+    geometry() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+      g.setIndex(idx);
+      return g;
+    },
+  };
+}
+
+/**
+ * A sword fern: a vase of long narrow fronds. Each climbs steeply out of the
+ * crown, arches over and hangs at the tip, no two to the same height.
+ */
+export function fernGeometry(fronds = 10, segs = 4) {
+  const q = quads();
   const rng = createRng(5);
   for (let f = 0; f < fronds; f++) {
-    const a = (f / fronds) * Math.PI * 2 + rng.gauss() * 0.25;
+    const a = (f / fronds) * Math.PI * 2 + rng.gauss() * 0.22;
     const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    const len = 1.0 + rng.next() * 0.35;
-    const rise = 0.55 + rng.next() * 0.25;
-    const base = pos.length / 3;
+    // The young fronds in the middle stand; the old ones outside lie down.
+    const inner = f % 3 === 0 ? 1 : 0;
+    const side = new THREE.Vector3(-dir.z, rng.gauss() * 0.22, dir.x).normalize();
+    const step = (rng.range(1.15, 1.45) * (inner ? 0.86 : 1)) / segs;
+    let pitch = inner ? rng.range(1.25, 1.42) : rng.range(0.85, 1.15);
+    const fall = (inner ? rng.range(1.2, 1.6) : rng.range(1.5, 1.95)) / segs;
+    const p = dir.clone().multiplyScalar(0.05);
+    const base = q.pos.length / 3;
     for (let s = 0; s <= segs; s++) {
       const t = s / segs;
-      // Arch: rises then droops at the tip.
-      const p = dir.clone().multiplyScalar(len * t).setY(rise * Math.sin(t * Math.PI * 0.85) - t * t * 0.25);
-      const w = 0.42 * (1 - t * 0.25);
+      const n = new THREE.Vector3(-dir.x * Math.sin(pitch), Math.cos(pitch), -dir.z * Math.sin(pitch)).multiplyScalar(0.6).add(new THREE.Vector3(dir.x * 0.3, 0.8, dir.z * 0.3)).normalize();
       for (const sgn of [-1, 1]) {
-        const q = p.clone().addScaledVector(side, sgn * w);
-        pos.push(q.x, q.y, q.z);
-        uv.push(sgn < 0 ? 0 : 1, 1 - t);
-        nor.push(dir.x * 0.3, 1, dir.z * 0.3);
+        q.pos.push(p.x + side.x * sgn * 0.17, p.y + side.y * sgn * 0.17, p.z + side.z * sgn * 0.17);
+        q.uv.push(sgn < 0 ? 0 : 1, 1 - t);
+        q.nor.push(n.x, n.y, n.z);
+      }
+      p.addScaledVector(dir, Math.cos(pitch) * step).y += Math.sin(pitch) * step;
+      pitch -= fall;
+      if (s < segs) {
+        const i = base + s * 2;
+        q.idx.push(i, i + 1, i + 3, i, i + 3, i + 2);
       }
     }
-    for (let s = 0; s < segs; s++) {
-      const i0 = base + s * 2;
-      idx.push(i0, i0 + 1, i0 + 3, i0, i0 + 3, i0 + 2);
+  }
+  return q.geometry();
+}
+
+/**
+ * A vine maple or hazel, waist to head high: a few thin stems leaning out of
+ * one root, carrying loose tiers of leaves held flat to the light.
+ */
+function saplingGeometry() {
+  const q = quads();
+  const rng = createRng(23);
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + rng.gauss() * 0.4;
+    const lean = rng.range(0.18, 0.55);
+    for (let t = 0; t < 6; t++) {
+      const h = 0.2 + (t / 5) * rng.range(0.62, 0.95);
+      const out = lean * h * (0.7 + 0.5 * h);
+      const c = new THREE.Vector3(Math.cos(a) * out, h, Math.sin(a) * out).add(new THREE.Vector3(rng.gauss() * 0.09, 0, rng.gauss() * 0.09));
+      const n = new THREE.Vector3(rng.gauss() * 0.5, 0.8, rng.gauss() * 0.5).addScaledVector(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 0.35).normalize();
+      const u = new THREE.Vector3(1, 0, 0).cross(n).normalize().applyAxisAngle(n, rng.range(0, 6.28));
+      const v = n.clone().cross(u);
+      const r = rng.range(0.15, 0.23) * (1.15 - 0.4 * h);
+      const cell = rng.int(0, 3);
+      const base = q.pos.length / 3;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        q.pos.push(c.x + (u.x * sx + v.x * sy) * r, c.y + (u.y * sx + v.y * sy) * r, c.z + (u.z * sx + v.z * sy) * r);
+        q.uv.push(((cell % 2) + 0.5 + sx * 0.49) / 2, (Math.floor(cell / 2) + 0.5 + sy * 0.49) / 2);
+        q.nor.push(n.x * 0.5, 0.5 + n.y * 0.5, n.z * 0.5);
+      }
+      q.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  g.setIndex(idx);
-  return g;
+  return q.geometry();
 }
 
 /** A small irregular stone. */
@@ -164,6 +219,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
   const maps = getWorldMaps(isTouch);
   const biome = BIOMES[useBiomeStore((s) => s.biome)];
   const count = Math.round(spec.count * (isTouch ? 0.38 : 1) * (lowPower ? 0.5 : 1) * biome.cover[spec.channel]);
+  const understory = biome.understory ?? 0;
   const size = spec.size * (isTouch ? 0.78 : 1);
 
   const { mesh, center } = useMemo(() => {
@@ -192,6 +248,8 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
       ...worldMapUniforms(maps),
       ...canopyUniforms,
       uSeasons: floraGlobals.uSeasons,
+      uSunView: floraGlobals.uSunView,
+      uUnderstory: { value: understory },
       uCenter: center,
       uSize: { value: size },
       uScale: { value: new THREE.Vector2(...spec.scale) },
@@ -211,7 +269,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           "#include <common>",
           /* glsl */ `#include <common>
           ${WORLD_MAP_GLSL}
-          uniform vec3 uCenter; uniform float uSize; uniform vec2 uScale; uniform vec2 uStretch;
+          uniform float uUnderstory; uniform vec3 uCenter; uniform float uSize; uniform vec2 uScale; uniform vec2 uStretch;
           uniform float uSink; uniform float uWindAmt; uniform float uTime; uniform vec3 uWind;
           uniform float uGenStage; uniform float uGenBloom; uniform vec2 uGenOrigin;
           ${GEN_GROW_GLSL}
@@ -235,6 +293,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           float keep = step(aSeed.z, density);
           vec2 rel = abs(cWorld - uCenter.xz) / (0.5 * uSize);
           float edge = 1.0 - smoothstep(0.72, 1.0, max(rel.x, rel.y));
+          ${spec.channel === "saplings" ? "// Not in the viewer's face.\n          edge *= smoothstep(5.0, 11.0, distance(cWorld, cameraPosition.xz));" : ""}
           float s = mix(uScale.x, uScale.y, aSeed.w) * keep * edge * (0.65 + 0.35 * density);
           // Genesis: each plant springs up in its turn, spreading out from the first glade.
           s *= genGrow(uGenStage, clamp(distance(cWorld, uGenOrigin) / 170.0, 0.0, 1.0) * 0.6 + fract(aSeed.w * 37.7 + aSeed.z * 11.3) * 0.4, 1.5);
@@ -268,12 +327,14 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           `,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying float vRand; varying float vH; varying vec2 vShelter; uniform vec3 uSeasons;`)
+        .replace("#include <common>", `#include <common>\nvarying float vRand; varying float vH; varying vec2 vShelter; uniform vec3 uSeasons; uniform vec3 uSunView;`)
         .replace(
           "#include <lights_fragment_end>",
           `#include <lights_fragment_end>
           reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.66, 0.76, 0.56), vShelter.y) * (1.0 - 0.45 * vShelter.x);
-          reflectedLight.directDiffuse *= mix(1.0, 0.5, vShelter.y * smoothstep(120.0, 210.0, length(vViewPosition)));`,
+          reflectedLight.directDiffuse *= mix(1.0, 0.5, vShelter.y * smoothstep(120.0, 210.0, length(vViewPosition)));
+          ${spec.glow ? `// Thin leaves light up from behind, a yellower green than they are from the front.
+          reflectedLight.directDiffuse *= vec3(1.0) + vec3(1.25, 1.3, 0.35) * ${spec.glow.toFixed(2)} * pow(saturate(dot(-normalize(vViewPosition), uSunView)), 3.0);` : ""}`,
         )
         .replace("#include <normal_fragment_begin>", UNFLIPPED_NORMAL)
         .replace(
@@ -294,7 +355,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           }`,
         );
     };
-    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v5`;
+    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v6`;
 
     const m = new THREE.Mesh(geo, material);
     m.frustumCulled = false;
@@ -302,7 +363,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
     m.castShadow = false;
     m.raycast = () => undefined;
     return { mesh: m, center };
-  }, [spec, maps, count, size, isTouch]);
+  }, [spec, maps, count, size, isTouch, understory]);
 
   useFrame(({ camera }) => {
     patchCenter(camera, size, center.value);
@@ -325,6 +386,7 @@ const LAYERS: LayerSpec[] = [
     size: 270,
     geometry: () => tuftGeometry(0.68, 0.8, 0.29),
     material: () => coverMaterial(getGrassAtlas(), leafScan("grass") ? "#a3ac78" : "#76854f"),
+    glow: 0.7,
     scale: [0.51, 1.16],
     stretch: [0.74, 1.42],
     sink: 0.05,
@@ -332,14 +394,27 @@ const LAYERS: LayerSpec[] = [
   },
   {
     channel: "ferns",
-    count: 12000,
-    size: 300,
+    count: 6400,
+    size: 270,
     geometry: fernGeometry,
+    glow: 1.5,
     material: () => coverMaterial(getFernAtlas(), leafScan("fern") ? "#727f58" : "#8c9d6a"),
-    scale: [1.4, 2.6],
-    stretch: [0.9, 1.25],
+    scale: [1.3, 2.9],
+    stretch: [0.85, 1.2],
     sink: 0.1,
     wind: 0.08,
+  },
+  {
+    channel: "saplings",
+    count: 2600,
+    size: 260,
+    geometry: saplingGeometry,
+    material: () => coverMaterial(getFoliageAtlas(), "#6f9440"),
+    glow: 1.8,
+    scale: [3.2, 8.5],
+    stretch: [0.85, 1.35],
+    sink: 0.1,
+    wind: 0.03,
   },
   {
     channel: "flowers",

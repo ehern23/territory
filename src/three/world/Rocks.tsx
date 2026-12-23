@@ -1,5 +1,7 @@
 "use client";
 
+import { useBiomeStore } from "@/store/useBiomeStore";
+import { BIOMES } from "../biomes/biomes";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
@@ -225,8 +227,8 @@ function placeLogs(count: number) {
     const z = Math.sin(a) * r - 120;
     const c = groundCover(x, z);
     if (c.water > 0.05 || c.trees < 0.3 || nearGlade(x, z, GLADE_RADIUS * 1.1) || overCave(x, z)) continue;
-    const len = rng.range(7, 16);
-    const rad = rng.range(0.9, 1.6);
+    const len = rng.range(8, 26);
+    const rad = rng.range(0.8, 1.5) * (0.7 + len / 38);
     const yaw = rng.range(0, Math.PI * 2);
     const y0 = terrainHeight(x, z);
     const m = new THREE.Matrix4().compose(
@@ -295,10 +297,11 @@ function logMaterial() {
 
 export function Rocks() {
   const isTouch = useTerritoryStore((s) => s.isTouch);
+  const deadfall = BIOMES[useBiomeStore((s) => s.biome)].deadfall ?? 1;
   const { meshes, stone } = useMemo(() => {
     const scans = propScans();
     const placed = placeRocks(isTouch ? 260 : 620).map((set) => set.map((p) => p.matrix));
-    const logs = placeLogs(isTouch ? 30 : 70);
+    const logs = placeLogs(Math.round((isTouch ? 30 : 110) * deadfall));
     const shadows = !isTouch;
     if (!scans) {
       const stone = rockMaterial();
@@ -313,11 +316,11 @@ export function Rocks() {
       return instanced(geometry, stone, list, shadows);
     });
     meshes.push(
-      instanced(seated(stump, (s) => new THREE.Vector3().setScalar(2 / (s.x + s.z)), -0.06), propMaterial(stump, "#a89c8c", 0.4), placeStumps(isTouch ? 24 : 64), shadows),
+      instanced(seated(stump, (s) => new THREE.Vector3().setScalar(2 / (s.x + s.z)), -0.06), propMaterial(stump, "#a89c8c", 0.4), placeStumps(Math.round((isTouch ? 24 : 64) * deadfall)), shadows),
       instanced(seated(trunk, (s) => new THREE.Vector3(1 / s.x, 1 / s.y, 1 / s.z), -0.42), propMaterial(trunk, "#a39685", 0.45), logs, shadows),
     );
     return { stone, meshes };
-  }, [isTouch]);
+  }, [isTouch, deadfall]);
 
   // Genesis: boulders and deadfall are set down one at a time.
   useFrame(() => {

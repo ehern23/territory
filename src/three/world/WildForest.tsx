@@ -89,7 +89,17 @@ function placeForest(dense: boolean, biome: Biome): TreeInstance[] {
     }
   }
   // Left out at the end, so every other tree keeps its place.
-  return out.filter((t) => !onLairCliff(t.x, t.z));
+  return out.filter((t) => !onLairCliff(t.x, t.z) && !inGap(t.x, t.z));
+}
+
+/**
+ * Where an old tree has come down and nothing tall has filled the hole yet:
+ * windows a few trees wide that let the sun reach the floor. Only in the
+ * valley; the slopes are read from afar as unbroken forest.
+ */
+export function inGap(x: number, z: number) {
+  if (mountainFactor(x, z) > 0.25) return false;
+  return fbm(x * 0.017 + 71, z * 0.017 - 37, 2) > 0.494;
 }
 
 function smoothstep(v: number, a: number, b: number) {
@@ -181,7 +191,7 @@ function useSpeciesAssets(lod: LodFade, biome: Biome) {
     const kinds = { broad: foliageFor(leaf, 0.6), laurel: foliageFor(laurel, 0.55), needle: foliageFor(needle, 0.3) };
     return biome.species.map((sp): SpeciesAssets => {
       const shape = sp.shape();
-      const geometries = buildTreeGeometries(shape, { lowDetail: true, cardScale: sp.needles ? 1.15 : 1.35 });
+      const geometries = buildTreeGeometries(shape, { lowDetail: true, cardScale: sp.needles ? 1.5 : 1.35 });
       const box = new THREE.Box3().setFromBufferAttribute(geometries.foliage.attributes.position as THREE.BufferAttribute);
       box.union(new THREE.Box3().setFromBufferAttribute(geometries.bark.attributes.position as THREE.BufferAttribute));
       let reach = 0;
