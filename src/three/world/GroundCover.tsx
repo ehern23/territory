@@ -294,7 +294,7 @@ function CoverLayer({ spec }: { spec: LayerSpec }) {
           }`,
         );
     };
-    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v4`;
+    material.customProgramCacheKey = () => `territory-cover-${spec.channel}-v5`;
 
     const m = new THREE.Mesh(geo, material);
     m.frustumCulled = false;

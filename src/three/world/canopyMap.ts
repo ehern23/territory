@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { genesisUniforms } from "../genesis/genesisState";
 import { MAP_HALF } from "../layout";
 
 /**
@@ -27,7 +28,11 @@ export interface Standing {
 const empty = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
 empty.needsUpdate = true;
 
-export const canopyUniforms = { uCanopy: { value: empty as THREE.DataTexture } };
+export const canopyUniforms = {
+  uCanopy: { value: empty as THREE.DataTexture },
+  /** The opening plants the forest late: until then nothing stands here to cast shade. */
+  uCanopyGrown: genesisUniforms.uGenForest,
+};
 
 export function paintCanopy(items: Iterable<Standing>, size: number) {
   const data = new Uint8Array(size * size * 2);
@@ -71,14 +76,20 @@ export function installCanopy(items: Iterable<Standing>, lite: boolean) {
 /** x: contact, y: canopy height in metres. Outside the map there is nothing overhead. */
 export const CANOPY_GLSL = /* glsl */ `
 uniform sampler2D uCanopy;
+uniform float uCanopyGrown;
+// It spreads outward from the valley with the trees themselves (genForestGrow).
+float canopyGrown(vec2 xz) {
+  if (uCanopyGrown >= 1.0) return 1.0;
+  return clamp((uCanopyGrown - 0.2) * 2.0 - length(xz + vec2(0.0, 160.0)) / 1900.0, 0.0, 1.0);
+}
 vec2 canopyAt(vec2 xz) {
   vec2 q = (xz + ${MAP_HALF.toFixed(1)}) / ${(2 * MAP_HALF).toFixed(1)};
   vec2 inside = step(abs(q - 0.5), vec2(0.499));
-  return textureLod(uCanopy, q, 0.0).rg * vec2(1.0, ${CANOPY_TOP.toFixed(1)}) * inside.x * inside.y;
+  return textureLod(uCanopy, q, 0.0).rg * vec2(1.0, ${CANOPY_TOP.toFixed(1)}) * inside.x * inside.y * canopyGrown(xz);
 }
 float canopyShade(vec2 xz, float lod) {
   vec2 q = (xz + ${MAP_HALF.toFixed(1)}) / ${(2 * MAP_HALF).toFixed(1)};
   vec2 inside = step(abs(q - 0.5), vec2(0.499));
-  return smoothstep(0.02, 0.3, textureLod(uCanopy, q, lod).g) * inside.x * inside.y;
+  return smoothstep(0.02, 0.3, textureLod(uCanopy, q, lod).g) * inside.x * inside.y * canopyGrown(xz);
 }
 `;

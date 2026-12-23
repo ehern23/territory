@@ -57,6 +57,8 @@ vec2 gXZ; vec2 gFx; vec2 gFy;
 ${CANOPY_GLSL}
 vec3 triWeights(vec3 n) {
   vec3 w = pow(abs(n), vec3(4.0));
+  // Drop the sides that barely show: most rock then needs one or two reads, not three.
+  w = max(w / (w.x + w.y + w.z) - 0.07, 0.0);
   return w / (w.x + w.y + w.z);
 }
 // Every noise and rock fetch below takes explicit screen-space gradients, so
@@ -71,7 +73,11 @@ vec3 cliffAt(vec2 uv, vec2 dx, vec2 dy) { return textureGrad(uGround, vec3(uv, $
 vec3 triColor(vec3 q, vec3 n, float s) {
   vec3 w = triWeights(n);
   vec3 p = q + gBend;
-  return cliffAt(p.zy * s, gPx.zy * s, gPy.zy * s) * w.x + cliffAt(p.xz * s, gPx.xz * s, gPy.xz * s) * w.y + cliffAt(p.xy * s, gPx.xy * s, gPy.xy * s) * w.z;
+  vec3 c = vec3(0.0);
+  if (w.x > 0.0) c += cliffAt(p.zy * s, gPx.zy * s, gPy.zy * s) * w.x;
+  if (w.y > 0.0) c += cliffAt(p.xz * s, gPx.xz * s, gPy.xz * s) * w.y;
+  if (w.z > 0.0) c += cliffAt(p.xy * s, gPx.xy * s, gPy.xy * s) * w.z;
+  return c;
 }
 vec3 cliffN(vec2 uv, vec2 dx, vec2 dy) {
   vec2 t = textureGrad(uGroundN, vec3(uv, ${GROUND.cliff}.0), dx, dy).xy * 2.0 - 1.0;
@@ -80,13 +86,11 @@ vec3 cliffN(vec2 uv, vec2 dx, vec2 dy) {
 vec3 triNormal(vec3 q, vec3 n, float s) {
   vec3 w = triWeights(n);
   vec3 p = q + gBend;
-  vec3 tx = cliffN(p.zy * s, gPx.zy * s, gPy.zy * s);
-  vec3 ty = cliffN(p.xz * s, gPx.xz * s, gPy.xz * s);
-  vec3 tz = cliffN(p.xy * s, gPx.xy * s, gPy.xy * s);
-  tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x);
-  ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
-  tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
-  return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+  vec3 sum = vec3(0.0);
+  if (w.x > 0.0) { vec3 t = cliffN(p.zy * s, gPx.zy * s, gPy.zy * s); sum += vec3(t.xy + n.zy, abs(t.z) * n.x).zyx * w.x; }
+  if (w.y > 0.0) { vec3 t = cliffN(p.xz * s, gPx.xz * s, gPy.xz * s); sum += vec3(t.xy + n.xz, abs(t.z) * n.y).xzy * w.y; }
+  if (w.z > 0.0) { vec3 t = cliffN(p.xy * s, gPx.xy * s, gPy.xy * s); sum += vec3(t.xy + n.xy, abs(t.z) * n.z) * w.z; }
+  return normalize(sum);
 }
 // One ground layer: colour relative to its own mean, and (normal xy, height).
 // Two readings at offsets picked by slow noise, joined where they agree, so a
@@ -476,7 +480,7 @@ export function Terrain() {
                 }
                 lavaAmt = clamp(lavaAmt, 0.0, 1.6);
                 col = mix(col, vec3(0.07, 0.06, 0.06), clamp(lavaAmt * 1.5, 0.0, 1.0) * 0.8);
-                totalEmissiveRadiance += mix(vec3(1.0, 0.046, 0.004), vec3(1.0, 0.39, 0.058), smoothstep(0.32, 1.35, lavaAmt)) * lavaAmt * (1.8 + 1.8 * lavaAmt);
+                totalEmissiveRadiance += mix(vec3(1.0, 0.06, 0.003), vec3(1.0, 0.43, 0.055), smoothstep(0.32, 1.35, lavaAmt)) * lavaAmt * (1.8 + 1.8 * lavaAmt);
               }
             }
 
@@ -506,7 +510,7 @@ export function Terrain() {
           // shadow map the closed canopy also keeps the sun off the floor.
           {
             float overhead = canopyShade(vGenRest, 1.5);
-            float contact = canopyAt(vGenRest).x * (uGenLife.w > 0.5 ? 0.0 : 1.0);
+            float contact = canopyAt(vGenRest).x;
             reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.62, 0.72, 0.52), overhead) * (1.0 - 0.62 * contact);
             reflectedLight.directDiffuse *= (1.0 - 0.4 * contact) * mix(1.0, 0.4, overhead * smoothstep(120.0, 210.0, length(vViewPosition)));
           }`,
@@ -529,7 +533,7 @@ export function Terrain() {
           `,
         );
     };
-    m.customProgramCacheKey = () => `territory-terrain-v15${scan ? "" : "-plain"}`;
+    m.customProgramCacheKey = () => `territory-terrain-v18${scan ? "" : "-plain"}`;
     return m;
   }, [maps, field]);
 
@@ -547,7 +551,7 @@ export function Terrain() {
   return (
     <group ref={group}>
       {geometry.map((g, i) => (
-        <mesh key={i} geometry={g} material={material} receiveShadow raycast={() => undefined} />
+        <mesh key={i} geometry={g} material={material} renderOrder={1} receiveShadow raycast={() => undefined} />
       ))}
     </group>
   );
