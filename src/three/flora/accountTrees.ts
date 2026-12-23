@@ -5,8 +5,9 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { activeBiome } from "@/three/biomes/biomes";
 import { useBiomeStore } from "@/store/useBiomeStore";
 import type { BiomeId } from "../biomes/biomes";
-import { generateTree, type TreeShape } from "./generateTree";
+import { generateTree, type LeafCard, type TreeShape } from "./generateTree";
 import { accountApproachAzimuth } from "../layout";
+import { STEM } from "./fruitSize";
 import { buildTreeGeometries, type TreeGeometries } from "./treeMeshes";
 
 /**
@@ -105,6 +106,8 @@ export function getAccountTree(accountId: string): AccountTreeModel | null {
   if (!account) return null;
   const shape = generateTree(accountTreeParams(account));
   const limbIds = account.businessUnits.map((bu) => bu.id);
+  const fruitHang = placeFruit(shape, account);
+  shape.cards = clearOfFruit(shape.cards, Object.values(fruitHang));
   const model: AccountTreeModel = {
     accountId,
     account,
@@ -112,7 +115,7 @@ export function getAccountTree(accountId: string): AccountTreeModel | null {
     shape,
     geometries: buildTreeGeometries(shape),
     limbIds,
-    fruitHang: placeFruit(shape, account),
+    fruitHang,
   };
   cache.set(accountId, model);
   return model;
@@ -146,6 +149,15 @@ function placeFruit(shape: TreeShape, account: Account) {
     out[opp.id] = hang;
   }
   return out;
+}
+
+/** Fruit ripens in a small gap, so no spray of leaves cuts through it. */
+export function clearOfFruit(cards: LeafCard[], hangs: THREE.Vector3[]) {
+  const middles = hangs.map((h) => new THREE.Vector3(h.x, h.y - STEM - 2, h.z));
+  const apart = (c: LeafCard) => Math.min(...middles.map((m) => m.distanceTo(c.center)));
+  const kept = cards.filter((c) => apart(c) > 3 + c.size * 0.42);
+  // Nor is a spray left hanging in the air by itself where its neighbours were.
+  return kept.filter((c) => apart(c) > 26 || kept.some((o) => o !== c && o.center.distanceTo(c.center) < c.size * 0.55));
 }
 
 /** Free trees that no longer belong to the active territory. */

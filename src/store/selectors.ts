@@ -279,6 +279,12 @@ export function useAccountView(accountId: string | null): AccountView | null {
   return useMemo(() => (accountId ? buildAccountView(slice, accountId) : null), [slice, accountId]);
 }
 
+/** Every account as the store has it now, for an action rather than a component. Leaves out live news and CRM context. */
+export function accountViews(): AccountView[] {
+  const s = useTerritoryStore.getState();
+  return s.accounts.map((a) => buildAccountView(s, a.id)).filter((v): v is AccountView => v !== null);
+}
+
 /** Live views for every account, in territory order. */
 export function useAccountViews(): AccountView[] {
   const slice = useSlice();

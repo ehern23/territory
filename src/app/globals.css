@@ -2145,6 +2145,48 @@ button.glass:active {
   transform-origin: left;
 }
 
+/* The unbroken zoom (components/zoom): the film's screen, with a scale bar and named stops. */
+.zoom-scale {
+  position: absolute;
+  left: clamp(24px, 4.6vw, 72px);
+  top: calc(max(14px, env(safe-area-inset-top)) + 66px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: rgba(242, 238, 229, 0.86);
+  text-shadow: 0 1px 10px rgba(6, 10, 8, 0.7);
+}
+.zoom-scale__bar {
+  height: 7px;
+  border: 1.5px solid rgba(242, 238, 229, 0.86);
+  border-top: 0;
+  filter: drop-shadow(0 1px 4px rgba(6, 10, 8, 0.5));
+}
+.zoom-open {
+  margin-top: 18px;
+  pointer-events: auto;
+}
+.zoom-track button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 7px;
+}
+.zoom-track__name {
+  font-size: 13px;
+  line-height: 1;
+  color: rgba(242, 238, 229, 0.62);
+  text-shadow: 0 1px 10px rgba(6, 10, 8, 0.7);
+  transition: color 400ms ease;
+}
+.zoom-track button[aria-current] .zoom-track__name {
+  color: var(--color-paper);
+}
+.zoom-track li:last-child .zoom-track__name {
+  padding-bottom: 12px;
+}
+
 /*
  * What the guide puts in front of the seller (components/guide): a letter,
  * two answers, and receipts. Shared by the tour and Start my day.

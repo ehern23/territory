@@ -144,6 +144,7 @@ function ForestTree({ view }: { view: AccountView }) {
           <FruitCluster
             model={model}
             fruit={fruit}
+            vitality={view.health.vitality}
             selectedId={active ? selectedOpportunityId : null}
             onSelect={active && !gate.locked ? selectOpportunity : undefined}
           />

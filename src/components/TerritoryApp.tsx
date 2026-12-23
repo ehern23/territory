@@ -12,6 +12,7 @@ import { Loader } from "./Loader";
 import { Cosmos } from "./Cosmos";
 import { IntroTitle } from "./IntroTitle";
 import { DemoMovie } from "./demo/DemoMovie";
+import { Zoom } from "./zoom/Zoom";
 import { Minimap } from "./Minimap";
 import { SkyControl } from "./SkyControl";
 import { ExploreHud } from "./ExploreHud";
@@ -101,6 +102,7 @@ export function TerritoryApp() {
       <Day />
       {ready && <Arrival />}
       <DemoMovie />
+      <Zoom />
       <Notices />
       <SoundDirector />
       <IntelDirector />

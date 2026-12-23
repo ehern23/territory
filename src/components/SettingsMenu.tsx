@@ -8,6 +8,8 @@ import { useConnectionsUi } from "./Connections";
 import { MOVIE_SECONDS, applyDemoStep } from "./demo/script";
 import { useUiStore } from "@/store/useUiStore";
 import { replayOpening } from "@/store/useGenesisStore";
+import { ZOOM_SECONDS } from "@/domain/zoom";
+import { zoomHere } from "@/store/zoomHere";
 import { GENESIS_SECONDS } from "@/three/genesis/timeline";
 
 /** "80 sec": how long the film asks of the viewer, rounded to five seconds. */
@@ -77,6 +79,18 @@ export function SettingsMenu({ onClose }: { onClose: () => void }) {
         </svg>
       ),
       run: () => applyDemoStep(0),
+    },
+    {
+      id: "zoom",
+      label: "Zoom into a deal",
+      meta: `${Math.round(ZOOM_SECONDS)} sec`,
+      icon: (
+        <svg {...stroke}>
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="M15.5 15.5L20.5 20.5M10.5 8v5M8 10.5h5" />
+        </svg>
+      ),
+      run: zoomHere,
     },
     {
       id: "opening",
@@ -174,7 +188,7 @@ export function SettingsMenu({ onClose }: { onClose: () => void }) {
           type="button"
           role="menuitem"
           data-item={item.id}
-          className={`settings-item ${i === 2 || i === 4 ? "settings-item--after-rule" : ""}`}
+          className={`settings-item ${item.id === "legend" || item.id === "reset" ? "settings-item--after-rule" : ""}`}
           onClick={() => {
             onClose();
             item.run();

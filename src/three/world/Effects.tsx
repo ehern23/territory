@@ -6,11 +6,12 @@ import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postp
 import { EffectPass, FXAAEffect, ToneMappingMode } from "postprocessing";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { Aerial } from "./AerialEffect";
+import { Lens } from "./Lens";
 import { Grade } from "./GradeEffect";
 import { GenesisVeil } from "../genesis/GenesisVeil";
 
 /**
- * The air first (see AerialEffect), then a restrained grade: a soft bloom
+ * The lens (only in close-ups, see Lens), the air (see AerialEffect), then a restrained grade: a soft bloom
  * lets the sun, the water and ripe fruit breathe, and AgX tone mapping rolls
  * highlights off and holds detail in the shade the way film does. (ACES, used
  * before, crushed the floor under trees to black and pushed greens to neon.) Touch devices skip
@@ -24,6 +25,7 @@ export function Effects() {
   const isTouch = useTerritoryStore((s) => s.isTouch);
   return (
     <EffectComposer multisampling={isTouch ? 0 : 4} enableNormalPass={false}>
+      <Lens />
       <Aerial />
       <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={0.4} mipmapBlur />
       <ToneMapping mode={ToneMappingMode.AGX} />

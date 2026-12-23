@@ -34,13 +34,13 @@ function fit(width: number, height: number, aspect: number) {
 }
 
 /** Lower the aim so the subject sits above the caption. */
-function clearCaption(pose: MoviePose, compact: boolean, amount = 1) {
+export function clearCaption(pose: MoviePose, compact: boolean, amount = 1) {
   pose.target.y -= TAN * pose.distance * (compact ? 0.3 : 0.15) * amount;
   return pose;
 }
 
 /** Turn the view a little to the left of its subject, so a letter or a list has the left of the screen to itself. */
-function stepAside(pose: MoviePose, aspect: number, aside: boolean | undefined) {
+export function stepAside(pose: MoviePose, aspect: number, aside: boolean | undefined) {
   if (!aside || aspect < 1.1) return pose;
   const along = TAN * pose.distance * aspect * 0.16;
   pose.target.x -= Math.cos(pose.azimuth) * along;
