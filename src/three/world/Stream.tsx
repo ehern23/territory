@@ -4,6 +4,9 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import {placeRocks} from "./Rocks";
 import {useTerritoryStore} from "@/store/useTerritoryStore";
+import { CANOPY_GLSL, canopyUniforms } from "./canopyMap";
+import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
+import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
 import { floraGlobals } from "../flora/floraMaterials";
 import { LAKE, RIVERS, lakeDistance, lakeRadiusAt, type River } from "../layout";
 import { skyUniforms } from "../sky/skyState";
@@ -64,6 +67,48 @@ function footprints(lite:boolean){
  return tex
 }
 
+/**
+ * What water shares: smooth noise from the baked, mip-mapped field (hashed
+ * noise turned to a checkerboard wherever it was finer than a pixel), the
+ * depth of water over the bed, and a mirror. The mirror walks the reflected
+ * ray over the height and canopy maps, so banks, trees and hills stand
+ * upside-down in the surface where they should, for a few texture reads and
+ * no second render of the forest.
+ */
+const WATER_GLSL = /* glsl */ `
+  uniform sampler2D uFbm;
+  ${WORLD_MAP_GLSL}
+  ${CANOPY_GLSL}
+  float n2(vec2 p) { return clamp((texture2D(uFbm, p * ${(1 / FBM_PERIOD).toFixed(6)}).r - 0.485) * 1.75 + 0.5, 0.0, 1.0); }
+  float waterDepth(vec3 p) { return max(0.0, p.y - worldHeight(p.xz)); }
+  vec3 mirrored(vec3 p, vec3 r, vec3 sky, vec3 shade) {
+    r.y = max(r.y, 0.015);
+    float t = 2.5;
+    float seen = 0.0;
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 10; i++) {
+      vec3 q = p + r * t;
+      vec2 above = canopyAt(q.xz);
+      float ground = worldHeight(q.xz);
+      float crown = above.y;
+      // Uneven treetops, and gaps of sky low between the trunks.
+      float leafy = n2(q.xz * 0.55 + q.y * 0.4);
+      float top = ground + crown * (0.86 + 0.28 * leafy);
+      float hit = smoothstep(-0.4, 1.6 + t * 0.035, top - q.y) * (1.0 - seen);
+      float up = clamp((q.y - ground) / max(crown, 1.0), 0.0, 1.0);
+      vec3 wood = mix(vec3(0.016, 0.018, 0.010), vec3(0.052, 0.082, 0.022), up * (0.5 + 0.7 * leafy));
+      vec3 bank = vec3(0.052, 0.06, 0.026) * (0.7 + 0.6 * leafy);
+      vec3 seenCol = mix(bank, wood, step(0.75, q.y - ground) * step(1.0, crown)) * shade * 1.5;
+      col += seenCol * hit;
+      seen += hit;
+      if (seen > 0.97) break;
+      t *= 1.58;
+    }
+    return col + sky * (1.0 - seen);
+  }
+`;
+const waterUniforms = (lite: boolean) => ({ uFbm: { value: getFbmTexture() }, ...worldMapUniforms(getWorldMaps(lite)), ...canopyUniforms });
+
 const frag = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
@@ -83,11 +128,7 @@ const frag = /* glsl */ `
   varying float vFoam;
   varying float vFade;
   varying vec4 vCurrent;
-  float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-  float n2(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
-  }
+  ${WATER_GLSL}
   float waves(vec2 p) {
     return n2(p) * 0.55 + n2(p * 2.3 + 7.1) * 0.3 + n2(p * 5.1 - 3.7) * 0.15;
   }
@@ -106,9 +147,9 @@ const frag = /* glsl */ `
     float edge = abs(vFlow.y);
     float shallow = smoothstep(0.35, 1.0, edge);
     vec3 base = mix(uDeep, uShallow, shallow) * uShade;
-    vec3 skyCol = mix(uHorizon, uZenith, 0.3);
-    vec3 col = mix(base, skyCol, clamp(0.12 + fres * 0.85, 0.0, 1.0));
     vec3 R = reflect(-V, n);
+    vec3 skyCol = mirrored(vWorld, R, mix(uHorizon, uZenith, 0.3), uShade);
+    vec3 col = mix(base, skyCol, clamp(0.06 + fres * 0.9, 0.0, 1.0));
     float spec = pow(max(dot(R, normalize(uSun)), 0.0), 220.0);
     col += uLightColor * spec * 3.0 * step(0.0, uSun.y);
     // Bright flecks where ripples break near rocks and banks.
@@ -131,16 +172,21 @@ const frag = /* glsl */ `
     alpha = max(alpha, white * 0.95);
     // Over a falls the sheet frays at its edges: ribbons of water peel away
     // from the main curtain and the rock shows between them.
-    // Stable channels at the lip break the sheet apart, with ribbons
-    // brightening downstream as spray develops. The same seam remains
-    // visible through camera motion, instead of a solid white rectangle.
-    float channel = n2(vec2(vFlow.y * 6.0, vFlow.x * 0.018));
-    float lace = smoothstep(0.14, 0.67, channel * 0.73 + 0.27 * streak);
-    vec3 curtain = mix(vec3(0.052, 0.155, 0.18), vec3(0.79, 0.91, 0.96), 0.17 + 0.53 * streak + 0.30 * lace);
-    col = mix(col, curtain * uShade, falls * (1.0 - vFoam * 0.8));
-    alpha *= 1.0 - falls * (1.0 - lace) * 0.74;
-    float fray = 0.5 + 0.29 * n2(vec2(vFlow.x * 0.06 + sign(vFlow.y) * 13.0, sign(vFlow.y))) + 0.16 * streak;
-    alpha *= 1.0 - falls * smoothstep(fray, fray + 0.12, edge);
+    // Falling water gathers into strands and arrowheads: slow wide ropes at the
+    // lip, finer and faster ones over them, each layer accelerating with the
+    // drop. Between them the sheet is thin and the dark rock shows through.
+    float fallT = uTime * 0.9;
+    float rope = n2(vec2(vFlow.y * 7.0, vFlow.x * 0.05 - fallT));
+    float strand = n2(vec2(vFlow.y * 17.0 + rope * 1.6, vFlow.x * 0.11 - fallT * 2.1));
+    float thread = n2(vec2(vFlow.y * 41.0 + strand * 2.0, vFlow.x * 0.26 - fallT * 4.2));
+    float body = rope * 0.42 + strand * 0.36 + thread * 0.22;
+    float lace = smoothstep(0.3, 0.66, body);
+    vec3 curtain = mix(vec3(0.17, 0.25, 0.28), vec3(0.62, 0.72, 0.76), smoothstep(0.25, 0.55, body));
+    curtain = mix(curtain, vec3(0.96, 0.98, 1.0), smoothstep(0.5, 0.78, body + 0.12 * thread));
+    col = mix(col, curtain * uShade, falls * (1.0 - vFoam * 0.6));
+    alpha *= 1.0 - falls * (1.0 - lace) * 0.72;
+    float fray = 0.38 + 0.42 * n2(vec2(vFlow.x * 0.07 + sign(vFlow.y) * 13.0, sign(vFlow.y))) + 0.24 * strand;
+    alpha *= 1.0 - falls * smoothstep(fray, fray + 0.22, edge);
     return vec4(col, alpha);
   }
 
@@ -174,15 +220,20 @@ const frag = /* glsl */ `
     vec3 V = normalize(cameraPosition - vWorld);
     float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
     float shade = 0.72 + 0.28 * drift;
-    vec3 bed = mix(uDeep, uShallow, smoothstep(0.46, 1.0, edge)) * uShade;
+    // Clear mountain water: what you see of the bed fades with real depth.
+    float depth = waterDepth(vWorld) * (1.0 - 0.8 * smoothstep(0.72, 1.0, edge));
+    float murk = 1.0 - exp(-depth * 0.62);
+    vec3 bed = mix(uShallow * 0.62, uDeep * 0.55, smoothstep(0.1, 0.95, murk)) * uShade;
     // Bend the sample on the shallow bed with the surface normal.
     vec2 offset = refract(-V, N, 0.751).xz * (1.8 - 1.35 * edge);
     float gravel = n2((vWorld.xz + offset) * 2.9);
     float shallows = closeUp * (1.0 - fresnel) * smoothstep(0.16,0.86,edge);
     bed *= 1.0 + (gravel - 0.5) * shallows * 0.86;
-    vec3 reflection = mix(uHorizon, uZenith, 0.54 + 0.28 * thread);
-    vec3 col = mix(bed, reflection, 0.09 + 0.54 * fresnel) * shade;
-    float gleam = pow(max(0.0, dot(reflect(-V, N), normalize(uSun))), 155.0);
+    vec3 R = reflect(-V, N);
+    vec3 reflection = mirrored(vWorld, R, mix(uHorizon, uZenith, smoothstep(0.0, 0.6, R.y)), uShade);
+    float mirror = 0.04 + 0.9 * fresnel;
+    vec3 col = mix(bed, reflection, mirror) * mix(shade, 1.0, 0.6);
+    float gleam = pow(max(0.0, dot(R, normalize(uSun))), 155.0);
     col += uLightColor * gleam * step(0.0, uSun.y) * 1.65;
     float seams = smoothstep(0.56, 0.95, thread * 0.64 + ripple * 0.36 + fine * 0.21);
     float white = seams * (0.12 + swift * 0.19 + 0.14 * edge);
@@ -191,14 +242,17 @@ const frag = /* glsl */ `
     vec2 rockUV = vWorld.xz / 2048.0 + 0.5;
     float wake = texture2D(uBoulders,rockUV-tangent*(0.0022+0.0012*ripple)).r;
     float collar = texture2D(uBoulders,rockUV).r;
-    white += (0.65 * wake + 0.36 * collar) * smoothstep(0.2,0.88,froth * 0.6 + spray * 0.4) * (0.5+0.5*closeUp);
+    white += (0.34 * wake + 0.3 * collar) * smoothstep(0.2,0.88,froth * 0.6 + spray * 0.4) * (0.5+0.5*closeUp);
     white += boil * (swift * 0.23 + vFoam * 0.32);
     float fracture = mix(0.5, spray, closeUp);
     white += swift * smoothstep(0.48, 0.9, froth * 0.45 + ripple * 0.23 + fracture * 0.32) * 0.42;
     white *= mix(1.0, 0.18 + fracture * 1.55, swift);
     col += swift * vec3(0.04, 0.095, 0.095) * uShade * (0.6 + fine * 0.5);
     col = mix(col, vec3(0.81, 0.91, 0.93) * uShade, min(0.94, white));
-    return vec4(col, mix(0.95, 0.24, smoothstep(0.68, 1.0, edge)) * (1.0 - 0.28 * shallows * (1.0-clamp(white,0.0,1.0))));
+    // Reflection and foam lie on the surface; only the rest lets the bed through.
+    float opaque = mix(0.12, 0.985, murk);
+    float cover = 1.0 - (1.0 - opaque) * (1.0 - mirror) * (1.0 - clamp(white, 0.0, 1.0));
+    return vec4(col, cover * (1.0 - 0.75 * smoothstep(0.93, 1.0, edge)));
   }
 
   void main() {
@@ -339,11 +393,7 @@ const lakeFrag = /* glsl */ `
   uniform vec3 uCenter;
   uniform float uRadius;
   varying vec3 vWorld;
-  float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-  float n2(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
-  }
+  ${WATER_GLSL}
   float waves(vec2 p) { return n2(p) * 0.55 + n2(p * 2.3 + 7.1) * 0.3 + n2(p * 5.1 - 3.7) * 0.15; }
   void main() {
     vec2 q = vWorld.xz * 0.11;
@@ -353,18 +403,17 @@ const lakeFrag = /* glsl */ `
     float h0 = waves(p1) + 0.5 * waves(p2);
     float hx = waves(p1 + vec2(e, 0.0)) + 0.5 * waves(p2 + vec2(e, 0.0));
     float hy = waves(p1 + vec2(0.0, e)) + 0.5 * waves(p2 + vec2(0.0, e));
-    vec3 n = normalize(vec3((h0 - hx) * 1.2, 1.0, (h0 - hy) * 1.2));
+    vec3 n = normalize(vec3((h0 - hx) * 0.75, 1.0, (h0 - hy) * 0.75));
     vec3 V = normalize(cameraPosition - vWorld);
     float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0);
-    float shore = smoothstep(0.55, 1.0, length(vWorld.xz - uCenter.xz) / uRadius);
-    vec3 deep = vec3(0.07, 0.12, 0.11) * uShade;
-    vec3 shallow = vec3(0.24, 0.27, 0.2) * uShade;
-    vec3 base = mix(deep, shallow, shore * 0.7);
-    vec3 skyCol = mix(uHorizon, uZenith, 0.35);
-    vec3 col = mix(base, skyCol, clamp(0.1 + fres * 0.9, 0.0, 1.0));
+    float murk = 1.0 - exp(-waterDepth(vWorld) * 0.5);
+    vec3 base = mix(vec3(0.09, 0.1, 0.062), vec3(0.012, 0.034, 0.034), murk) * uShade;
     vec3 R = reflect(-V, n);
+    float mirror = clamp(0.045 + fres * 0.93, 0.0, 1.0);
+    vec3 skyCol = mirrored(vWorld, R, mix(uHorizon, uZenith, smoothstep(0.0, 0.6, R.y)), uShade);
+    vec3 col = mix(base, skyCol, mirror);
     col += uLightColor * pow(max(dot(R, normalize(uSun)), 0.0), 260.0) * 3.2 * step(0.0, uSun.y);
-    gl_FragColor = vec4(col, mix(0.94, 0.7, shore) * uGenWater);
+    gl_FragColor = vec4(col, (1.0 - (1.0 - mix(0.2, 0.985, murk)) * (1.0 - mirror)) * uGenWater);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -372,6 +421,7 @@ const lakeFrag = /* glsl */ `
 `;
 
 function Lake() {
+  const lite = useTerritoryStore((s) => s.isTouch);
   const { geometry, material } = useMemo(() => {
     // A disc a little larger than the farthest shore; the rising banks hide
     // the rest, so the shoreline is wherever the land meets the water.
@@ -394,13 +444,14 @@ function Lake() {
         uCenter: { value: new THREE.Vector3(LAKE.x, LAKE.level, LAKE.z) },
         uGenWater: genesisUniforms.uGenWater,
         uRadius: { value: maxR },
+        ...waterUniforms(lite),
       },
       transparent: true,
       depthWrite: false,
       fog: true,
     });
     return { geometry: g, material: m };
-  }, []);
+  }, [lite]);
   useEffect(
     () => () => {
       geometry.dispose();
@@ -430,6 +481,7 @@ export function Stream() {
           uShade: skyUniforms.uShade,
           uLightColor: skyUniforms.uLightColor,
           uBoulders: {value:rocks},
+          ...waterUniforms(lite),
           uDeep: { value: new THREE.Color("#1b3939") },
           uGenWater: genesisUniforms.uGenWater,
           uShallow: { value: new THREE.Color("#5b5a44") },
@@ -439,7 +491,7 @@ export function Stream() {
         side: THREE.DoubleSide,
         fog: true,
       }),
-    [rocks],
+    [rocks, lite],
   );
   useEffect(() => () => geometries.forEach((g) => g.dispose()), [geometries]);
   useEffect(() => () => material.dispose(), [material]);

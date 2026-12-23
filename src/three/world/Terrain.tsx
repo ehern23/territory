@@ -3,14 +3,15 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { relief, RIDGE_LIGHT } from "./relief";
 import { skyUniforms } from "../sky/skyState";
 import { WATERFALLS } from "../layout";
 import { WORLD_MAP_GLSL, getWorldMaps, worldMapUniforms } from "./worldMaps";
 import { getRockTextures } from "./rockTexture";
+import { GROUND, groundScan } from "../scans";
 import { FBM_PERIOD, getFbmTexture } from "./noiseTexture";
+import { CANOPY_GLSL, canopyUniforms } from "./canopyMap";
 import { floraGlobals } from "../flora/floraMaterials";
 import { GEN_PLATE_GLSL, genesisUniforms } from "../genesis/genesisState";
 import { genesis } from "../genesis/genesisState";
@@ -42,9 +43,18 @@ uniform vec3 uGenVolcano[3];
 uniform vec2 uGenOrigin;
 uniform float uGenTime;
 uniform vec3 uSeasons;
+#ifdef GROUND_SCANS
+uniform mediump sampler2DArray uGround;
+uniform mediump sampler2DArray uGroundN;
+uniform float uGroundMean[${Object.keys(GROUND).length}];
+#else
 uniform sampler2D uRockColor;
 uniform sampler2D uRockNormal;
+#endif
 float gRock;
+float gWet;
+vec2 gXZ; vec2 gFx; vec2 gFy;
+${CANOPY_GLSL}
 vec3 triWeights(vec3 n) {
   vec3 w = pow(abs(n), vec3(4.0));
   return w / (w.x + w.y + w.z);
@@ -53,6 +63,71 @@ vec3 triWeights(vec3 n) {
 // whole blocks can sit behind branches (valley floor vs. mountain) without the
 // seams that implicit derivatives give at a branch edge.
 vec3 gPx; vec3 gPy;
+#ifdef GROUND_SCANS
+// The scanned cliff, projected from three sides. The domain is bent by slow
+// noise first (see gBend), so the tile never lines up with itself.
+vec3 gBend;
+vec3 cliffAt(vec2 uv, vec2 dx, vec2 dy) { return textureGrad(uGround, vec3(uv, ${GROUND.cliff}.0), dx, dy).rgb / uGroundMean[${GROUND.cliff}]; }
+vec3 triColor(vec3 q, vec3 n, float s) {
+  vec3 w = triWeights(n);
+  vec3 p = q + gBend;
+  return cliffAt(p.zy * s, gPx.zy * s, gPy.zy * s) * w.x + cliffAt(p.xz * s, gPx.xz * s, gPy.xz * s) * w.y + cliffAt(p.xy * s, gPx.xy * s, gPy.xy * s) * w.z;
+}
+vec3 cliffN(vec2 uv, vec2 dx, vec2 dy) {
+  vec2 t = textureGrad(uGroundN, vec3(uv, ${GROUND.cliff}.0), dx, dy).xy * 2.0 - 1.0;
+  return vec3(t.x, -t.y, sqrt(max(0.05, 1.0 - dot(t, t))));
+}
+vec3 triNormal(vec3 q, vec3 n, float s) {
+  vec3 w = triWeights(n);
+  vec3 p = q + gBend;
+  vec3 tx = cliffN(p.zy * s, gPx.zy * s, gPy.zy * s);
+  vec3 ty = cliffN(p.xz * s, gPx.xz * s, gPy.xz * s);
+  vec3 tz = cliffN(p.xy * s, gPx.xy * s, gPy.xy * s);
+  tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x);
+  ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
+  tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
+  return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+}
+// One ground layer: colour relative to its own mean, and (normal xy, height).
+// Two readings at offsets picked by slow noise, joined where they agree, so a
+// four-metre scan can cover two kilometres of forest without a visible grid.
+void groundLayer(float layer, float metres, float pick, bool wide, out vec3 colour, out vec3 nh) {
+  vec2 uv = gXZ / metres;
+  vec2 dx = gPx.xz / metres;
+  vec2 dy = gPy.xz / metres;
+  float k = pick * 9.0;
+  float i = floor(k);
+  vec3 a = vec3(uv + sin(vec2(3.1, 7.3) * i) * 4.0, layer);
+  vec3 b = vec3(uv + sin(vec2(3.1, 7.3) * (i + 1.0)) * 4.0, layer);
+  vec3 ca = textureGrad(uGround, a, dx, dy).rgb;
+  nh = textureGrad(uGroundN, a, dx, dy).rgb;
+  nh.xy = nh.xy * 2.0 - 1.0;
+  colour = ca / uGroundMean[int(layer)];
+  // Patchy layers never run far enough to show a repeat, and past a stone's
+  // throw nobody can tell: one reading will do.
+  if (!wide || fract(k) < 0.25) return;
+  vec3 cb = textureGrad(uGround, b, dx, dy).rgb;
+  float f = smoothstep(0.3, 0.7, fract(k) - 0.35 * (dot(ca - cb, vec3(1.0))));
+  colour = mix(ca, cb, f) / uGroundMean[int(layer)];
+}
+vec3 gGroundN;
+float gGroundAmt;
+vec3 gGroundCol;
+float gGroundH;
+// Lay a layer over what is there. Its high points show through first, so
+// leaves lie between stones and moss creeps up round them.
+void lay(float layer, float metres, float pick, vec3 tint, float hue, float amount, bool wide) {
+  if (amount < 0.004) return;
+  vec3 c; vec3 nh;
+  groundLayer(layer, metres, pick, wide, c, nh);
+  float a = clamp((amount * 1.7 - 0.7 + (nh.z - gGroundH) * 0.75) * 2.2 + 0.4, 0.0, 1.0) * smoothstep(0.0, 0.12, amount);
+  a = max(a, smoothstep(0.93, 1.0, amount));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  gGroundCol = mix(gGroundCol, mix(tint * l, c * dot(tint, vec3(0.2126, 0.7152, 0.0722)), hue), a);
+  gGroundN = mix(gGroundN, vec3(nh.x, 0.0, -nh.y), a);
+  gGroundH = mix(gGroundH, nh.z, a);
+}
+#else
 vec3 triColor(vec3 p, vec3 n, float s) {
   vec3 w = triWeights(n);
   return textureGrad(uRockColor, p.zy * s, gPx.zy * s, gPy.zy * s).rgb * w.x
@@ -70,6 +145,7 @@ vec3 triNormal(vec3 p, vec3 n, float s) {
   tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
   return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
 }
+#endif
 #define FALLS ${FALLS}
 uniform vec3 uFallsTop[FALLS];
 uniform vec3 uFallsBase[FALLS];
@@ -82,7 +158,6 @@ varying float vRidgeLight;
 // frame on a high-density display; one fetch is the same field, filtered.
 uniform sampler2D uFbm;
 #define FBM_INV ${(1 / FBM_PERIOD).toFixed(6)}
-vec2 gXZ; vec2 gFx; vec2 gFy;
 /** fbm(xz * k + off). */
 float fbm(float k, vec2 off) { return textureGrad(uFbm, (gXZ * k + off) * FBM_INV, gFx * k, gFy * k).r; }
 `;
@@ -90,11 +165,6 @@ float fbm(float k, vec2 off) { return textureGrad(uFbm, (gXZ * k + off) * FBM_IN
 export function Terrain() {
   const isTouch = useTerritoryStore((s) => s.isTouch);
   const maps = getWorldMaps(isTouch);
-  const tex = useTexture({
-    map: "assets/textures/forest_floor/diff.jpg",
-    normalMap: "assets/textures/forest_floor/nor.jpg",
-  });
-
   const field = relief(isTouch);
   const geometry = useMemo(() => {
     // Dense enough that the mountains read as rock faces, not facets.
@@ -142,27 +212,22 @@ export function Terrain() {
   }, [field]);
 
   const material = useMemo(() => {
-    for (const t of [tex.map, tex.normalMap]) {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = 8;
-    }
-    tex.map.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.MeshStandardMaterial({
-      map: tex.map,
-      normalMap: tex.normalMap,
-      normalScale: new THREE.Vector2(0.6, 0.6),
       roughness: 0.95,
       metalness: 0,
       envMapIntensity: 0.35,
     });
-    const rock = getRockTextures();
+    const scan = groundScan();
+    if (scan) m.defines = { STANDARD: "", GROUND_SCANS: "" };
     const uniforms = {
       ...worldMapUniforms(maps),
       uRelief: { value: field.texture },
       uRidgeSun: skyUniforms.uSunDir,
       uFbm: { value: getFbmTexture() },
-      uRockColor: { value: rock.color },
-      uRockNormal: { value: rock.normal },
+      ...canopyUniforms,
+      ...(scan
+        ? { uGround: { value: scan.color }, uGroundN: { value: scan.normal }, uGroundMean: { value: scan.mean } }
+        : { uRockColor: { value: getRockTextures().color }, uRockNormal: { value: getRockTextures().normal } }),
       uFallsTop: { value: Array.from({ length: FALLS }, (_, i) => WATERFALLS[i]?.top.clone() ?? new THREE.Vector3(0, -1e4, 0)) },
       uFallsBase: { value: Array.from({ length: FALLS }, (_, i) => WATERFALLS[i]?.base.clone() ?? new THREE.Vector3(1, -1e4, 0)) },
       uFallsWidth: { value: Array.from({ length: FALLS }, (_, i) => WATERFALLS[i]?.width ?? 0) },
@@ -211,6 +276,13 @@ export function Terrain() {
           "#include <map_fragment>",
           /* glsl */ `
           gRock = 0.0;
+          gWet = 0.0;
+          #ifdef GROUND_SCANS
+            gGroundN = vec3(0.0);
+            gGroundAmt = 0.0;
+            gGroundCol = vec3(0.0);
+            gGroundH = 0.0;
+          #endif
           if (uGenLife.w > 0.5 && uGenEarth.x < 1.0 && abs(vGenPlate.y - vGenPlate.x * vGenPlate.x) > 0.002) discard;
           {
             // The ground's own coordinates: the same as the world's, except while a plate is still travelling.
@@ -236,9 +308,8 @@ export function Terrain() {
             // the first moss spreads. Keep derivatives outside this branch.
             bool surface = uGenLife.w < 0.5 || uGenLife.x > 0.0;
             if (surface && m < 0.999) {
-              float lum = dot(textureGrad(map, vMapUv, gPx.xz / 6.0, gPy.xz / 6.0).rgb, vec3(0.3, 0.55, 0.15));
-              float lumFar = dot(textureGrad(map, vMapUv * 0.11, gPx.xz * (0.11 / 6.0), gPy.xz * (0.11 / 6.0)).rgb, vec3(0.3, 0.55, 0.15));
-              nearDetail = 0.6 + 0.9 * mix(lum, lumFar, smoothstep(60.0, 260.0, viewDist));
+              float lum = 0.25 + 0.5 * fbm(0.9, vec2(5.0));
+              nearDetail = 0.6 + 0.9 * lum;
               // Forest floor: moss, leaf litter and needles.
               float patchN = fbm(0.035, vec2(0.0));
               vec3 moss = mix(vec3(0.26, 0.33, 0.13), vec3(0.36, 0.38, 0.17), patchN);
@@ -257,6 +328,31 @@ export function Terrain() {
                 vec3 edgeCol = mix(vec3(0.30, 0.27, 0.21), vec3(0.22, 0.29, 0.15), smoothstep(0.35, 0.7, fbm(0.06, vec2(3.0))));
                 col = mix(col, edgeCol, edge * (0.5 + 0.5 * fbm(0.11, vec2(-2.0))));
               }
+              #ifdef GROUND_SCANS
+              if (viewDist < 460.0) {
+                // Leaf litter over soil is the forest's own floor. Moss takes
+                // the damp hollows, turf the open ground, and river stone the
+                // bed and banks with silt between.
+                float pick = fbm(0.012, vec2(17.0));
+                float ragged = fbm(0.16, vec2(9.0)) - 0.48;
+                float shade = canopyShade(xz, 2.0);
+                float turf = clamp(smoothstep(0.5, 0.92, cov.r + ragged * 0.5) * (1.0 - 0.75 * shade), 0.0, 1.0) * inMap;
+                float mossy = smoothstep(0.42, 0.66, patchN + ragged * 0.35 + 0.12 * shade) * (1.0 - 0.6 * turf);
+                float bank = smoothstep(0.06, 0.5, edge + ragged * 0.55 * step(0.01, edge));
+                float stony = bank * smoothstep(0.32, 0.62, fbm(0.045, vec2(2.0)) + 0.35 * edge);
+                vec3 macro = mix(vec3(0.82), vec3(1.2), patchN) * (0.86 + 0.28 * fbm(0.0065, vec2(4.0)));
+                lay(${GROUND.litter}.0, 4.2, pick, vec3(0.088, 0.062, 0.038), 0.35, 1.0, viewDist < 140.0);
+                lay(${GROUND.moss}.0, 5.0, pick, vec3(0.066, 0.082, 0.026), 0.4, mossy * 0.85, false);
+                lay(${GROUND.grass}.0, 3.6, pick, mix(vec3(0.072, 0.112, 0.03), vec3(0.13, 0.135, 0.045), fbm(0.05, vec2(0.0))), 0.45, turf, viewDist < 140.0);
+                lay(${GROUND.mud}.0, 4.4, pick, vec3(0.06, 0.047, 0.034), 0.3, bank, false);
+                lay(${GROUND.pebbles}.0, 3.0, pick, vec3(0.15, 0.142, 0.126), 0.8, stony, false);
+                gGroundCol *= macro;
+                // Stones and silt darken and shine where the river keeps them wet.
+                gWet = smoothstep(0.12, 0.6, edge);
+                gGroundCol *= 1.0 - 0.42 * gWet;
+                gGroundAmt = (1.0 - m) * (1.0 - smoothstep(220.0, 460.0, viewDist));
+              }
+              #endif
             }
 
             // Beyond the forest: forested slopes, rock and snow.
@@ -295,9 +391,15 @@ export function Terrain() {
                 vec3 scrubCol = mix(vec3(0.2, 0.26, 0.13), vec3(0.32, 0.33, 0.18), fbm(0.08, vec2(0.0)));
                 // Real rock surface: triplanar detail at two scales.
                 vec3 rn = normalize(vWorldNormal);
-                vec3 tri = triColor(vWorld, rn, 1.0 / 22.0) * 0.6 + triColor(vWorld, rn, 1.0 / 97.0) * 0.4;
+                #ifdef GROUND_SCANS
+                  gBend = vec3(fbm(0.0046, vec2(1.0, h * 0.004)), fbm(0.0039, vec2(23.0, h * 0.003)), fbm(0.0051, vec2(51.0, 7.0))) * 190.0;
+                  vec3 tri = (triColor(vWorld, rn, 1.0 / 38.0) * 0.5 + triColor(vWorld, rn, 1.0 / 171.0) * 0.5) * 0.46;
+                  strata = mix(strata, 0.5, 0.35);
+                #else
+                  vec3 tri = triColor(vWorld, rn, 1.0 / 22.0) * 0.6 + triColor(vWorld, rn, 1.0 / 97.0) * 0.4;
+                #endif
                 float triL = dot(tri, vec3(0.33));
-                rock = rock * (0.42 + 1.25 * triL) * mix(vec3(1.0), tri / max(triL, 0.05), 0.35);
+                rock = rock * (0.34 + 1.42 * triL) * mix(vec3(1.0), tri / max(triL, 0.05), 0.35);
                 // Broken silvery ledges and dark scree under the tree line.
                 rock *= mix(0.46, 1.0, smoothstep(210.0, 460.0, h) + 0.22 * strata);
                 range = mix(canopy, rock, rocky);
@@ -381,31 +483,55 @@ export function Terrain() {
             // Palette above is authored in sRGB; lighting works in linear.
             col = pow(col, vec3(2.2));
             diffuseColor.rgb = col * mix(nearDetail, farDetail, m);
+            #ifdef GROUND_SCANS
+              // Snow, falls and the genesis stages painted over the plain
+              // colour still win: only the bare valley floor takes the scan.
+              float cover = 1.0 - uSeasons.y * smoothstep(0.24, 0.56, fbm(0.066, vec2(8.0)) + h * 0.0008) * (1.0 - smoothstep(0.22, 0.62, slope)) * (1.0 - cov.a);
+              cover *= uGenLife.w > 0.5 ? smoothstep(0.85, 1.0, uGenLife.x) : 1.0;
+              gGroundAmt *= cover;
+              diffuseColor.rgb = mix(diffuseColor.rgb, gGroundCol, gGroundAmt);
+            #endif
           }
           `,
         )
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.34, gWet * 0.85);")
         .replace(
           "#include <lights_fragment_end>",
           `#include <lights_fragment_end>
           // Ridge occlusion removes direct sunlight while preserving sky fill and molten emission.
           reflectedLight.directDiffuse *= mix(0.24, 1.0, vRidgeLight);
-          reflectedLight.directSpecular *= vRidgeLight;`,
+          reflectedLight.directSpecular *= vRidgeLight;
+          // Under trees: less sky, tinted by the leaves it came through, and a
+          // dark skirt where each trunk and boulder meets the soil. Past the
+          // shadow map the closed canopy also keeps the sun off the floor.
+          {
+            float overhead = canopyShade(vGenRest, 1.5);
+            float contact = canopyAt(vGenRest).x * (uGenLife.w > 0.5 ? 0.0 : 1.0);
+            reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.62, 0.72, 0.52), overhead) * (1.0 - 0.62 * contact);
+            reflectedLight.directDiffuse *= (1.0 - 0.4 * contact) * mix(1.0, 0.4, overhead * smoothstep(120.0, 210.0, length(vViewPosition)));
+          }`,
         )
         .replace(
           "#include <normal_fragment_maps>",
           /* glsl */ `
           #include <normal_fragment_maps>
+          #ifdef GROUND_SCANS
+          if (gGroundAmt > 0.01) {
+            vec3 gw = normalize(normalize(vWorldNormal) + gGroundN * 1.15 * gGroundAmt * (1.0 - smoothstep(60.0, 260.0, length(vViewPosition))));
+            normal = normalize((viewMatrix * vec4(gw, 0.0)).xyz);
+          }
+          #endif
           if (gRock > 0.01) {
-            vec3 nW = triNormal(vWorld, normalize(vWorldNormal), 1.0 / 22.0);
+            vec3 nW = triNormal(vWorld, normalize(vWorldNormal), 1.0 / ${groundScan() ? "38.0" : "22.0"});
             vec3 nV = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
             normal = normalize(mix(normal, nV, clamp(gRock, 0.0, 1.0) * 0.9));
           }
           `,
         );
     };
-    m.customProgramCacheKey = () => "territory-terrain-v13";
+    m.customProgramCacheKey = () => `territory-terrain-v15${scan ? "" : "-plain"}`;
     return m;
-  }, [tex, maps, field]);
+  }, [maps, field]);
 
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => () => geometry.forEach((g) => g.dispose()), [geometry]);

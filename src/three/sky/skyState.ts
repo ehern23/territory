@@ -41,9 +41,9 @@ const KEYS: Key[] = [
   { el: -4, zenith: c("#16265c"), horizon: c("#c0685c"), sun: c("#ff6a48"), key: c("#ff9a6a"), fog: c("#58507a"), hemiSky: c("#8a90c8"), hemiGround: c("#3a3438") },
   { el: 0, zenith: c("#27488c"), horizon: c("#f6935a"), sun: c("#ff8038"), key: c("#ffb27a"), fog: c("#c08a78"), hemiSky: c("#96a0cc"), hemiGround: c("#4e3e30") },
   { el: 4, zenith: c("#2f5ea8"), horizon: c("#f9bb74"), sun: c("#ffa24e"), key: c("#ffd09a"), fog: c("#deb088"), hemiSky: c("#9cb0dc"), hemiGround: c("#6e5838") },
-  { el: 10, zenith: c("#346cc0"), horizon: c("#f0d4a8"), sun: c("#ffc684"), key: c("#ffe0b8"), fog: c("#dccbb0"), hemiSky: c("#b0c4e8"), hemiGround: c("#7c6c48") },
-  { el: 22, zenith: c("#2b6ac8"), horizon: c("#bcd3e6"), sun: c("#ffe6c4"), key: c("#fff0d8"), fog: c("#bccbd6"), hemiSky: c("#c4d8f0"), hemiGround: c("#857c58") },
-  { el: 50, zenith: c("#2262c6"), horizon: c("#aacbe8"), sun: c("#fff4e2"), key: c("#fff8ec"), fog: c("#b4c8d8"), hemiSky: c("#c8dcf4"), hemiGround: c("#857c58") },
+  { el: 10, zenith: c("#346cc0"), horizon: c("#f0d4a8"), sun: c("#ffc684"), key: c("#ffe0b8"), fog: c("#dccbb0"), hemiSky: c("#b0c4e8"), hemiGround: c("#8c7c52") },
+  { el: 22, zenith: c("#2b6ac8"), horizon: c("#bcd3e6"), sun: c("#ffe6c4"), key: c("#fff0d8"), fog: c("#bccbd6"), hemiSky: c("#c4d8f0"), hemiGround: c("#968d62") },
+  { el: 50, zenith: c("#2262c6"), horizon: c("#aacbe8"), sun: c("#fff4e2"), key: c("#fff8ec"), fog: c("#b4c8d8"), hemiSky: c("#c8dcf4"), hemiGround: c("#968d62") },
 ];
 
 function sample(el: number, pick: (k: Key) => THREE.Color, out: THREE.Color) {
@@ -123,7 +123,7 @@ export const sky: SkyState = {
   mistColor: c("#c3cdd2"),
   cloudShadow: 0.2,
   hemiSky: c("#c8dcf2"),
-  hemiGround: c("#857c58"),
+  hemiGround: c("#968d62"),
   hemiIntensity: 1.35,
   envIntensity: 1,
   shade: new THREE.Color(1, 1, 1),
@@ -167,7 +167,7 @@ export const skyUniforms = {
  * level the valley read as overcast at every hour.
  */
 const SUN_INTENSITY = 4.5;
-const DAY_FILL = 1.0;
+const DAY_FILL = 1.1;
 const NIGHT_FILL = 1.75;
 
 const tmp = new THREE.Color();
