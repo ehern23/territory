@@ -118,6 +118,8 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
           height={model.shape.crownTop}
           state={stateRef}
           trunk={model.shape.branches[0]}
+          accountId={model.accountId}
+          fruitHang={model.fruitHang}
         />
       )}
       <>

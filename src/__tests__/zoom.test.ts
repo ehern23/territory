@@ -9,6 +9,7 @@ import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { closeZoom, openZoomDeal, startZoom, tickZoom, toggleZoom, useZoomStore, zoomBy, zoomClock, zoomTo } from "@/store/useZoomStore";
 import { clearOfFruit, getAccountTree } from "@/three/flora/accountTrees";
 import { fruitRadius } from "@/three/flora/fruitSize";
+import { partFronds } from "@/three/biomes/TidalWorld";
 import { softness } from "@/three/focus";
 import { zoomPath } from "@/three/zoomPath";
 import type { MoviePose } from "@/three/movieShots";
@@ -144,6 +145,14 @@ describe("the camera's path", () => {
     expect(Math.min(...tree.shape.cards.map((c) => c.center.distanceTo(middle)))).toBeGreaterThan(fruitRadius(p.value, p.maturity));
     const cards = tree.shape.cards;
     expect(clearOfFruit(cards, Object.values(tree.fruitHang)).length).toBeGreaterThan(cards.length * 0.98);
+  });
+  it("parts the kelp in front of a fruit", () => {
+    const hang = new THREE.Vector3(20, 60, 0);
+    const wall = partFronds(new THREE.PlaneGeometry(0.4, 0.8, 40, 40).rotateY(Math.PI / 2).translate(0.25, 0.5, 0), [{ hang, azimuth: Math.PI / 2 }], 100);
+    const p = wall.getAttribute("position");
+    let nearest = Infinity;
+    for (let i = 0; i < p.count; i++) nearest = Math.min(nearest, Math.hypot(p.getY(i) * 100 - 56, p.getZ(i) * 100));
+    expect(nearest).toBeGreaterThan(4.9 - 1e-3 - 0.05);
   });
   it("is sharp from afar and soft behind a close-up", () => {
     expect([softness(400), softness(20)]).toEqual([0, 1]);

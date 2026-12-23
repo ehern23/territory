@@ -112,8 +112,11 @@ function blocked(stops: MoviePose[], accountId: string) {
 
 /** The side with the fewest leaves between lens and fruit; given a choice, one with the light from the side, which gives the fruit its form and glows in the leaves. */
 function clearestSide(accountId: string, base: THREE.Vector3, fruit: THREE.Vector3, hang: THREE.Vector3, distance: number): [azimuth: number, polar: number] {
-  const cards = getAccountTree(accountId)?.shape.cards ?? [];
+  const model = getAccountTree(accountId);
   const from = fruitAzimuth(accountId, hang);
+  // Kelp has blades, not leaves, and they part on this side (see partFronds).
+  if (model?.biome === "kelp") return [from, 1.5];
+  const cards = model?.shape.cards ?? [];
   const eye = new THREE.Vector3();
   const on = new THREE.Vector3();
   const leaf = new THREE.Vector3();

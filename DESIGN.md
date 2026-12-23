@@ -31,6 +31,10 @@ Keep weather, time of day and viewing preferences independent of customer facts.
 
 **Under the canopy.** Watch a full cycle of wind, leaf movement and animal motion. Let nearby plants respond coherently. Check foot contact, wingbeats and turns. Vary timing by individual. Transitions to simpler distant models should pass unnoticed while walking and flying.
 
+**Into a deal.** The zoom is one move from the whole book to one fruit. Keep it unbroken, and keep the next subject on screen before the camera reaches it. Each stop gets one caption drawn from live data. Blur belongs to close-ups only: from any distance where accounts are compared, everything stays sharp, because a soft crown reads as poor health.
+
+**Light under the trees.** Beams need a low sun, a clear sky and something to cut them. Leave noon plain. Gaps in the wild forest let light reach the floor; keep them small enough that the valley still reads as one forest from the ridge.
+
 **During Genesis.** Follow a single landmark or light source across each cut. Maintain direction, exposure and momentum through the handoff from the cosmos to the ocean and into the valley. Test the cold load, skip and return visit separately. Keep the guided sales tour independently pausable and skippable.
 
 ## Review a change

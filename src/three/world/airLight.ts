@@ -20,7 +20,7 @@ export interface AirLight {
  * Beams need a low sun, so there is something for it to come between, and a
  * clear sky, so there is one direction for it to come from. Mist needs a
  * cold night: it lies thickest at first light and burns off by mid-morning,
- * a little of it comes back at sunset, and rain brings some at any hour.
+ * a little of it comes back at sunset, and rain brings a little at any hour, never so much that it hides the trees.
  *
  * `air` is the biome's own: a redwood grove lives on fog, a tide flat is open.
  */
@@ -32,7 +32,7 @@ export function airLight(sky: Pick<SkyState, "sunElevationDeg" | "sunDir" | "nig
   const clear = 1 - 0.9 * Math.min(1, Math.max(w.dim, w.heavy));
   const dawn = sky.sunDir.x > 0 ? smooth(-6, 2, el) * (1 - smooth(14, 32, el)) : 0;
   out.beam = air * clear * ((0.4 + 1.2 * low) * day + 0.35 * sky.night);
-  out.pool = air * (0.0009 + 0.0068 * dawn + 0.0022 * sky.golden + 0.0016 * sky.night + 0.0018 * w.rain + 0.0035 * w.haze);
+  out.pool = air * (0.0009 + 0.0068 * dawn + 0.0022 * sky.golden + 0.0016 * sky.night + 0.0008 * w.rain + 0.0035 * w.haze * (1 - 0.55 * w.rain));
   out.power = sky.lightIntensity * 0.42;
   return out;
 }

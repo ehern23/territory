@@ -1,4 +1,6 @@
 "use client";
+import { fruitAzimuth } from "../falcon/perches";
+import { STEM } from "../flora/fruitSize";
 import * as T from "three";
 import { useLiveUniforms } from "../useLiveUniforms";
 import { useEffect, useMemo, useRef } from "react";
@@ -75,7 +77,8 @@ function leaves() {
  }`,
       );
     s.vertexShader =
-      "uniform float clockTime;\n" +
+      // Plants with no fruit leave aStill out, and it reads as 0.
+      "uniform float clockTime;\nattribute float aStill;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
         `
@@ -84,11 +87,11 @@ function leaves() {
  #ifdef USE_INSTANCING
  a+=instanceMatrix[3].x*.06+instanceMatrix[3].z*.02;
  #endif
- transformed.xz+=position.y*vec2(.042*sin(a)+.055,.038*cos(a*.72));
+ transformed.xz+=(1.0-aStill)*position.y*vec2(.042*sin(a)+.055,.038*cos(a*.72));
  `,
       );
   };
-  m.customProgramCacheKey = () => "tidal-kelp-v2";
+  m.customProgramCacheKey = () => "tidal-kelp-v3";
   return m;
 }
 
@@ -137,20 +140,57 @@ function boleOf({ points, radii }: Branch, k: number): Bole {
   };
 }
 
+/**
+ * Kelp blades part in front of each fruit, like a curtain: whatever hangs in
+ * a short passage from it toward the side it is looked at from is pushed to the passage's sides,
+ * and the current is calmer there, so it does not carry them back across.
+ */
+export function partFronds(geometry: T.BufferGeometry, fruit: { hang: T.Vector3; azimuth: number }[], height: number) {
+  const p = geometry.getAttribute("position") as T.BufferAttribute;
+  const at = new T.Vector3();
+  const on = new T.Vector3();
+  const passages = fruit.map(({ hang, azimuth }) => {
+    const from = new T.Vector3(hang.x, hang.y - STEM - 1.6, hang.z);
+    const out = new T.Vector3(Math.sin(azimuth), 0, Math.cos(azimuth));
+    return new T.Line3(from.clone().addScaledVector(out, -2), from.clone().addScaledVector(out, 14));
+  });
+  const still = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    at.fromBufferAttribute(p, i).multiplyScalar(height);
+    for (const passage of passages) {
+      passage.closestPointToPoint(at, true, on);
+      const far = at.distanceTo(on);
+      if (far < 1e-4) at.y += PASSAGE;
+      else if (far < PASSAGE) at.sub(on).multiplyScalar(PASSAGE / far).add(on);
+      still[i] = Math.max(still[i], 1 - T.MathUtils.smoothstep(far, PASSAGE + 1, PASSAGE + 25));
+    }
+    p.setXYZ(i, at.x / height, at.y / height, at.z / height);
+  }
+  geometry.setAttribute("aStill", new T.BufferAttribute(still, 1));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+/** Half the passage's width, metres. */
+const PASSAGE = 5;
+
 export function Landmark({
   kelp,
   height,
   seed,
   state,
   trunk,
+  accountId,
+  fruitHang,
 }: {
   kelp: boolean;
   height: number;
   seed: number;
   state: React.MutableRefObject<TreeVisualState>;
   trunk: Branch;
+  accountId: string;
+  fruitHang: Record<string, T.Vector3>;
 }) {
-  const geometry = useMemo(() => (kelp ? fronds(seed, 26, 58, 7) : propRoots(seed, boleOf(trunk, 31 / height))), [kelp, seed, trunk, height]);
+  const geometry = useMemo(() => (kelp ? partFronds(fronds(seed, 26, 58, 7), Object.values(fruitHang).map((hang) => ({ hang, azimuth: fruitAzimuth(accountId, hang) })), height) : propRoots(seed, boleOf(trunk, 31 / height))), [kelp, seed, trunk, height, accountId, fruitHang]);
   const material = useMemo(
     () =>
       kelp
