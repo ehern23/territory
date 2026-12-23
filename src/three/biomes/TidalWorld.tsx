@@ -15,33 +15,92 @@ import { sky, skyUniforms } from "../sky/skyState";
 import { GROUND, groundScan, propScans } from "../scans";
 import { floraGlobals } from "../flora/floraMaterials";
 import { getFbmTexture } from "../world/noiseTexture";
-import { buildTreeGeometries } from "../flora/treeMeshes";
+import { buildBarkGeometry, buildTreeGeometries } from "../flora/treeMeshes";
 import { getFoliageAtlas } from "../flora/foliageAtlas";
-import { generateTree, type Branch } from "../flora/generateTree";
+import { generateTree, type Branch, type TreeShape } from "../flora/generateTree";
 import { limbs } from "./biomes";
 import { barkParameters } from "../flora/barkMaps";
 import { fronds, garden, stilts, propRoots, type Bole } from "./garden";
 import { Plankton } from "./Plankton";
 import { Channel } from "./Channel";
 import { shelf } from "./level";
+import { sortStand, STEP, ViewWatch, type Reach } from "./stands";
 import type { TreeVisualState } from "../flora/AccountTree";
 
 type Plants = ReturnType<typeof garden>;
-function scatter(g: T.BufferGeometry, m: T.Material, plants: Plants, height: number) {
-  const mesh = new T.InstancedMesh(g, m, plants.length);
+/** One part of a plant, and its simpler build for far away. */
+interface Part {
+  near: T.BufferGeometry;
+  far: T.BufferGeometry;
+  material: T.Material;
+}
+interface Stand {
+  plants: Plants;
+  matrices: Float32Array;
+  colors: Float32Array;
+  near: T.InstancedMesh[];
+  far: T.InstancedMesh[];
+}
+function stand(parts: Part[], plants: Plants, height: number): Stand {
   const o = new T.Object3D();
+  const tint = new T.Color();
+  const matrices = new Float32Array(plants.length * 16);
+  const colors = new Float32Array(plants.length * 3);
   plants.forEach(({ x, y, z, h, yaw }, i) => {
     o.position.set(x, y - 0.3, z);
     o.rotation.y = yaw;
     o.scale.setScalar(h / height);
     o.updateMatrix();
-    mesh.setMatrixAt(i, o.matrix);
-    mesh.setColorAt(
-      i,
-      new T.Color().setRGB(0.75 + 0.23 * Math.sin(yaw), 0.84 + 0.14 * Math.cos(x), 0.72 + 0.16 * Math.cos(yaw)),
-    );
+    o.matrix.toArray(matrices, i * 16);
+    tint.setRGB(0.75 + 0.23 * Math.sin(yaw), 0.84 + 0.14 * Math.cos(x), 0.72 + 0.16 * Math.cos(yaw)).toArray(colors, i * 3);
   });
-  return mesh;
+  const part = (g: T.BufferGeometry, m: T.Material) => {
+    const mesh = new T.InstancedMesh(g, m, plants.length);
+    mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(plants.length * 3), 3);
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    mesh.instanceColor.setUsage(T.DynamicDrawUsage);
+    // sortStand decides what is in view.
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    return mesh;
+  };
+  return {
+    plants,
+    matrices,
+    colors,
+    near: parts.map((p) => part(p.near, p.material)),
+    far: parts.map((p) => part(p.far, p.material)),
+  };
+}
+/** Draw these plants, in this order. */
+function fill(meshes: T.InstancedMesh[], { matrices, colors }: Stand, order: number[]) {
+  for (const mesh of meshes) {
+    mesh.count = order.length;
+    if (!order.length) continue;
+    order.forEach((from, to) => {
+      for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[to * 16 + k] = matrices[from * 16 + k];
+      for (let k = 0; k < 3; k++) mesh.instanceColor!.array[to * 3 + k] = colors[from * 3 + k];
+    });
+    for (const attr of [mesh.instanceMatrix, mesh.instanceColor!]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, order.length * attr.itemSize);
+      attr.needsUpdate = true;
+    }
+  }
+}
+/** Kelp is lost in the water by 1,990 m (see the water in AerialEffect); a mangrove stands clear to the horizon. */
+const KELP_REACH: Reach = { detail: 300, limit: 1990, middle: 0.5, radius: 0.85 };
+const MANGROVE_REACH: Reach = { detail: 300, limit: Infinity, middle: 0.75, radius: 1.35 };
+
+/** The same tree for far away: every other joint, and no twig under a pixel thick. */
+function plainer(shape: TreeShape): TreeShape {
+  const thin = <V,>(list: V[]) => list.filter((_, i) => i % 2 === 0 || i === list.length - 1);
+  return {
+    ...shape,
+    branches: shape.branches
+      .filter((b) => b.level < 2 || b.radii[0] > 0.2)
+      .map((b) => ({ ...b, points: thin(b.points), radii: thin(b.radii), flex: thin(b.flex) })),
+  };
 }
 function leaves() {
   const m = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.47, color: "#baaf48" });
@@ -216,28 +275,26 @@ export function Landmark({
   );
 }
 function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
-  const meshes = useMemo(() => {
-    const list: T.InstancedMesh[] = [];
+  const stands = useMemo(() => {
+    const list: Stand[] = [];
     for (let i = 0; i < 4; i++) {
       const patch = plants.filter((_, j) => j % 4 === i);
-      if (kelp) list.push(scatter(fronds(i + 202, 4, 15), leaves(), patch, 1));
+      if (kelp) list.push(stand([{ near: fronds(i + 202, 4, 15), far: fronds(i + 202, 4, 15, 3, false), material: leaves() }], patch, 1));
       else {
-        const g = buildTreeGeometries(
-          generateTree({
-            seed: 204 + i,
-            height: 30,
-            trunkRadius: 1.6,
-            limbs: limbs(6),
-            spread: 1.55,
-            upright: 0.76,
-            lean: 2,
-            depth: 1,
-            cardSize: 6.8,
-            leafDensity: 1.4,
-            clearBole: 0.21,
-          }),
-          { lowDetail: true, keep: 0.32, cardScale: 1.48 },
-        );
+        const shape = generateTree({
+          seed: 204 + i,
+          height: 30,
+          trunkRadius: 1.6,
+          limbs: limbs(6),
+          spread: 1.55,
+          upright: 0.76,
+          lean: 2,
+          depth: 1,
+          cardSize: 6.8,
+          leafDensity: 1.4,
+          clearBole: 0.21,
+        });
+        const g = buildTreeGeometries(shape, { lowDetail: true, keep: 0.32, cardScale: 1.48 });
         const wood = tideWood("#a8957c");
         const leaf = new T.MeshLambertMaterial({
           color: ["#7b9c39", "#749548", "#719043", "#5b833e"][i],
@@ -246,9 +303,15 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
           alphaTest: 0.43,
         });
         list.push(
-          scatter(g.bark, wood, patch, 30),
-          scatter(stilts(904 + i), wood, patch, 30),
-          scatter(g.foliage, leaf, patch, 30),
+          stand(
+            [
+              { near: g.foliage, far: g.foliage, material: leaf },
+              { near: g.bark, far: buildBarkGeometry(plainer(shape), { lowDetail: true }), material: wood },
+              { near: stilts(904 + i), far: stilts(904 + i, 4, 5), material: wood },
+            ],
+            patch,
+            30,
+          ),
         );
       }
     }
@@ -265,7 +328,7 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
           const mid = rock.boundingBox!.getCenter(new T.Vector3());
           const k = 0.24 / (size.x + size.z);
           rock.translate(-mid.x, -rock.boundingBox!.min.y - size.y * 0.3, -mid.z).scale(k, k, k);
-          list.push(scatter(rock, stone, plants.filter((_, j) => j % 15 === i * 2), 1));
+          list.push(stand([{ near: rock, far: rock, material: stone }], plants.filter((_, j) => j % 15 === i * 2), 1));
         });
       } else {
         const rock = new T.IcosahedronGeometry(1, 1),
@@ -275,11 +338,25 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
           p.setXYZ(i, p.getX(i) * 0.12 * k, p.getY(i) * 0.056 * k, p.getZ(i) * 0.087 * k);
         }
         rock.computeVertexNormals();
-        list.push(scatter(rock, new T.MeshLambertMaterial({ color: "#3f5241" }), plants, 1));
+        list.push(stand([{ near: rock, far: rock, material: new T.MeshLambertMaterial({ color: "#3f5241" }) }], plants, 1));
       }
     }
     return list;
   }, [plants, kelp]);
+  const meshes = useMemo(() => stands.flatMap((s) => [...s.near, ...s.far]), [stands]);
+  const sorting = useMemo(() => ({ stands, watch: new ViewWatch(), view: new T.Frustum(), matrix: new T.Matrix4(), near: [] as number[], far: [] as number[] }), [stands]);
+  // After the camera has moved for this frame (as the shadows and the near forest are), before it is drawn.
+  useFrame(({ camera }) => {
+    const { watch, view, matrix, near, far } = sorting;
+    if (!watch.moved(camera)) return;
+    camera.updateMatrixWorld();
+    view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const s of sorting.stands) {
+      sortStand(s.plants, camera.position, view, kelp ? KELP_REACH : MANGROVE_REACH, STEP, near, far);
+      fill(s.near, s, near);
+      fill(s.far, s, far);
+    }
+  });
   useEffect(() => {
     setWildTrunks(kelp ? [] : plants.map((p) => ({ x: p.x, z: p.z, r: p.h * 0.053 })));
     return () => {
@@ -302,7 +379,7 @@ function Banks({ kelp, plants }: { kelp: boolean; plants: Plants }) {
 
 function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
   const geometry = useMemo(() => {
-    const n = kelp ? 384 : 1,
+    const n = kelp ? 256 : 1,
       g = new T.PlaneGeometry(kelp ? 4400 : 15000, kelp ? 4400 : 15000, n, n).rotateX(-Math.PI / 2),
       p = g.attributes.position;
     if (kelp) for (let i = 0; i < p.count; i++) p.setY(i, shelf(p.getX(i), p.getZ(i)));
@@ -343,7 +420,7 @@ function Bed({ kelp, plants }: { kelp: boolean; plants: Plants }) {
   return (
     <>
       {!kelp && <Channel shade={uniforms.shade.value} />}
-      <mesh position-y={kelp ? 0 : -6} geometry={geometry} raycast={() => undefined}>
+      <mesh position-y={kelp ? 0 : -6} geometry={geometry} renderOrder={1} raycast={() => undefined}>
         <shaderMaterial
           args={materialArgs}
           vertexShader={`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`}
