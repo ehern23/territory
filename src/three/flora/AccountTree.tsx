@@ -128,14 +128,17 @@ export function AccountTree({ accountId, position, stateRef, onSelect, onHover, 
           castShadow
           receiveShadow
         />
-        <mesh
-          geometry={model.geometries.foliage}
-          material={foliage.material}
-          customDepthMaterial={foliage.depth}
-          castShadow
-          receiveShadow
-          raycast={() => undefined}
-        />
+        {/* Kelp has fronds of its own (Landmark), coloured by the same health; a land crown would poke out of them. */}
+        {model.biome !== "kelp" && (
+          <mesh
+            geometry={model.geometries.foliage}
+            material={foliage.material}
+            customDepthMaterial={foliage.depth}
+            castShadow
+            receiveShadow
+            raycast={() => undefined}
+          />
+        )}
       </>
       <mesh
         geometry={hit}

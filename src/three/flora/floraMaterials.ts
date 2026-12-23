@@ -190,7 +190,7 @@ const FOLIAGE_VERTEX = /* glsl */ `
       #ifdef USE_INSTANCING
         vLeafSnow = uSeasons.y * smoothstep(-0.2, 0.7, normal.y) * (0.16 + 0.6 * aLeaf.y);
       #else
-        vLeafSnow = uSeasons.y * smoothstep(0.05, 0.75, normal.y) * (0.2 + 0.72 * aLeaf.y);
+        vLeafSnow = uSeasons.y * smoothstep(0.35, 0.95, normal.y) * (0.12 + 0.4 * aLeaf.y);
       #endif
     #endif
     vLeafTint = tint * aShade;
@@ -385,7 +385,7 @@ export function createFoliageMaterial(
       )
       .replace("#include <dithering_fragment>", captureOutput(opts.capture));
   };
-  material.customProgramCacheKey = () => `flora-foliage-v10${opts.capture ?? ""}${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-foliage-v11${opts.capture ?? ""}${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
 
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
