@@ -111,20 +111,32 @@ function Precompile() {
   const camera = useThree((s) => s.camera);
   const biome = useBiomeStore((s) => s.biome);
   useEffect(() => {
+    const offscreen = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     // Parts of the scene mount over the first second or two; sweep a few times.
     const ids = [400, 1500, 4000].map((ms) =>
       window.setTimeout(() => {
         // compile(), not compileAsync(): with parallel compilation it starts the same work without
         // blocking, and compileAsync's polling throws if a material is disposed before it is ready
         // (an account opened in the first seconds, say).
+        //
+        // three builds a different program for the screen than for a render target (colour space and tone
+        // mapping are part of it), and the scene is always drawn into the composer's. Compiled for the screen,
+        // every shader here was built twice and the one in use still stalled the first frame it appeared in.
+        const drawn = gl.getRenderTarget();
         try {
+          if (!OFF.has("fx")) gl.setRenderTarget(offscreen);
           gl.compile(scene, camera);
         } catch {
           // A sweep that fails only means a shader compiles on first use instead.
+        } finally {
+          gl.setRenderTarget(drawn);
         }
       }, ms),
     );
-    return () => ids.forEach((id) => window.clearTimeout(id));
+    return () => {
+      ids.forEach((id) => window.clearTimeout(id));
+      offscreen.dispose();
+    };
   }, [gl, scene, camera, biome]);
   return null;
 }
