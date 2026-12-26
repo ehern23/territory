@@ -1,8 +1,12 @@
-// Shared screen-space water during the handoff. Both shaders pass display RGB.
+// Shared screen-space water during the handoff. Both shaders pass display RGB
+// and the same clock: t is seconds since the prologue reached the sea (negative before).
 // Directional wave trains warp one another and spread the sun across the chop.
 export const SWELL = /* glsl */ `
 vec3 firstSwell(vec2 uv, float aspect, float t, vec3 deep) {
-  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+  // Still falling toward it: the waves open out as they come up, quickly at
+  // first and ever more gently, with no stop where one shader hands to the other.
+  float fall = t < 0.0 ? 1.0 - 0.5 * t + 0.55 * t * t : 0.42 + 0.58 * exp(-t * 0.862);
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * fall;
   p.y *= 1.8;
   vec2 slope = vec2(0.0);
   float h = 0.0;
