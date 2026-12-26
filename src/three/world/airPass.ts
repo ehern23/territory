@@ -83,12 +83,14 @@ float sunReaches(vec3 p, float h, float along) {
   vec3 q = (uSunMatrix * vec4(p, 1.0)).xyz;
   vec3 e = abs(q - 0.5);
   float inside = 1.0 - smoothstep(0.42, 0.495, max(e.x, max(e.y, e.z)));
+  // Over the tide there is no canopy map, and the forest's average is all that is known.
+  if (uTidal > 0.5) return inside <= 0.0 ? 0.55 : mix(0.55, texture(uSunShadow, q), inside);
   float far = 1.0 - 0.85 * canopyShade(p.xz + normalize(uLightDir).xz * 14.0, 1.5) * (1.0 - smoothstep(18.0, 60.0, h));
   // Too far off to tell one gap from the next: settle to the forest's average, or whole hillsides hang in stripes.
-  far = mix(far, 0.55, max(uTidal, smoothstep(180.0, 420.0, along)));
+  far = mix(far, 0.55, smoothstep(180.0, 420.0, along));
   if (inside <= 0.0) return far;
   // Beyond the solid trees stand pictures of trees, which cast nothing into the map: there it knows only the giants.
-  float solid = max(uTidal, 1.0 - smoothstep(0.62 * uSolid, uSolid, distance(p, uCamPos)));
+  float solid = 1.0 - smoothstep(0.62 * uSolid, uSolid, distance(p, uCamPos));
   return mix(far, texture(uSunShadow, q) * mix(far, 1.0, solid), inside);
 }
 
@@ -129,7 +131,7 @@ vec4 forestAir(vec3 dir, float dist) {
     float fade = 1.0 - smoothstep(0.55, 1.0, (prev) / AIR_FAR);
     float rho = (uPool * exp(-h / 13.0) * smoothstep(0.32, 0.72, n) + uBeam * 0.0011 * exp(-h / 48.0)) * fade;
     float a = 1.0 - exp(-rho * ds);
-    float shade = canopyShade(p.xz, 2.0) * (1.0 - smoothstep(12.0, 50.0, h));
+    float shade = uTidal > 0.5 ? 0.0 : canopyShade(p.xz, 2.0) * (1.0 - smoothstep(12.0, 50.0, h));
     glow += through * a * (uBeamColor * vec3(1.12, 0.96, 0.74) * uSunPower * phase * sunReaches(p, h, s0 + prev) + uMistColor * mix(0.4, 0.1, shade));
     through *= 1.0 - a;
   }
@@ -153,7 +155,8 @@ vec3 seaShafts(vec3 dir, float dist) {
     // Where this point's light came in through the surface.
     vec2 q = p.xz + slant * (120.0 - p.y);
     float rip = textureLod(uNoise, q * 0.0052 + uTime * vec2(0.0021, -0.0013), 1.0).r * 0.62 + textureLod(uNoise, q * 0.0113 - uTime * vec2(0.0016, 0.0024), 1.0).r * 0.38;
-    sum += ds * exp(-s * 0.0052) * smoothstep(0.5, 0.68, rip) * sunReaches(p, 0.0, s) * smoothstep(-30.0, 110.0, p.y);
+    // Between the blades of light there is nothing for the kelp to cut.
+    if (rip > 0.5) sum += ds * exp(-s * 0.0052) * smoothstep(0.5, 0.68, rip) * sunReaches(p, 0.0, s) * smoothstep(-30.0, 110.0, p.y);
   }
   float toward = 0.45 + 0.9 * pow(max(dot(dir, l), 0.0), 3.0);
   return vec3(0.34, 0.74, 0.66) * uSunPower * uBeam * toward * sum * 0.0034;

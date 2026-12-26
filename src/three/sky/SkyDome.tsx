@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { floraGlobals } from "../flora/floraMaterials";
+import { genesisUniforms } from "../genesis/genesisState";
 import { skyUniforms } from "./skyState";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import {COAST_GLSL} from "../biomes/coastGlsl";
@@ -282,7 +283,13 @@ export function SkyDome() {
   useFrame(({ camera }, dt) => {
     const biome=useBiomeStore.getState().biome;
     material.uniforms.uRealm.value=biome==="kelp"?2:biome==="mangrove"?1:0;
-    ref.current?.position.copy(camera.position);
+    if (ref.current) {
+      ref.current.position.copy(camera.position);
+      // Under water the air pass paints over everything open, sky included, once the opening's veil has lifted.
+      ref.current.visible = biome !== "kelp" || genesisUniforms.uGenVeil.value > 0;
+      // In the mangroves the trees stand in front of half of it: draw it after them, where they left it showing.
+      ref.current.renderOrder = biome === "mangrove" ? 1 : -100;
+    }
     // The curtains drift; with reduced motion they barely move.
     material.uniforms.uAuroraTime.value += Math.min(dt, 0.1) * (reducedMotion ? 0.25 : 1);
   });
