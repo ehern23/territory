@@ -38,6 +38,8 @@ export interface CosmosChapter {
 
 /** When Theia strikes, seconds into the prologue. */
 export const THEIA_HITS = 23.8;
+/** When it starts to be drawn: still out of the picture, on its way. */
+export const THEIA_COMES = 21.8;
 /** When the light bursts out of the point. */
 export const BANG_AT = 1.3;
 /** When the Sun ignites. */
@@ -337,7 +339,7 @@ export function cosmosFrame(t: number): CosmosFrame {
     giants: smooth(ramp(t, 16.7, 17.8)),
     rocky: smooth(ramp(t, 18.6, 20.2)),
     clear: smooth(ramp(t, 18.3, 21.0)),
-    theia: ramp(t, 19.8, THEIA_HITS),
+    theia: ramp(t, THEIA_COMES, THEIA_HITS),
     impact: Math.max(0, t - THEIA_HITS),
     ring: smooth(ramp(t, THEIA_HITS + 0.02, THEIA_HITS + 0.3)) * (1 - smooth(ramp(t, 26.4, 28.2))),
     moon: smooth(ramp(t, 25.0, 26.8)),

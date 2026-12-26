@@ -26,6 +26,14 @@ precision highp float;
 precision highp int;
 precision highp sampler3D;
 #define PI 3.14159265
+// A power of a number below zero is not a number, and one such pixel spreads into a black square with a white ring
+// round it. Graphics chips differ: cos() can come out a hair under -1 on one and not on another. So every power
+// goes through here, and squares of what may be negative through sq().
+float power(float x, float y) { return pow(max(x, 0.0), y); }
+vec3 power(vec3 x, vec3 y) { return pow(max(x, vec3(0.0)), y); }
+float sq(float x) { return x * x; }
+// What a pass hands on: always a number, never more than the next can hold.
+vec3 sound(vec3 c) { return min(max(c, vec3(0.0)), vec3(4000.0)); }
 `;
 
 const HASH = /* glsl */ `
@@ -143,7 +151,7 @@ void main() {
   const int STEPS = 28;
   float reach = 7.5;
   // How closely matter hugs the threads: everywhere, then ever finer.
-  float w = mix(0.5, 0.0013, pow(uGather, 0.16));
+  float w = mix(0.5, 0.0013, power(uGather, 0.16));
     for (int i = 0; i < STEPS; i++) {
     float s = (float(i) + j) / float(STEPS);
     float t = reach * s * s;
@@ -181,7 +189,7 @@ void main() {
     through *= 1.0 - a;
     if (through < 0.01) break;
   }
-  o = vec4(acc, through);
+  o = vec4(sound(acc), clamp(through, 0.0, 1.0));
 }
 `;
 
@@ -215,7 +223,7 @@ void main() {
     x.xz = rot(turn) * x.xz;
     float ph = 2.0 * (atan(x.z, x.x) - log(r + 0.012) * WIND);
     float arm = 0.5 + 0.5 * cos(ph);
-    float lane = pow(0.5 + 0.5 * cos(ph + 0.85), 6.0);
+    float lane = power(0.5 + 0.5 * cos(ph + 0.85), 6.0);
     vec4 n = N(vec3(x.x, x.y * 2.0, x.z) * 0.55 + 0.21);
     vec4 m = N(x * 2.3 + n.rgb * 0.12);
     vec4 q = N(x * 13.0 + 0.4);
@@ -224,12 +232,12 @@ void main() {
     float disk = exp(-r / 0.36) * smoothstep(1.3, 0.55, length(x));
     float h = exp(-abs(x.y) / (thick * (0.6 + 0.9 * r)));
     float ragged = mix(smoothstep(0.52, 0.78, n.r), 1.0, uGalaxy);
-    float arms = mix(0.55, 0.10 + 1.25 * pow(arm, 2.2), uGalaxy);
+    float arms = mix(0.55, 0.10 + 1.25 * power(arm, 2.2), uGalaxy);
     float gas = disk * h * arms * ragged * smoothstep(0.24, 0.74, grain) * 2.0;
     vec3 blue = mix(vec3(0.42, 0.5, 0.86), vec3(0.95, 0.72, 0.46), exp(-r / 0.2));
     vec3 e = blue * gas * 7.0;
     // Gas lit pink by the young stars in it, in knots along the arms.
-    e += vec3(1.0, 0.17, 0.3) * pow(arm, 3.0) * disk * h * smoothstep(0.6, 0.76, m.g) * 26.0 * uGalaxy;
+    e += vec3(1.0, 0.17, 0.3) * power(arm, 3.0) * disk * h * smoothstep(0.6, 0.76, m.g) * 26.0 * uGalaxy;
     // Old stars: an even, warm light.
     e += vec3(1.0, 0.74, 0.46) * exp(-r / 0.2) * exp(-abs(x.y) / 0.03) * 2.6;
     float bulge = dot(x, x * vec3(1.0, 1.9, 1.0));
@@ -239,7 +247,7 @@ void main() {
     acc += through * e * dt * uGalaxyLight * mix(0.22, 1.0, smoothstep(0.02, 0.35, uGalaxyFar));
     through *= mix(1.0, cut.g, uGalaxyLight);
   }
-  o = vec4(acc * 0.6, through);
+  o = vec4(sound(acc * 0.6), clamp(through, 0.0, 1.0));
 }
 `;
 
@@ -252,7 +260,7 @@ float density(vec3 x, bool fine) {
   float R = length(x);
   float c = uCollapse;
   // Its own turning, faster toward the middle: arms and streamers wind in.
-  float turn = c * c * 2.6 / pow(r + 0.16, 1.15) + uT * 0.05 * c / (r + 0.3);
+  float turn = c * c * 2.6 / power(r + 0.16, 1.15) + uT * 0.05 * c / (r + 0.3);
   vec3 q = x;
   q.xz = rot(turn) * q.xz;
   // What is here now fell from further out, and from above and below.
@@ -281,11 +289,11 @@ float density(vec3 x, bool fine) {
   if (inDisk) {
     if (fine) s = N(q * 1.35 + (m.rgb - 0.5) * 0.2);
     float comb = N(vec3(r * 0.9, r * 0.23 + 0.1, 0.4)).r;
-    float ring = 0.12 + 1.6 * pow(smoothstep(0.32, 0.68, comb), 1.5);
+    float ring = 0.12 + 1.6 * power(smoothstep(0.32, 0.68, comb), 1.5);
     float streak = 0.25 + 1.5 * smoothstep(0.36, 0.66, m.r * 0.5 + s.r * 0.5);
     disk = exp(-x.y * x.y / (h * h)) * smoothstep(3.4, 1.6, r) * smoothstep(0.05, 0.16, r) * (0.55 / (0.3 + r)) * ring * streak;
-    disk *= 1.0 - 0.8 * uRocky * exp(-pow((r - 1.0) / 0.07, 2.0));
-    disk *= 1.0 - 0.8 * uGiants * exp(-pow((r - 1.6) / 0.16, 2.0));
+    disk *= 1.0 - 0.8 * uRocky * exp(-sq((r - 1.0) / 0.07));
+    disk *= 1.0 - 0.8 * uGiants * exp(-sq((r - 1.6) / 0.16));
     disk *= uDisk * (1.0 - uClear) * 5.5;
   }
   return cloud * 1.5 + disk;
@@ -311,7 +319,7 @@ void main() {
   for (int i = 0; i < STEPS; i++) {
     float s = (float(i) + j) / float(STEPS);
     float even = s * reach;
-    float e = s < 0.5 ? plane * (1.0 - pow(1.0 - 2.0 * s, 2.0)) : plane + (reach - plane) * pow(2.0 * s - 1.0, 2.0);
+    float e = s < 0.5 ? plane * (1.0 - sq(1.0 - 2.0 * s)) : plane + (reach - plane) * sq(2.0 * s - 1.0);
     float t = mix(even, e, 0.85 * uDisk);
     float dt = max(t - last, 0.0); last = t;
     vec3 x = ro + rd * (t0 + t);
@@ -327,7 +335,7 @@ void main() {
         lit = rim > 0.004 ? exp(-1.6 * (density(x + over * 0.3, false) + density(x + over * 0.85, false))) : 0.0;
       }
       float facing = dot(rd, x / R);
-      float phase = 0.55 + 0.9 * pow(max(-facing, 0.0), 3.0) + 0.35 * max(facing, 0.0);
+      float phase = 0.55 + 0.9 * power(max(-facing, 0.0), 3.0) + 0.35 * max(facing, 0.0);
       vec3 inner = mix(vec3(1.0, 0.5, 0.24), hot, exp(-R * 0.9)) * lamp * phase * exp(-shade * mix(vec3(0.5, 0.75, 1.0), vec3(0.3, 0.42, 0.56), uSun)) / (R * R + 0.05);
       // Light from the hot young stars round it: rims of rose and teal, deep rust in the thick.
       float thin = exp(-d * 2.1);
@@ -342,7 +350,7 @@ void main() {
     // Thin glowing gas in the hollow, so that light has something to hang in.
     acc += through * dt * uNursery * (1.0 - uClear) * (vec3(0.012, 0.024, 0.045) * (1.0 - uCollapse) * smoothstep(6.0, 1.0, R) * 0.5 + hot * lamp * 0.012 / (R * R + 0.04));
   }
-  o = vec4(acc, through);
+  o = vec4(sound(acc), clamp(through, 0.0, 1.0));
 }
 `;
 
@@ -433,15 +441,15 @@ void main() {
         base = mix(vec3(0.24, 0.17, 0.13), vec3(0.55, 0.4, 0.3), m.r);
       }
       float lit = max(0.0, dot(n, L));
-      vec3 c = base * (pow(lit, 0.85) * 1.7 + 0.006);
-      if (!giant) c += vec3(1.0, 0.2, 0.03) * pow(1.0 - abs(2.0 * m.g - 1.0), 7.0) * 1.2;
-      c += vec3(0.9, 0.7, 0.5) * pow(1.0 - mu, 3.0) * smoothstep(-0.2, 0.5, dot(n, L)) * 0.35;
+      vec3 c = base * (power(lit, 0.85) * 1.7 + 0.006);
+      if (!giant) c += vec3(1.0, 0.2, 0.03) * power(1.0 - abs(2.0 * m.g - 1.0), 7.0) * 1.2;
+      c += vec3(0.9, 0.7, 0.5) * power(1.0 - mu, 3.0) * smoothstep(-0.2, 0.5, dot(n, L)) * 0.35;
       if (ringed) c *= 1.0 - 0.6 * smoothstep(0.1, 0.0, abs(lat + 0.22));
       col = mix(col, mix(c, gas.rgb, (1.0 - gas.a) * (giant ? 0.3 : 0.7)), a);
     }
     if (ringed && front) col = mix(col, ring.rgb, ring.a * uGiants);
   }
-  o = vec4(col, 1.0);
+  o = vec4(sound(col), 1.0);
 }
 `;
 
@@ -515,7 +523,7 @@ vec3 air(vec3 ro, vec3 rd, float far, out vec3 cut) {
   }
   cut = exp(-beta * depth * 0.55);
   float mu = dot(rd, L);
-  return sum * beta * (0.75 * (1.0 + mu * mu)) * 0.72 + sum * pow(max(mu, 0.0), 24.0) * 9.0;
+  return sum * beta * (0.75 * (1.0 + mu * mu)) * 0.72 + sum * power(max(mu, 0.0), 24.0) * 9.0;
 }
 
 vec3 moonSurface(vec3 n, float hot, vec3 at) {
@@ -524,7 +532,7 @@ vec3 moonSurface(vec3 n, float hot, vec3 at) {
   vec3 bump = (N(n * 1.3 + 0.1 + vec3(0.012, 0.0, 0.0)).rgb - c.rgb) * vec3(1.0) ;
   float lit = max(0.0, dot(normalize(n + (vec3(c.b, m.b, c.r) - 0.45) * 0.42), L));
   vec3 base = mix(vec3(0.2, 0.19, 0.18), vec3(0.56, 0.53, 0.49), smoothstep(0.35, 0.65, m.r)) * (0.65 + 0.7 * c.b);
-  float crack = pow(1.0 - abs(2.0 * m.g - 1.0), 6.0);
+  float crack = power(1.0 - abs(2.0 * m.g - 1.0), 6.0);
   return base * (lit * 1.5 + 0.004) + glow(0.3 + 0.3 * crack) * hot * (0.15 + 1.6 * crack) * 1.5 + bump * 0.0;
 }
 
@@ -620,13 +628,13 @@ void main() {
           // Nothing to tear where there is no cloud near.
           if (w.w < edge - 0.14) continue;
           q = g - g0; q.xz = rot(0.22 * sin(g0.y * 6.0) + 0.02 * uT) * q.xz; q += q0;
-          float d = pow(smoothstep(edge, edge + 0.2, w.w + torn(q, w.xyz, up, cl) - 0.05 * up * up), 1.6);
+          float d = power(smoothstep(edge, edge + 0.2, w.w + torn(q, w.xyz, up, cl) - 0.05 * up * up), 1.6);
           if (d > 0.0) {
             float sunUp = max(dot(y / r, L), 0.0);
             float bright = mix(1.0, 0.36, toward * (1.0 - up * 0.7)) * (0.55 + 0.45 * up);
             vec3 tint = mix(vec3(1.0, 0.5, 0.26), vec3(1.0, 0.97, 0.93), smoothstep(0.0, 0.3, sunUp));
             // Steam over hot rock is lit from below too.
-            vec3 cloudCol = tint * bright * pow(sunUp, 0.8) * 1.5 + vec3(0.05, 0.07, 0.1) * day * 0.6 + vec3(1.0, 0.25, 0.06) * (1.0 - cool) * 0.25;
+            vec3 cloudCol = tint * bright * power(sunUp, 0.8) * 1.5 + vec3(0.05, 0.07, 0.1) * day * 0.6 + vec3(1.0, 0.25, 0.06) * (1.0 - cool) * 0.25;
             cloudCol = mix(cloudCol, cloudCol * vec3(0.95, 0.78, 0.62), 1.0 - uOceans);
             float al = 1.0 - exp(-d * dt * 620.0 * mix(0.35, 1.0, uClouds));
             cc += th * al * cloudCol; th *= 1.0 - al;
@@ -676,8 +684,8 @@ void main() {
       float rough = mix(0.0, 0.05, smoothstep(0.4, 0.01, uHeight));
       vec3 wn = normalize(n + (Nl(m * 60.0, 1.0).rgb - 0.5) * rough);
       vec3 H = normalize(L - rd);
-      float spec = pow(max(dot(wn, H), 0.0), 260.0) * 0.8 + pow(max(dot(wn, H), 0.0), 60.0) * 0.12;
-      float fres = 0.02 + 0.6 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+      float spec = power(max(dot(wn, H), 0.0), 260.0) * 0.8 + power(max(dot(wn, H), 0.0), 60.0) * 0.12;
+      float fres = 0.02 + 0.6 * power(1.0 - max(dot(n, -rd), 0.0), 5.0);
       surf = mix(surf, water * (0.03 + 1.7 * max(dot(n, L), 0.0)) + (vec3(1.0, 0.9, 0.72) * spec + vec3(0.18, 0.3, 0.5) * fres) * day, sea);
     }
 
@@ -710,10 +718,10 @@ void main() {
     vec3 fq = (q + rd * s) / (0.6 + 1.1 * uImpact);
     float turb = 0.35 + N(fq * 0.4 + (N(fq * 0.3 - uImpact * 0.05).rgb - 0.5) * 0.3).r * 1.3;
     // The flash builds over a tenth of a second or so: from nothing in a single frame, it reads as a fault.
-    col.rgb += hid * (vec3(1.0, 0.72, 0.42) * 18.0 * smoothstep(0.0, 0.16, uImpact) * exp(-uImpact * 5.0) * pow(0.05 / (d * d + 0.05), 1.7) * (0.4 + turb * 0.6) + glow(clamp(0.85 - uImpact * 0.4 - d * 0.45, 0.05, 1.0)) * 3.4 * fire * pow(turb, 4.0) * smoothstep(0.0, 0.12, uImpact));
+    col.rgb += hid * (vec3(1.0, 0.72, 0.42) * 18.0 * smoothstep(0.0, 0.16, uImpact) * exp(-uImpact * 5.0) * power(0.05 / (d * d + 0.05), 1.7) * (0.4 + turb * 0.6) + glow(clamp(0.85 - uImpact * 0.4 - d * 0.45, 0.05, 1.0)) * 3.4 * fire * power(turb, 4.0) * smoothstep(0.0, 0.12, uImpact));
   }
   // The debris as a whole: a glowing haze lying in the ring's plane.
-  o = vec4(col.rgb, clamp(col.a, 0.0, 1.0));
+  o = vec4(sound(col.rgb), clamp(col.a, 0.0, 1.0));
 }
 `;
 
@@ -740,7 +748,7 @@ void place(vec3 x, float size, vec3 colour, float power) {
   vSoft = smoothstep(1.5, 5.0, draw * 720.0 / m);
 }
 const float UINT = 4294967295.0;
-vec3 ballPoint(vec3 h) { float z = h.x * 2.0 - 1.0, a = h.y * 6.2831853, s = sqrt(1.0 - z * z); return vec3(s * cos(a), z, s * sin(a)); }
+vec3 ballPoint(vec3 h) { float z = h.x * 2.0 - 1.0, a = h.y * 6.2831853, s = sqrt(max(0.0, 1.0 - z * z)); return vec3(s * cos(a), z, s * sin(a)); }
 vec2 gauss(vec2 h) { return sqrt(-2.0 * log(max(h.x, 1e-6))) * vec2(cos(h.y * 6.2831853), sin(h.y * 6.2831853)); }
 /** The colours stars come in, few of them strong. */
 vec3 starColour(float h) { return h < 0.55 ? mix(vec3(0.62, 0.74, 1.0), vec3(0.94, 0.95, 1.0), h / 0.55) : mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.62, 0.34), (h - 0.55) / 0.45); }
@@ -755,7 +763,7 @@ void main() {
   if (r > 1.0) discard;
   float hard = exp(-r * 3.2);
   float soft = exp(-r * 5.0) * 0.5 + exp(-r * 40.0) * 0.9;
-  o = vec4(vCol * mix(hard, soft, vSoft) * (1.0 - r * r), 1.0);
+  o = vec4(sound(vCol * mix(hard, soft, vSoft) * (1.0 - r * r)), 1.0);
 }
 `;
 
@@ -792,7 +800,7 @@ void main() {
   float late = smoothstep(k.y * 0.75, k.y * 0.75 + 0.25, uStars);
   bool galaxy = k.x > 0.965;
   vec3 ember = vec3(1.0, 0.3, 0.1) * 0.5 * (1.0 - smoothstep(0.35, 0.95, uGather)) * smoothstep(0.75, 0.2, uFog);
-  vec3 lit = starColour(fract(k.y * 7.3)) * late * (galaxy ? 1.5 : 0.13 + 2.6 * pow(fract(k.z * 31.0), 9.0));
+  vec3 lit = starColour(fract(k.y * 7.3)) * late * (galaxy ? 1.5 : 0.13 + 2.6 * power(fract(k.z * 31.0), 9.0));
   float size = galaxy ? 0.017 : 0.0052;
   // Not in the lens: they thin out as they come right up to it.
   float d = length(p - uWebAt);
@@ -812,7 +820,7 @@ void main() {
   vec3 x;
   float turn = -uGalaxySpin;
   if (old) {
-    x = ballPoint(vec3(h.y, h.z, 0.0)) * (0.015 + 0.16 * pow(h.x, 2.2)) * vec3(1.0, 0.72, 1.0);
+    x = ballPoint(vec3(h.y, h.z, 0.0)) * (0.015 + 0.16 * power(h.x, 2.2)) * vec3(1.0, 0.72, 1.0);
     r = length(x.xz);
   } else {
     float arm = floor(k.x * 2.0) * PI;
@@ -829,7 +837,7 @@ void main() {
   float young = old ? 0.0 : smoothstep(0.1, 0.5, r);
   vec3 c = mix(vec3(1.0, 0.72, 0.44), starColour(k.y * 0.75), young);
   if (!old && k.y > 0.965) c = vec3(1.0, 0.25, 0.4) * 2.0;
-  float bright = 0.32 + 6.0 * pow(k.z, 16.0);
+  float bright = 0.32 + 6.0 * power(k.z, 16.0);
   vec3 p = GALAXY * x - uGalaxyAt;
   float d = length(p);
   // Among them, they pass as the points they are.
@@ -845,7 +853,7 @@ void main() {
   vec3 d = ballPoint(h);
   // Thicker toward the galaxy's plane.
   if (k.x < 0.45) { d.y *= 0.16; d = GALAXY * normalize(d); }
-  float b = pow(k.y, 9.0);
+  float b = power(k.y, 9.0);
   place(d * 10.0, 0.009 + 0.012 * b, starColour(k.z), (0.10 + 2.6 * b) * uSky);
 }
 `;
@@ -855,19 +863,19 @@ export const DISK_POINTS = /* glsl */ `${POINT_HEAD}
 void main() {
   uint id = uint(gl_VertexID);
   vec3 h = h3(id * 3u + 4321u), k = h3(id * 3u + 94321u);
-  float r = 0.16 + 2.7 * pow(h.x, 0.8);
-  float a = h.y * 6.2831853 + uT * 0.34 / pow(r, 1.5);
+  float r = 0.16 + 2.7 * power(h.x, 0.8);
+  float a = h.y * 6.2831853 + uT * 0.34 / power(r, 1.5);
   vec2 g = gauss(h3(id * 3u + 54321u).xy);
   vec3 x = vec3(cos(a) * r, g.x * 0.013 * (0.5 + r), sin(a) * r);
   // The planets sweep their lanes clear.
-  float lane = 1.0 - uRocky * exp(-pow((r - 1.0) / 0.05, 2.0)) - uGiants * exp(-pow((r - 1.6) / 0.13, 2.0));
+  float lane = 1.0 - uRocky * exp(-sq((r - 1.0) / 0.05)) - uGiants * exp(-sq((r - 1.6) / 0.13));
   float gone = smoothstep(h.z * 0.7, h.z * 0.7 + 0.3, uClear);
   vec3 p = x - uSystemAt;
   float d = length(p);
   vec3 light = mix(vec3(1.0, 0.34, 0.12) * 0.5, vec3(1.0, 0.8, 0.58), uSun);
   // Lit from behind they shine, from in front they are dull.
-  float back = 0.55 + 1.3 * pow(max(dot(normalize(p), normalize(-x)) , 0.0), 2.0) + 0.6 * pow(max(dot(normalize(p), normalize(x)), 0.0), 4.0);
-  place(p, 0.0026 * (0.5 + 1.8 * pow(k.x, 8.0)), light, 0.9 / (0.4 + r * r) * back * uSwarm * lane * (1.0 - gone) * smoothstep(0.01, 0.12, d));
+  float back = 0.55 + 1.3 * power(max(dot(normalize(p), normalize(-x)) , 0.0), 2.0) + 0.6 * power(max(dot(normalize(p), normalize(x)), 0.0), 4.0);
+  place(p, 0.0026 * (0.5 + 1.8 * power(k.x, 8.0)), light, 0.9 / (0.4 + r * r) * back * uSwarm * lane * (1.0 - gone) * smoothstep(0.01, 0.12, d));
 }
 `;
 
@@ -883,11 +891,11 @@ void main() {
   float t = uImpact;
   // Off the ground in a leaning cone, the way Theia was going.
   vec3 v = normalize(up * (0.3 + 0.9 * h.x) + along * (0.2 + 2.0 * h.y) + (k - 0.5) * (0.5 + 1.1 * h.x));
-  float speed = (0.45 + 2.5 * pow(h.z, 2.4)) * (0.6 + 0.6 * h.y);
+  float speed = (0.45 + 2.5 * power(h.z, 2.4)) * (0.6 + 0.6 * h.y);
   vec3 spray = uHitAt * 1.0 + v * speed * (1.0 - exp(-t * 0.95)) * 1.25 - up * 0.10 * t * t * (1.0 - h.z);
   // The orbit it is caught in: inside the Roche limit, nearer in the faster.
-  float r = 1.35 + 1.4 * pow(k.x, 0.75);
-  float a = atan(dot(spray, uRingZ), dot(spray, uRingX)) * 0.0 + k.y * 6.2831853 + t * 1.5 / pow(r, 1.5);
+  float r = 1.35 + 1.4 * power(k.x, 0.75);
+  float a = atan(dot(spray, uRingZ), dot(spray, uRingX)) * 0.0 + k.y * 6.2831853 + t * 1.5 / power(r, 1.5);
   vec3 orbit = (uRingX * cos(a) + uRingZ * sin(a)) * r + pole * (k.z - 0.5) * 0.06;
   float caught = smoothstep(0.15 + 0.7 * h.x, 1.3 + 1.1 * h.x, t);
   // Round, not through: blend direction and height apart.
@@ -907,7 +915,7 @@ void main() {
   vec3 L = -normalize(uEarthPlace);
   float lit = step(0.0, dot(x, L)) + step(1.0, length(x - L * dot(x, L)));
   vec3 c = glow(0.08 + 0.62 * hot * (0.7 + 0.3 * h.z)) * (0.12 + 1.9 * hot) + vec3(0.62, 0.55, 0.47) * min(lit, 1.0) * (1.0 - hot) * 0.5;
-  place(p, 0.0040 * (0.45 + 2.0 * pow(k.z, 14.0)), c, uRing * seen * (1.0 - smoothstep(0.7, 1.0, taken)) * smoothstep(0.0, 0.12, t));
+  place(p, 0.0040 * (0.45 + 2.0 * power(k.z, 14.0)), c, uRing * seen * (1.0 - smoothstep(0.7, 1.0, taken)) * smoothstep(0.0, 0.12, t));
 }
 `;
 
@@ -1005,7 +1013,7 @@ void main() {
   }
   col *= uExposure * (1.0 - 0.32 * smoothstep(0.1, 1.1, dot(p, p)));
   col = film(col * 1.25);
-  col = pow(col, vec3(1.0 / 2.2));
+  col = power(col, vec3(1.0 / 2.2));
   if (uSettle > 0.0) {
     // Out of the cloud, onto the sea, still falling (the swell opens out by the same clock on both sides of the join).
     col = mix(col, firstSwell(vUv, uRes.x / uRes.y, uT - ${f(COSMOS_SECONDS)}, uOcean), uSettle);

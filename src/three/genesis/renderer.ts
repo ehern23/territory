@@ -68,7 +68,7 @@ const unit = (a: V3): V3 => {
   return [a[0] / d, a[1] / d, a[2] / d];
 };
 
-/** Where Theia lands on the Earth, and the way it comes: from the Sun's side, a glancing blow. */
+/** Where Theia lands on the Earth: on the Sun's side of the picture. */
 const SUNWARD = unit([-EARTH_PLACE[0], -EARTH_PLACE[1], -EARTH_PLACE[2]]);
 const CAMERA_AT_HIT = unit(cosmosCamera(THEIA_HITS).earth);
 /** The camera's right at the impact, to stage it where it can be seen. */
@@ -81,15 +81,17 @@ const sum = (...parts: [V3, number][]): V3 => {
 };
 const SUN_SIDE = Math.sign(dot(SUNWARD, STAGE_RIGHT)) || 1;
 export const HIT_AT = unit(sum([STAGE_RIGHT, 0.62 * SUN_SIDE], [STAGE_UP, 0.5], [CAMERA_AT_HIT, 0.62]));
-/** Theia's centre: along a curve that ends touching the Earth, then on into it. */
+/**
+ * Theia's centre. It is already on its way when it is first seen: it comes in past the edge of the picture, on every
+ * shape of screen, nearer to the camera than the Earth is, and bends in to strike a glancing blow at speed.
+ */
+const CAME = unit(sum([STAGE_RIGHT, 1.05 * SUN_SIDE], [STAGE_UP, 0.2], [CAMERA_AT_HIT, 0.1]));
 export function theiaAt(t: number): V3 {
   const left = THEIA_HITS - t;
   const touch = sum([HIT_AT, 1.5]);
-  const came = unit(sum([STAGE_RIGHT, 0.86 * SUN_SIDE], [STAGE_UP, 0.42], [CAMERA_AT_HIT, -0.2]));
-  const fall = Math.max(0, left);
-  if (left > 0) return sum([touch, 1], [came, 0.8 * fall + 0.7 * fall * fall], [STAGE_UP, 0.12 * fall * fall], [CAMERA_AT_HIT, -1.6 * fall * fall]);
+  if (left > 0) return sum([touch, 1], [CAME, 1.9 * left], [STAGE_UP, 0.3 * left * left], [CAMERA_AT_HIT, 0.8 * left * left]);
   const into = 1 - Math.exp(left * 1.6);
-  return sum([touch, 1 - 0.55 * into], [came, -0.75 * into * 0.9]);
+  return sum([touch, 1 - 0.55 * into], [CAME, -0.675 * into]);
 }
 /** The plane the debris goes round in: tipped toward the camera, so the ring reads as a ring. */
 const RING_POLE = unit(sum([STAGE_UP, 0.9], [CAMERA_AT_HIT, 0.36], [STAGE_RIGHT, -0.3 * SUN_SIDE]));

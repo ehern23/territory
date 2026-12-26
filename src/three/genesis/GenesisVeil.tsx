@@ -137,7 +137,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       sl += (vec2(chop, swell) - 0.48) * 0.42;
       vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
       float facing = max(dot(n, -dir), 0.0);
-      float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+      float fresnel = 0.02 + 0.98 * pow(max(0.0, 1.0 - facing), 5.0);
       vec3 sky = pow(max(uHorizon, vec3(0.0)), vec3(1.0 / 2.2)) * 0.85;
       water = mix(water, sky, fresnel * 0.7);
       float glint = pow(max(dot(reflect(dir, n), normalize(uSunDir)), 0.0), 380.0);

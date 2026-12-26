@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BANG_AT, COSMOS_CHAPTERS, COSMOS_OCEAN, COSMOS_SECONDS, COSMOS_UNIFORMS, EARTH_IN_SYSTEM, EARTH_PLACE, EARTH_TILT_DEG, GALAXY_IN_WEB, KNOCKED_TILT_DEG, MOON_SIZE,
-  ROCHE_LIMIT, SUN_AT, SUN_PLACE, SYSTEM_IN_GALAXY, THEIA_HITS, THEIA_SIZE, cosmosCamera, cosmosFlags, cosmosFrame, heightAt, type V3,
+  ROCHE_LIMIT, SUN_AT, SUN_PLACE, SYSTEM_IN_GALAXY, THEIA_COMES, THEIA_HITS, THEIA_SIZE, cosmosCamera, cosmosFlags, cosmosFrame, heightAt, type V3,
 } from "@/three/genesis/cosmos";
 import * as shaders from "@/three/genesis/cosmosShader";
 import { HIT_AT, easedScale, filmSize, lensFor, moonAt, theiaAt } from "@/three/genesis/renderer";
@@ -102,7 +102,7 @@ describe("the prologue: from the Big Bang to the young Earth", () => {
     expect(born).toBeGreaterThan(ROCHE_LIMIT);
     expect(cosmosFrame(COSMOS_SECONDS).moonOrbit).toBeGreaterThan(born);
     // The widest orbit the debris is caught in (1.35 + 1.4) is inside it.
-    expect(GLSL).toContain("float r = 1.35 + 1.4 * pow(k.x, 0.75);");
+    expect(GLSL).toContain("float r = 1.35 + 1.4 * power(k.x, 0.75);");
     expect(1.35 + 1.4).toBeLessThan(ROCHE_LIMIT);
     // True sizes against the Earth: Theia about Mars, the Moon a little over a quarter.
     expect(THEIA_SIZE).toBeCloseTo(0.53, 2);
@@ -124,8 +124,48 @@ describe("the prologue: from the Big Bang to the young Earth", () => {
       if (t < THEIA_HITS - 1 / 60) expect(length(theiaAt(t))).toBeGreaterThan(length(theiaAt(t + 1 / 60)));
       expect(length(sub(theiaAt(t + 1 / 60), theiaAt(t))), `Theia at ${t.toFixed(2)}`).toBeLessThan(0.3);
     }
-    // Far enough off to be out of sight when it is first drawn.
-    expect(length(theiaAt(19.8))).toBeGreaterThan(20);
+    // It is still moving fast as it strikes: nothing slows down on the way into a planet.
+    const speed = length(sub(theiaAt(THEIA_HITS - 1 / 60), theiaAt(THEIA_HITS - 2 / 60))) * 60;
+    expect(speed).toBeGreaterThan(1.5);
+  });
+
+  it("brings Theia in from outside the picture on every shape of screen: it never appears in front of the Earth", () => {
+    for (const [w, h] of [[5120, 1440], [3440, 1440], [1920, 1080], [1440, 900], [1024, 768], [1000, 1000], [768, 1024], [390, 844], [360, 640]]) {
+      const lens = lensFor(w, h);
+      const seen = (t: number) => {
+        const c = cosmosCamera(t);
+        const m = sub(theiaAt(t), c.earth);
+        const z = dot(m, c.forward);
+        const reach = (at: number, half: number) => Math.abs(at) - THEIA_SIZE < z * lens * half;
+        return z > 0 && reach(dot(m, c.right), Math.max(1, w / h)) && reach(dot(m, c.up), Math.max(1, h / w));
+      };
+      expect(cosmosFrame(THEIA_COMES).theia).toBe(0);
+      // With a margin either side, so that rounding or a late frame cannot let it pop in.
+      for (const t of [-0.1, 0, 0.1]) expect(seen(THEIA_COMES + t), `${w}x${h}: out of sight when first drawn`).toBe(false);
+      let entered = 0;
+      for (let t = THEIA_COMES; t <= THEIA_HITS; t += 1 / 60) {
+        if (!entered && seen(t)) entered = t;
+        // Once in, it stays in.
+        if (entered) expect(seen(t), `${w}x${h} at ${t.toFixed(2)}`).toBe(true);
+      }
+      // Long enough in sight to be watched coming.
+      expect(THEIA_HITS - entered, `${w}x${h}`).toBeGreaterThan(0.9);
+      expect(entered).toBeGreaterThan(THEIA_COMES);
+    }
+  });
+
+  it("never raises a number that may be negative to a power, which some graphics chips draw as black squares", () => {
+    // Only the guarded helpers may call pow(), and every pass that hands light on makes sure it is a number.
+    const raw = [...GLSL.matchAll(/^.*(?<![\w.])pow\(.*$/gm)].map((m) => m[0].trim());
+    expect(new Set(raw)).toEqual(new Set([
+      "float power(float x, float y) { return pow(max(x, 0.0), y); }",
+      "vec3 power(vec3 x, vec3 y) { return pow(max(x, vec3(0.0)), y); }",
+    ]));
+    // A square of something that can be negative must not go through power(), which would make it nothing.
+    expect(GLSL).not.toMatch(/power\(\([^()]* - [^()]*\) \/ [\d.]+, 2\.0\)/);
+    for (const pass of ["WEB_FRAG", "GALAXY_FRAG", "CLOUD_FRAG", "SPACE_FRAG", "EARTH_FRAG", "POINT_FRAG"] as const) {
+      expect(shaders[pass], pass).toMatch(/o = vec4\(sound\(/);
+    }
   });
 
   it("cools the Earth before the oceans form, and the oceans before the fall to the sea", () => {
