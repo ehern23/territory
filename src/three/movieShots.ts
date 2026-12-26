@@ -8,6 +8,7 @@ import { guideFor, HABITS } from "./falcon/body";
 import { besideTree, fruitAzimuth, standFor } from "./falcon/perches";
 import { lairSite, lookout as lookoutPlace } from "./falcon/lair";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
+import { isPortrait, portraitOverview } from "./overviewFrame";
 
 /**
  * Camera framings for the demo film. The script names its subject ("the
@@ -49,13 +50,17 @@ export function stepAside(pose: MoviePose, aspect: number, aside: boolean | unde
 }
 
 function territory(frame: Extract<MovieFrame, { on: "territory" }>, aspect: number): MoviePose {
-  const portrait = aspect < 0.9;
+  if (isPortrait(aspect)) {
+    const rest = portraitOverview();
+    // On a narrow screen moving in would push the outer accounts out of frame, so here the film only turns.
+    return { ...rest, azimuth: rest.azimuth + (frame.turn ?? 0) * 0.5 };
+  }
   // The overview the app rests in, without the sideways shift it makes for
   // the territory panel (the film hides the panels).
   const pose = {
-    target: new THREE.Vector3(WORLD_CENTER.x, portrait ? 40 : 90, WORLD_CENTER.z - (portrait ? 110 : 40)),
-    distance: (portrait ? 1560 : aspect < 1.3 ? 1400 : 1290) * (frame.close ?? 1),
-    polar: portrait ? 1.3 : 1.44,
+    target: new THREE.Vector3(WORLD_CENTER.x, 90, WORLD_CENTER.z - 40),
+    distance: (aspect < 1.3 ? 1400 : 1290) * (frame.close ?? 1),
+    polar: 1.44,
     azimuth: 0.05 + (frame.turn ?? 0),
   };
   return stepAside(pose, aspect, frame.aside);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLiquidGlass } from "./glass/Glass";
 import { LensGroup } from "./glass/Lens";
@@ -22,6 +22,7 @@ import { PeopleFinder } from "./PeopleFinder";
 import type { Signal } from "@/domain/types";
 import { BranchPanel } from "./panels/BranchPanel";
 import { CountUp } from "./CountUp";
+import { SheetGrip } from "./SheetGrip";
 import { ProspectPanel } from "./panels/ProspectPanel";
 import { OpportunityPanel } from "./panels/OpportunityPanel";
 
@@ -39,6 +40,9 @@ export function AccountPanel() {
   const reduce = useReducedMotion();
   const asideRef = useRef<HTMLElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
+  // Every account opens at its summary, with its tree in view above.
+  const [tall, setTall] = useState(false);
+  useEffect(() => setTall(false), [activeAccountId]);
   useLiquidGlass(asideRef, { radius: 22, strength: 64, blur: 9, saturate: 1.5, enabled: !!view && !isCompact && !demoActive });
   useLiquidGlass(sheetRef, { radius: 22, strength: 48, blur: 9, saturate: 1.5, enabled: !!view && isCompact && !demoActive });
   // The demo film has the whole screen: its captions carry the story.
@@ -56,11 +60,12 @@ export function AccountPanel() {
             exit={reduce ? { opacity: 0 } : { y: 60, opacity: 0 }}
             transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
             data-under="sheet"
-            className="glass glass-strong absolute inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-30 max-h-[50vh] flex flex-col overflow-hidden"
+            className="glass glass-strong absolute inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-30 account-sheet flex flex-col overflow-hidden"
+            data-tall={tall}
             aria-label={`${view.account.name} account intelligence`}
           >
-            <div className="flex justify-center pt-2">
-              <span className="block h-1 w-9 rounded-full bg-paper-20" aria-hidden />
+            <div className="relative flex justify-center pt-2">
+              <SheetGrip open={tall} onChange={setTall} label="account details" />
             </div>
             <div className="scroll flex-1 px-4 pb-5 pt-2">
               <PanelBody view={view} />

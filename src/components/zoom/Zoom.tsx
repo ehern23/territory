@@ -164,9 +164,9 @@ function ZoomScreen() {
         )}
       </section>
       <div className="movie-controls" data-awake>
-        <GlassKey big ref={play} onClick={toggleZoom} aria-label={playing ? "Pause" : "Play"} aria-pressed={!playing}>
+        <GlassKey big ref={play} onClick={toggleZoom} aria-label={reduce ? (stop === LAST_STOP ? "Back to the first stop" : "Next stop") : playing ? "Pause" : "Play"} aria-pressed={reduce ? undefined : !playing}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden>
-            <path d={playing ? "M8 5.5h2.6v13H8zM13.4 5.5H16v13h-2.6z" : "M8 5.2v13.6L18.6 12z"} />
+            <path d={reduce ? "M7 5.5v13l8.5-6.5zM16 5.5h2.4v13H16z" : playing ? "M8 5.5h2.6v13H8zM13.4 5.5H16v13h-2.6z" : "M8 5.2v13.6L18.6 12z"} />
           </svg>
         </GlassKey>
         <ol className="movie-track zoom-track" aria-label="Stops">

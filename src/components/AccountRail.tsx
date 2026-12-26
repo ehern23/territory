@@ -11,6 +11,34 @@ import { matchesFilter, useAccountViews } from "@/store/selectors";
 import { HEALTH_HEX, HEALTH_LABEL } from "@/domain/health";
 import { CompanyLogo } from "./logo/CompanyLogo";
 
+/** The same row on a phone, above the territory sheet: not every tree fits the screen, but every account is one tap away. */
+export function PhoneRail() {
+  const views = useAccountViews();
+  const filter = useTerritoryStore((s) => s.filter);
+  const enterAccount = useTerritoryStore((s) => s.enterAccount);
+  const ref = useRef<HTMLDivElement>(null);
+  useLiquidGlass(ref, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, webgl: { frost: 4 } });
+  return (
+    <nav aria-label="Accounts" className="phone-rail max-w-full pointer-events-auto">
+      <LensGroup ref={ref} as="ul" radius={999} className="glass glass-pill scroll-x flex items-center max-w-full p-0.5">
+        {views.map((v) => (
+          <li key={v.account.id}>
+            <button
+              type="button"
+              className={`rail__item rail__item--logo ${matchesFilter(v, filter) ? "" : "is-quiet"}`}
+              onClick={() => enterAccount(v.account.id)}
+              aria-label={`${v.account.name}, ${HEALTH_LABEL[v.health.band].toLowerCase()}`}
+            >
+              <CompanyLogo name={v.account.name} size={26} />
+              <span className="rail__health" style={{ background: HEALTH_HEX[v.health.band] }} aria-hidden />
+            </button>
+          </li>
+        ))}
+      </LensGroup>
+    </nav>
+  );
+}
+
 /** Keyboard-reachable list of accounts, as their logos; mirrors the trees. */
 export function AccountRail() {
   const views = useAccountViews();

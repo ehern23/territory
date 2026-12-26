@@ -91,6 +91,12 @@ describe("the clock", () => {
     zoomTo(3);
     tickZoom(0.016);
     expect(zoomClock.t).toBe(ZOOM_SECONDS);
+    // Play turns the pages too: round to the first still, then on to the next.
+    for (const stop of [0, 1]) {
+      toggleZoom();
+      tickZoom(0.016);
+      expect([zoomClock.t, useZoomStore.getState().playing]).toEqual([stopTime(stop), false]);
+    }
   });
 });
 
