@@ -10,6 +10,7 @@ import { floraGlobals } from "../flora/floraMaterials";
 import { getFbmTexture } from "../world/noiseTexture";
 import { SWELL } from "./swell";
 import { COSMOS_OCEAN } from "./cosmos";
+import { ramp, smooth } from "./timeline";
 
 /**
  * White space. The genesis opens on an empty page, and the page is this: the
@@ -31,6 +32,7 @@ export const GENESIS_PAPER = "#f6f4ee";
 const FRAG = /* glsl */ `
 ${SWELL}
 uniform float uArrivalTime;
+uniform float uDeck;
 uniform float uWaveTime;
 uniform float uGenVeil;
 uniform vec3 uGenSea;
@@ -61,6 +63,16 @@ vec2 seaSlope(vec2 p, float far) {
     p += d * (0.46 * sin(phase) / k);
   }
   return g * fade;
+}
+
+/** The cloud deck over the young sea: how thick it is at a place. */
+const float DECK = 1500.0;
+float deckAt(vec2 p, float lod) {
+  vec2 w = vec2(0.0021, -0.0009) * uTime;
+  float a = textureLod(uSeaNoise, p * 0.00017 + w, lod).r;
+  float b = textureLod(uSeaNoise, p * 0.00071 + w * 1.7 + (a - 0.5) * 0.22, lod).r;
+  float c = textureLod(uSeaNoise, p * 0.0032 + w * 3.0 + (b - 0.5) * 0.2, lod + 0.5).r;
+  return a * 0.5 + b * 0.33 + c * 0.17;
 }
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
@@ -102,14 +114,30 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       water += vec3(0.002, 0.093, 0.084) * exp(-shallow / 10.0) * swell;
       // Molten rock along the seams glows up through the water, and where it is shallow, boils it into steam.
       float molten = clamp((col.r - col.b * 1.4 - 0.12) * 3.0, 0.0, 1.0);
-      float fissure = smoothstep(0.28, 0.67, 0.4 * swell + 0.6 * chop);
-      water += vec3(1.0, 0.25, 0.052) * molten * exp(-path / 68.0) * (0.15 + 0.83 * fissure);
-      float hot = molten * exp(-path / 12.0);
+      float churn = textureLod(uSeaNoise, sp.xz * 0.0031 + flow * 9.0 + (swell - 0.5) * 0.09, max(0.0, lod - 0.5)).r;
+      float skin = textureLod(uSeaNoise, sp.xz * 0.0117 - flow * 12.0 + (churn - 0.5) * 0.12, max(0.0, lod - 0.5)).r;
+      float fissure = smoothstep(0.40, 0.60, 0.55 * skin + 0.45 * churn);
+      float up = exp(-path / 85.0);
+      // Red where it only just shows, orange and yellow where the rock is open; the water round it takes the light.
+      float core = molten * up;
+      vec3 rock = mix(vec3(0.30, 0.035, 0.012), vec3(1.0, 0.33, 0.045), fissure) + vec3(0.25, 0.42, 0.20) * smoothstep(0.72, 1.0, fissure) * up;
+      water = mix(water, rock, clamp(core * (0.55 + 0.6 * fissure), 0.0, 0.94));
+      // Its light spreads through the water round it: gathered from the glowing rock near by in the picture.
+      float halo = 0.0;
+      for (int i = 0; i < 14; i++) {
+        float fi = float(i) + 0.5;
+        float a = fi * 2.399963;
+        vec3 near = texture2D(inputBuffer, uv + vec2(cos(a) * uTan.y / uTan.x, sin(a)) * 0.034 * sqrt(fi / 14.0)).rgb;
+        halo += clamp((near.r - near.b * 1.6) * 0.9, 0.0, 1.0);
+      }
+      halo /= 14.0;
+      water += vec3(0.80, 0.17, 0.025) * halo * up * (0.65 + 0.5 * swell);
+      float hot = molten * exp(-path / 12.0) * smoothstep(0.36, 0.66, 0.5 * churn + 0.5 * chop);
       vec2 sl = seaSlope(sp.xz + 36.0 * (swell - 0.5), tSea);
       sl += (vec2(chop, swell) - 0.48) * 0.42;
       vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
       float facing = max(dot(n, -dir), 0.0);
-      float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+      float fresnel = 0.02 + 0.98 * pow(max(0.0, 1.0 - facing), 5.0);
       vec3 sky = pow(max(uHorizon, vec3(0.0)), vec3(1.0 / 2.2)) * 0.85;
       water = mix(water, sky, fresnel * 0.7);
       float glint = pow(max(dot(reflect(dir, n), normalize(uSunDir)), 0.0), 380.0);
@@ -122,6 +150,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
         water = mix(water, vec3(0.66, 0.83, 0.82), surf * 0.48 / (1.0 + tSea / 2200.0));
       }
       water = mix(water, vec3(0.88, 0.88, 0.86), hot * 0.75);
+      // The clouds above shade it.
+      if (uDeck > 0.001) water *= 1.0 - 0.38 * uDeck * smoothstep(0.5, 0.74, deckAt(sp.xz + uSunDir.xz / max(uSunDir.y, 0.25) * DECK, lod));
       // Far off, just the plain ocean, as the prologue last saw it.
       water = mix(water, uPaper, smoothstep(2600.0, 7000.0, tSea));
       col = mix(col, water, uGenSea.z);
@@ -143,6 +173,20 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     }
     col = mix(col, uPaper, mask);
   }
+  // Scraps of low cloud between the camera and the sea. They slide over it as it falls, and it goes down through them.
+  if (uDeck > 0.001 && uCamPos.y > DECK && dir.y < -0.02) {
+    float tc = (DECK - uCamPos.y) / dir.y;
+    if (tc < tScene) {
+      vec2 cp = uCamPos.xz + dir.xz * tc;
+      float l = max(0.0, log2(tc / 2600.0));
+      float d0 = deckAt(cp, l);
+      float edge = mix(0.78, 0.5, uDeck);
+      float body = smoothstep(edge, edge + 0.24, d0);
+      float shade = smoothstep(edge, edge + 0.28, deckAt(cp + uSunDir.xz * 150.0, l));
+      vec3 cloud = mix(vec3(0.93, 0.92, 0.89), vec3(0.46, 0.53, 0.60), 0.75 * shade * (0.4 + 0.6 * body));
+      col = mix(col, cloud, body * 0.95 * smoothstep(0.0, 0.12, uDeck) * smoothstep(0.0, 420.0, tc));
+    }
+  }
   // Carry the worker's reflections over the deep ocean as the camera
   // descends, releasing the shore and hot plate seams first.
   if (uArrivalTime < 7.0) {
@@ -163,6 +207,7 @@ class GenesisVeilEffect extends Effect {
       uniforms: new Map<string, THREE.Uniform>([
         ["uWaveTime", new THREE.Uniform(0)],
         ["uArrivalTime", new THREE.Uniform(10)],
+        ["uDeck", new THREE.Uniform(0)],
         ["uGenVeil", genesisUniforms.uGenVeil as THREE.Uniform],
         ["uGenSea", genesisUniforms.uGenSea as THREE.Uniform],
         ["uSunDir", skyUniforms.uSunDir as THREE.Uniform],
@@ -192,6 +237,7 @@ export function GenesisVeil() {
     if (genesisUniforms.uGenVeil.value <= 0 && genesisUniforms.uGenSea.value.z <= 0) return;
     const u = effect.uniforms;
     u.get("uArrivalTime")!.value = genesis.mode === "full" ? genesis.t : 10;
+    u.get("uDeck")!.value = genesis.mode === "full" ? smooth(ramp(genesis.t, 0.3, 3.2)) * (1 - smooth(ramp(genesis.t, 7.4, 9))) : 0;
     // The worker may have been drawing the sea for several seconds while
     // waiting for the scene. Keep the swell in phase without skipping land.
     u.get("uWaveTime")!.value = genesis.swellEpoch === null ? genesis.t
