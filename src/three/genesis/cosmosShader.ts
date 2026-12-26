@@ -457,7 +457,7 @@ float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; 
 /** The two worlds while they are one shape: they run into each other like liquid, because at this speed rock is. */
 float body(vec3 x) {
   float d = length(x) - 1.0;
-  float swell = uImpact > 0.0 ? exp(-uImpact * 1.5) : 0.0;
+  float swell = smoothstep(0.0, 0.2, uImpact) * exp(-uImpact * 1.5);
   float th = length(x - uTheiaAt) - ${f(THEIA_SIZE)} * (uImpact > 0.0 ? (1.0 - smoothstep(0.0, 1.7, uImpact)) : 1.0);
   float k = 0.02 + 0.42 * smoothstep(0.0, 0.4, uImpact);
   float m = smin(d, th, k);
@@ -649,7 +649,7 @@ void main() {
     vec2 slope = vec2(relief(m + side * e, lod) - h, relief(m + fore * e, lod) - h) / e;
     vec3 bump = theia ? vec3(0.0) : transpose(toGround) * (side * slope.x + fore * slope.y);
 
-    float struck = uImpact > 0.0 ? 1.0 : 0.0;
+    float struck = smoothstep(0.0, 0.2, uImpact);
     float away = length(x - uHitAt);
     // The blow heats the whole globe: a front of melt runs round it from where Theia struck.
     float front = struck * smoothstep(0.35, -0.1, away - uImpact * 1.5) * exp(-uImpact * 0.42);
@@ -709,7 +709,8 @@ void main() {
     float fire = exp(-d * d / (grow * grow * 0.42)) * exp(-uImpact * 1.7);
     vec3 fq = (q + rd * s) / (0.6 + 1.1 * uImpact);
     float turb = 0.35 + N(fq * 0.4 + (N(fq * 0.3 - uImpact * 0.05).rgb - 0.5) * 0.3).r * 1.3;
-    col.rgb += hid * (vec3(1.0, 0.72, 0.42) * 18.0 * exp(-uImpact * 5.0) * pow(0.05 / (d * d + 0.05), 1.7) * (0.4 + turb * 0.6) + glow(clamp(0.85 - uImpact * 0.4 - d * 0.45, 0.05, 1.0)) * 3.4 * fire * pow(turb, 4.0) * smoothstep(0.0, 0.12, uImpact));
+    // The flash builds over a tenth of a second or so: from nothing in a single frame, it reads as a fault.
+    col.rgb += hid * (vec3(1.0, 0.72, 0.42) * 18.0 * smoothstep(0.0, 0.16, uImpact) * exp(-uImpact * 5.0) * pow(0.05 / (d * d + 0.05), 1.7) * (0.4 + turb * 0.6) + glow(clamp(0.85 - uImpact * 0.4 - d * 0.45, 0.05, 1.0)) * 3.4 * fire * pow(turb, 4.0) * smoothstep(0.0, 0.12, uImpact));
   }
   // The debris as a whole: a glowing haze lying in the ring's plane.
   o = vec4(col.rgb, clamp(col.a, 0.0, 1.0));
