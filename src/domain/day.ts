@@ -3,8 +3,9 @@ import type { AccountCommercial } from "./commercial";
 import { formatMoney } from "./commercial";
 import { computeHealth } from "./health";
 import { evaluateOpportunity } from "./opportunity";
-import { asContact, followUpDraft, given, helloDraft, liveThread, meetingDraft, newsDraft, pick, warmth, type Contact, type Draft } from "./letter";
+import { asContact, followUpDraft, given, helloDraft, inVoice, liveThread, meetingDraft, newsDraft, pick, warmth, type Contact, type Draft } from "./letter";
 import { createRng, hashString } from "@/lib/random";
+import { DEFAULT_RULES, mostOf, openingFor, type Rules } from "./rules";
 
 /**
  * The seller's day, as a short run of decisions that are already made: who,
@@ -35,6 +36,11 @@ export interface Chore {
   /** News: the quiet branch it wakes, and where it was read (live signals only). */
   wakes?: string;
   source?: { url: string; label: string };
+  /** Days since the last word, and which follow-up wording it uses: what the outcome is compared by. */
+  days: number;
+  opening?: number;
+  /** Its entry in the learning log, once answered. */
+  logged?: string;
 }
 
 export interface DayInput {
@@ -49,12 +55,17 @@ export interface DayInput {
   signals: Signal[];
   /** What the web said today, when live intelligence is connected. */
   live: Record<string, Signal[]>;
+  /** What the seller has let it learn; the built-in rules when absent. */
+  rules?: Rules;
 }
 
 const DAY_MS = 86_400_000;
 const MOST = 6;
 
 export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set()): Chore[] {
+  const rules = input.rules ?? DEFAULT_RULES;
+  const seed = `${input.sellerId}:${input.date}`;
+  const voiced = (draft: Draft): Draft => inVoice(draft, rules);
   const rows = input.accounts.map((account) => {
     const people = account.businessUnits.flatMap((bu) => input.businessUnitsById[bu.id]?.teams ?? bu.teams).flatMap((t) => t.prospects).map((p) => input.prospectsById[p.id] ?? p);
     const c = input.commercial[account.id];
@@ -82,12 +93,13 @@ export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set
   if (news) taken.add(news.accountId);
 
   const followUps: Chore[] = rows
-    .filter((r) => r.thread && r.days >= 10 && !taken.has(r.account.id) && open(`follow-up:${r.account.id}`))
+    .filter((r) => r.thread && r.days >= rules.followUpAfter && !taken.has(r.account.id) && open(`follow-up:${r.account.id}`))
     .sort((a, b) => b.urgency - a.urgency)
-    .slice(0, 3)
+    .slice(0, mostOf(rules, "follow-up", seed))
     .map((r, i) => {
       taken.add(r.account.id);
       const who = asContact(r.thread!);
+      const opening = openingFor(rules, seed, i);
       return {
         id: `follow-up:${r.account.id}`,
         kind: "follow-up",
@@ -97,15 +109,17 @@ export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set
         line: r.days >= 18 ? `${r.account.name} has gone quiet.` : `${who.first} is due a note.`,
         sub: r.days >= 18 ? `${who.first} last heard from you ${r.days} days ago.` : `It has been ${r.days} days. ${r.account.name} is still green, so keep it that way.`,
         done: { line: r.days >= 18 ? `${r.account.name} is coming back.` : `${r.account.name} stays green.`, sub: `${who.first} has your note.` },
-        draft: followUpDraft(about(r, r.deals[0]?.o), i),
-        reasons: [`${r.days} days without a word. ${who.first} was the last person you spoke to.`, worth(r)],
+        draft: voiced(followUpDraft(about(r, r.deals[0]?.o), opening, rules.short)),
+        reasons: [`${r.days} days without a word. ${who.first} was the last person you spoke to.`, worth(r), ...(opening === rules.opening ? ["This is the wording you agreed to lean on."] : [])],
+        days: r.days,
+        opening,
       };
     });
 
   const meetings: Chore[] = rows
     .filter((r) => r.thread && r.thread.relationshipStatus === "engaged" && r.deals.length > 0 && !taken.has(r.account.id) && open(`meeting:${r.thread.id}`))
     .sort((a, b) => b.deals[0].value - a.deals[0].value)
-    .slice(0, 1)
+    .slice(0, mostOf(rules, "meeting", seed))
     .map((r) => {
       taken.add(r.account.id);
       const who = asContact(r.thread!);
@@ -118,8 +132,9 @@ export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set
         line: `${who.first} keeps writing back.`,
         sub: `It’s time to ask ${r.account.name} for a meeting.`,
         done: { line: `Meeting requested with ${who.first}.`, sub: "Mark it booked when they confirm." },
-        draft: meetingDraft(about(r, r.deals[0].o)),
+        draft: voiced(meetingDraft(about(r, r.deals[0].o), rules.short)),
         reasons: [`${who.first} is the warmest person you have at ${r.account.name}.`, worth(r)],
+        days: r.days,
       };
     });
 
@@ -134,7 +149,7 @@ export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set
       return next && open(`hello:${next.id}`) ? [{ r, deal, next }] : [];
     })
     .sort((a, b) => b.deal.value - a.deal.value)
-    .slice(0, 1)
+    .slice(0, mostOf(rules, "hello", seed))
     .map(({ r, deal, next }) => {
       const who = asContact(next);
       const through = r.thread && r.thread.id !== next.id ? r.thread.name : null;
@@ -147,8 +162,9 @@ export function planDay(input: DayInput, answered: ReadonlySet<string> = new Set
         line: `${who.first} has a say, and nobody has called.`,
         sub: `${who.title} at ${r.account.name}.`,
         done: { line: `${who.first} knows your name now.`, sub: `One more person on the ${formatMoney(deal.value)} deal.` },
-        draft: helloDraft(about(r, deal.o), through),
+        draft: voiced(helloDraft(about(r, deal.o), through, rules.short)),
         reasons: [`${who.first} is part of “${deal.o.name}”, and has not heard from you yet.`, worth(r)],
+        days: r.days,
       };
     });
 
@@ -215,10 +231,11 @@ function newsChore(
     line: `${r.account.name} has news.`,
     sub: wakes && unitName ? `Something is moving in ${unitName}, where you have never called.` : signal.title,
     done: { line: "You were early.", sub: `${contact.first} heard from you ${wakes && unitName ? `the day ${unitName} woke up` : "while it was still news"}.` },
-    draft: newsDraft({ accountName: r.account.name, title: signal.title, source: signal.sources?.[0]?.label, unitName }),
+    draft: inVoice(newsDraft({ accountName: r.account.name, title: signal.title, source: signal.sources?.[0]?.label, unitName, short: input.rules?.short }), input.rules ?? DEFAULT_RULES),
     reasons: [...(wakes ? [signal.title.replace(/[.\s]*$/, ".")] : []), signal.description, `${contact.first} is the right person to ask about it.`].filter(Boolean),
     wakes,
     source: signal.sources?.[0],
+    days: r.days,
   };
 }
 

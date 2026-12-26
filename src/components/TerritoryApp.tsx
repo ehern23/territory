@@ -18,6 +18,8 @@ import { SkyControl } from "./SkyControl";
 import { ExploreHud } from "./ExploreHud";
 import { PerfHud } from "./PerfHud";
 import { attachHistory } from "@/store/sellerHistory";
+import { attachLearning } from "@/store/useLearningStore";
+import { Learning } from "./Learning";
 import { useUiStore, restorePanels } from "@/store/useUiStore";
 import { useGlassGlare } from "./glass/Glass";
 import { SellerOnboarding } from "./onboarding/SellerOnboarding";
@@ -107,6 +109,7 @@ export function TerritoryApp() {
       <SoundDirector />
       <IntelDirector />
       <Connections />
+      <Learning />
       <CommandBar />
       <Loader />
       <Cosmos />
@@ -131,11 +134,12 @@ function useSellerLifecycle() {
     const preview = applySellerDeepLink();
     if (!preview) restoreSeller();
     const detachHistory = attachHistory(preview);
+    const detachLearning = attachLearning(preview);
     beginArrival();
     const detachSeller = useTerritoryStore.subscribe((s, prev) => {
       if (s.mode === "forest" && prev.mode !== "forest") flushPendingResearch();
     });
-    return () => { detachSeller(); detachHistory(); };
+    return () => { detachSeller(); detachLearning(); detachHistory(); };
   }, []);
 
   useEffect(() => {

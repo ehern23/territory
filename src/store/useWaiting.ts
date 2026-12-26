@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { Chore } from "@/domain/day";
 import { useDayStore, waiting } from "./useDayStore";
+import { useLearningStore } from "./useLearningStore";
 import { useIntelStore } from "./useIntelStore";
 import { useTerritoryStore } from "./useTerritoryStore";
 
@@ -13,7 +14,8 @@ export function useWaiting(): Chore[] {
   const demo = useTerritoryStore((s) => s.demo.active);
   const live = useIntelStore((s) => s.byAccount);
   const answered = useDayStore((s) => s.answered);
+  const changes = useLearningStore((s) => s.log.changes);
   // `waiting` reads the same state these name.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => (demo ? [] : waiting()), [accounts, people, units, days, demo, live, answered]);
+  return useMemo(() => (demo ? [] : waiting()), [accounts, people, units, days, demo, live, answered, changes]);
 }

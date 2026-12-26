@@ -29,13 +29,22 @@ export interface Draft {
   facts: DraftFact[];
   /** Who wrote it: Claude just now, or the built-in wording. */
   by: "claude" | "example";
+  /** How this seller opens and closes, once it has been learned from their edits. "Hi" and just their name otherwise. */
+  greeting?: string;
+  signoff?: string;
   /** The seller's own version, whole, once they have changed it. */
   edited?: string;
 }
 
 /** The letter as it will be read: greeting, body and sign-off, with a blank line between paragraphs. */
 export function letterText(draft: Draft, first: string, from: string): string {
-  return draft.edited ?? [`Hi ${first},`, ...draft.paragraphs, from].filter(Boolean).join("\n\n");
+  const close = [draft.signoff && `${draft.signoff},`, from].filter(Boolean).join("\n");
+  return draft.edited ?? [`${draft.greeting ?? "Hi"} ${first},`, ...draft.paragraphs, close].filter(Boolean).join("\n\n");
+}
+
+/** The same letter, opened and closed the way the seller does it. */
+export function inVoice(draft: Draft, { greeting, signoff }: { greeting: string; signoff: string }): Draft {
+  return { ...draft, ...(greeting !== "Hi" && { greeting }), ...(signoff && { signoff }) };
 }
 
 /** The seller's changes to a letter. Left blank, or put back as it was, it is the draft again. */
@@ -77,7 +86,8 @@ export function quietFor(days: number): string {
   if (days >= 38) return "more than a month";
   if (days >= 27) return "about a month";
   if (days >= 18) return "a few weeks";
-  return "a couple of weeks";
+  if (days >= 10) return "a couple of weeks";
+  return "about a week";
 }
 
 interface About {
@@ -86,25 +96,32 @@ interface About {
   days: number;
 }
 
-/** Three ways to say it, so a seller with three quiet accounts doesn't read the same letter three times. */
-const PICK_UP: ((accountName: string) => { body: string; ask: string })[] = [
+/**
+ * Three ways to say it, so a seller with three quiet accounts doesn't read the
+ * same letter three times. `brief` is the whole offer in one line, for a short
+ * letter. Their results are compared, so keep the order (see rules.ts).
+ */
+const PICK_UP: ((accountName: string) => { body: string; ask: string; brief: string })[] = [
   (a) => ({
     body: `I won’t send another overview. I would suggest one small test with a clear result, so your team at ${a} can judge it on its own terms.`,
     ask: "Would 20 minutes next week be useful?",
+    brief: "I would suggest one small test with a clear result. Would 20 minutes next week be useful?",
   }),
   () => ({
     body: "If priorities have moved, tell me and I will work around them. If they haven’t, I have a short plan that gets you to a first result without a big project.",
     ask: "Shall I send it over?",
+    brief: "I have a short plan that gets you to a first result without a big project. Shall I send it over?",
   }),
   (a) => ({
     body: `I have been thinking about what would make this easy to say yes to at ${a}: one team, two weeks, and a number we agree on before we start.`,
     ask: "Is that worth a short call?",
+    brief: "I have in mind one team, two weeks, and a number we agree on first. Is that worth a short call?",
   }),
 ];
 
 /** Picking a conversation back up. */
-export function followUpDraft({ accountName, dealName, days }: About, voice = 0): Draft {
-  const { body, ask } = PICK_UP[voice % PICK_UP.length](accountName);
+export function followUpDraft({ accountName, dealName, days }: About, voice = 0, short = false): Draft {
+  const { body, ask, brief } = PICK_UP[voice % PICK_UP.length](accountName);
   const quiet = quietFor(days);
   // Quoted, because a deal's name is a title and rarely fits a sentence.
   const topic = `“${dealName}”`;
@@ -112,8 +129,7 @@ export function followUpDraft({ accountName, dealName, days }: About, voice = 0)
     subject: `Picking up: ${dealName}`,
     paragraphs: [
       `It has been ${quiet} since we last spoke, and I would like to pick ${topic} back up.`,
-      body,
-      ask,
+      ...(short ? [brief] : [body, ask]),
     ],
     facts: [
       { phrase: quiet, source: `Last activity ${days} days ago` },
@@ -124,13 +140,13 @@ export function followUpDraft({ accountName, dealName, days }: About, voice = 0)
 }
 
 /** Asking someone who already writes back for time in person. */
-export function meetingDraft({ dealName }: About): Draft {
+export function meetingDraft({ dealName }: About, short = false): Draft {
   const topic = `“${dealName}”`;
   return {
     subject: `20 minutes on ${dealName}`,
     paragraphs: [
       `Thank you for the thoughtful replies on ${topic}. I think we would get further in a short call than in another email.`,
-      "I will bring a one-page plan for a first test, and you can tell me where it is wrong.",
+      ...(short ? [] : ["I will bring a one-page plan for a first test, and you can tell me where it is wrong."]),
       "Does Tuesday or Thursday suit you?",
     ],
     facts: [{ phrase: topic, source: "The open deal on this account" }],
@@ -139,7 +155,7 @@ export function meetingDraft({ dealName }: About): Draft {
 }
 
 /** A first hello to someone the deal will need. */
-export function helloDraft({ accountName, dealName }: About, through: string | null): Draft {
+export function helloDraft({ accountName, dealName }: About, through: string | null, short = false): Draft {
   const topic = `“${dealName}”`;
   return {
     subject: `${dealName}: a quick hello`,
@@ -147,7 +163,7 @@ export function helloDraft({ accountName, dealName }: About, through: string | n
       through
         ? `I have been talking with ${through} about ${topic}, and your name came up as someone whose view matters.`
         : `I am working with your colleagues at ${accountName} on ${topic}, and I would value your view before it goes further.`,
-      "If you have ten minutes, I would like to hear what would make this worth your time, and what would not.",
+      short ? "Do you have ten minutes this week?" : "If you have ten minutes, I would like to hear what would make this worth your time, and what would not.",
     ],
     facts: [
       { phrase: topic, source: "The open deal on this account" },
@@ -158,14 +174,14 @@ export function helloDraft({ accountName, dealName }: About, through: string | n
 }
 
 /** A short note while the news is still fresh. */
-export function newsDraft({ accountName, title, source, unitName }: { accountName: string; title: string; source?: string; unitName?: string }): Draft {
+export function newsDraft({ accountName, title, source, unitName, short }: { accountName: string; title: string; source?: string; unitName?: string; short?: boolean }): Draft {
   // Something read on the web is quoted; a signal of our own is only named, the way a person would.
   const headline = source || !unitName ? `“${title.replace(/[.\s]+$/, "")}”` : `the changes in ${unitName}`;
   return {
     subject: source || !unitName ? `Your news at ${accountName}` : `The changes in ${unitName}`,
     paragraphs: [
       source || !unitName ? `I read this and thought of your team: ${headline}.` : `I saw ${headline} at ${accountName}, and thought of your team.`,
-      "Changes like that usually move a few plans forward and push a few back. If yours is moving forward, I have seen what tends to help in the first month, and what doesn’t.",
+      ...(short ? [] : ["Changes like that usually move a few plans forward and push a few back. If yours is moving forward, I have seen what tends to help in the first month, and what doesn’t."]),
       "Worth 15 minutes this week?",
     ],
     facts: [{ phrase: headline, source: source ?? title }],

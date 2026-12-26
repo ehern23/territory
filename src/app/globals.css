@@ -2763,6 +2763,7 @@ textarea.guide-body {
   bottom: 82px;
   display: flex;
   justify-content: center;
+  gap: 8px;
   pointer-events: none;
 }
 /* Sized like the sky's time pill at the top (h-9, px-3.5, 12.5px). */
@@ -3356,3 +3357,32 @@ html .glass.glass-morph.lg-webgl[aria-label="Territory overview"]:not(.glass-pil
 /* Preserve contrast over snow and luminous water, including CSS-only glass. */
 html body .glass.sky-panel { --glass-tint:rgba(12,25,27,.59); }
 html:has(.sky-panel) :is(.tree-label,.limb-label) { opacity:0 !important;pointer-events:none; }
+
+/* The weekly review is for reading, with numbers to compare, so the forest doesn't show through it. */
+.learning-plate {
+  border-radius: 22px;
+  background: rgba(17, 22, 19, 0.96);
+  border: 1px solid rgba(242, 238, 229, 0.14);
+  box-shadow: 0 24px 70px rgba(4, 8, 6, 0.5);
+}
+
+/* The practice run's read-out, beside the pointer. */
+.practice-tip {
+  position: absolute;
+  top: 4px;
+  display: flex;
+  flex-direction: column;
+  max-width: 46%;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #1b221e;
+  border: 1px solid rgba(242, 238, 229, 0.14);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-paper-80);
+  pointer-events: none;
+}
+.practice-tip b {
+  font-size: 13px;
+  color: var(--color-paper);
+}

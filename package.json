@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "review": "node scripts/review.mjs",
-    "evaluate": "vitest run src/__tests__/brief.test.ts src/__tests__/handoff.test.ts src/__tests__/sellerHistory.test.ts src/__tests__/milestones.test.ts --maxWorkers=2 --minWorkers=1 && vite-node --config vitest.config.ts scripts/evaluate-brief.ts"
+    "evaluate": "vitest run src/__tests__/brief.test.ts src/__tests__/handoff.test.ts src/__tests__/sellerHistory.test.ts src/__tests__/milestones.test.ts --maxWorkers=2 --minWorkers=1 && vite-node --config vitest.config.ts scripts/evaluate-brief.ts && vite-node --config vitest.config.ts scripts/evaluate-learning.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

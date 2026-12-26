@@ -64,6 +64,9 @@ interface UiStore extends Panels {
   /** "How to read it" is open. */
   legend: boolean;
   setLegend: (open: boolean) => void;
+  /** "What I’ve learned" is open. */
+  learning: boolean;
+  setLearning: (open: boolean) => void;
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
@@ -74,6 +77,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   lit: null,
   legend: false,
   setLegend: (legend) => set({ legend }),
+  learning: false,
+  setLearning: (learning) => set({ learning }),
   setPerf: (perf) => {
     set({ perf });
     try {

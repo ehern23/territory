@@ -7,6 +7,7 @@ import { liveSignalsByAccount, useIntelStore } from "./useIntelStore";
 import { useGuideStore } from "./useGuideStore";
 import { useTerritoryStore } from "./useTerritoryStore";
 import { readyToOffer, useTrustStore } from "./useTrustStore";
+import { forget, learnedRules, remember } from "./useLearningStore";
 
 /**
  * Start my day: the decisions waiting, one at a time, then one flight that
@@ -79,7 +80,7 @@ export function dayInput(t: Source, live: DayInput["live"], date = localDate()):
 
 /** Everything waiting for the seller right now. */
 export function waiting(): Chore[] {
-  return planDay(dayInput(T(), liveSignalsByAccount(useIntelStore.getState().byAccount)), D().answered);
+  return planDay({ ...dayInput(T(), liveSignalsByAccount(useIntelStore.getState().byAccount)), rules: learnedRules() }, D().answered);
 }
 
 /** Make it so in the territory. */
@@ -101,7 +102,10 @@ function handleTrusted(queue: Chore[]): { alone: Chore[]; rest: Chore[] } {
   const trusted = new Set(useTrustStore.getState().handles);
   const mine = (c: Chore) => trusted.has(c.kind) && !realAddress(c);
   const alone = queue.filter(mine);
-  for (const c of alone) carryOut(c);
+  for (const c of alone) {
+    remember(c, true, { alone: true });
+    carryOut(c);
+  }
   answer(alone.map((c) => c.id));
   return { alone, rest: queue.filter((c) => !mine(c)) };
 }
@@ -125,6 +129,7 @@ async function sendLetters(approved: Chore[]) {
   for (const c of approved) {
     if (c.approvedAddress && sent.includes(c.id)) carryOut(c);
   }
+  forget(approved.filter((c) => c.approvedAddress && !sent.includes(c.id)).map((c) => c.logged));
 }
 
 /** On to the next decision; after the last, the round; and back to the forest when there is nothing to carry. */
@@ -143,10 +148,11 @@ export function answerChore(yes: boolean, draft?: Draft, shownAddress?: string |
   const { chore, phase } = D();
   if (!chore || phase !== "letter") return;
   answer([chore.id]);
+  const logged = remember(chore, yes, { draft });
   if (yes) {
     useTrustStore.getState().approve(chore.kind);
     const approvedAddress = shownAddress === undefined ? realAddress(chore) : shownAddress;
-    D().set({ approved: [...D().approved, { ...chore, draft: draft ?? chore.draft, approvedAddress }] });
+    D().set({ approved: [...D().approved, { ...chore, draft: draft ?? chore.draft, approvedAddress, logged }] });
   }
   nextChore();
 }

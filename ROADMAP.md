@@ -46,6 +46,8 @@ A graph becomes useful when work branches, such as retrying a failed source, rec
 
 Run ecological research separately. Record the source, habitat, season and confidence for a behavior, review it, then test local simulation with a repeatable seed. Public sales trends cannot establish a biological fact.
 
+A first version of this loop runs in the app on the seller's own answers and results, with practice years as its fixed cases: see [How it learns](README.md#how-it-learns). It doesn't yet judge evidence, prompts or research.
+
 ## 5 · Add one collaborator
 
 Pilot a single handoff between an SDR and an AE. Share the account, owner, promise and due date. Keep camera position, sound and personal drafts private. Test simultaneous edits, offline recovery and permission changes. Compare a realistic book with the eight-account demo before broadening access.

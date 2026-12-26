@@ -28,6 +28,7 @@ import { OptionalScenePart } from "./SceneBoundary";
 import { installSoftShadows } from "./world/softShadows";
 import { createTimerClock } from "./timerClock";
 import { frameBounds } from "./perf/pacing";
+import { FULL, heldAt, keep, placeKey, recall, scaleOf, startAt, steppedDown, type Quality } from "./perf/remembered";
 import { PerfProbe } from "./perf/PerfProbe";
 import { useUiStore } from "@/store/useUiStore";
 import { useGenesisStore } from "@/store/useGenesisStore";
@@ -60,20 +61,45 @@ function budgetDpr(width: number, height: number, touch: boolean) {
   return Math.max(1, Math.min(device, touch ? 1.5 : 2, Math.round(fit * 20) / 20));
 }
 
+/** Seconds without a step down before a level counts as holding. */
+const HELD = 45;
+
 /**
  * Resolution follows the pixel budget as the window changes size. On top of
  * that sits the frame-rate governor: if the device still can't hold its frame
  * rate, the resolution steps down, and as a last resort the ground cover
  * thins. It only ever steps down: changing resolution reallocates every
  * render target, so hunting up and down would itself cause the hitches it is
- * meant to prevent.
+ * meant to prevent. Where it settles is remembered for the next visit, which
+ * is also when one step sharper is tried again (see perf/remembered.ts).
  */
 function Governor({ onDpr }: { onDpr: (dpr: number) => void }) {
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
   const isTouch = useTerritoryStore((s) => s.isTouch);
   const setLowPower = useTerritoryStore((s) => s.setLowPower);
-  const [scale, setScale] = useState(1);
+  const biome = useBiomeStore((s) => s.biome);
+  const [level, setLevel] = useState<Quality>(FULL);
+  const trying = useRef(false);
+  const place = useRef("");
+  const scale = scaleOf(level);
+  const sized = width > 0 && height > 0;
+  // Start from what held here last time. A forest it hasn't seen keeps the level it is at.
+  useEffect(() => {
+    if (!sized) return;
+    place.current = placeKey(biome, width, height, isTouch, window.devicePixelRatio || 1);
+    const m = recall(place.current);
+    if (!m) {
+      trying.current = false;
+      return;
+    }
+    const start = startAt(m, Date.now());
+    trying.current = start.trying;
+    setLevel({ steps: start.steps, low: start.low });
+    setLowPower(start.low);
+    // Only on arrival: a window being resized shouldn't jump between levels.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [biome, isTouch, sized, setLowPower]);
   // The Canvas owns the pixel ratio (it re-applies its prop on every render),
   // so the budget is reported up rather than set on the renderer here.
   useEffect(() => {
@@ -86,6 +112,20 @@ function Governor({ onDpr }: { onDpr: (dpr: number) => void }) {
     const id = window.setTimeout(() => setReady(true), 8000);
     return () => window.clearTimeout(id);
   }, []);
+  // It has held: say so, and the next visit may try for more.
+  useEffect(() => {
+    if (!ready || !sized) return;
+    let id: number;
+    const wait = () => {
+      id = window.setTimeout(() => {
+        if (document.hidden || genesis.running) return wait();
+        keep(place.current, heldAt(recall(place.current), level));
+        trying.current = false;
+      }, HELD * 1000);
+    };
+    wait();
+    return () => window.clearTimeout(id);
+  }, [ready, sized, level, biome, isTouch]);
   if (!ready) return null;
   return (
     <PerformanceMonitor
@@ -94,8 +134,12 @@ function Governor({ onDpr }: { onDpr: (dpr: number) => void }) {
       bounds={(hz) => frameBounds(budgetDpr(width, height, isTouch) * scale, isTouch, hz)}
       onDecline={() => {
         if (document.hidden || genesis.running) return;
-        if (budgetDpr(width, height, isTouch) * scale > 1.01) setScale((v) => v * 0.85);
-        else setLowPower(true);
+        const next = budgetDpr(width, height, isTouch) * scale > 1.01 ? { ...level, steps: level.steps + 1 } : { ...level, low: true };
+        if (next.low && level.low) return;
+        keep(place.current, steppedDown(recall(place.current), next, trying.current, Date.now()));
+        trying.current = false;
+        setLevel(next);
+        if (next.low) setLowPower(true);
       }}
     />
   );
