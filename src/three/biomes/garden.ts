@@ -20,13 +20,12 @@ export function garden(kelp: boolean) {
 }
 
 // Arched prop roots taper into the tide. Use the same local units for stands and landmarks.
-export function stilts(seed: number) {
+// Far stands take fewer sides and steps along the same curves.
+export function stilts(seed: number, sides = 8, steps = 9) {
   const rng = createRng(seed),
     p: number[] = [],
     idx: number[] = [];
   const uv: number[] = [];
-  const sides = 8;
-  const steps = 9;
   for (let i = 0; i < 12; i++) {
     const a = i * 2.4 + rng.range(-0.29, 0.29),
       b = rng.range(-0.55, 0.55),
@@ -124,9 +123,10 @@ export function propRoots(seed: number, bole: Bole = () => ({ x: 0, z: 0, r: 1.5
  * Giant kelp, one unit tall. Each stipe climbs toward the light and carries a
  * blade at every node: a gas bulb holds its base up, and the rest of the long
  * ribbon trails off on the current. uv.x runs across a blade (0.5 on its
- * midrib), uv.y along it; negative uv.y marks stipes and bulbs.
+ * midrib), uv.y along it; negative uv.y marks stipes and bulbs. Fewer segments
+ * and no bulbs give the same plant, more simply, for far away.
  */
-export function fronds(seed: number, n: number, steps: number, segments = 4) {
+export function fronds(seed: number, n: number, steps: number, segments = 4, bulbs = true) {
   const rng = createRng(seed),
     p: number[] = [],
     uv: number[] = [],
@@ -147,6 +147,8 @@ export function fronds(seed: number, n: number, steps: number, segments = 4) {
   const bare = Math.ceil(0.12 * steps);
   // A plant with few stipes has room for fuller blades.
   const full = n < 8 ? 1.55 : 1;
+  // Coarser blades cut their own corners: widen them to cover as much water.
+  const cut = segments < 4 ? 1.1 : 1;
   for (let i = 0; i < n; i++) {
     const phi = i * 2.4,
       h = i === 0 ? 1 : rng.range(0.6, 1),
@@ -172,13 +174,13 @@ export function fronds(seed: number, n: number, steps: number, segments = 4) {
         l = full * rng.range(0.1, 0.17) * (1 - 0.5 * t ** 6) * (0.75 + 0.25 * Math.sin(t * Math.PI)),
         lift = rng.range(0.25, 0.7),
         hang = rng.range(0.55, 1.15),
-        half = full * rng.range(0.0062, 0.0098),
+        half = cut * full * rng.range(0.0062, 0.0098),
         twist = rng.range(-1.6, 1.6),
         shade = tint * rng.range(0.8, 1.08) * (0.55 + 0.45 * t);
       out.set(Math.cos(angle), 0, Math.sin(angle));
       // The bulb.
       const bulb = p.length / 3;
-      for (const [f, r] of [[0, 0], [0.55, 1], [1.2, 0]] as const) {
+      for (const [f, r] of bulbs ? ([[0, 0], [0.55, 1], [1.2, 0]] as const) : []) {
         q.copy(pos).addScaledVector(out, 0.011 * f).setY(pos.y + 0.007 * f);
         if (!r) point(q, 0.5, -1, shade * 1.15);
         else
@@ -187,7 +189,7 @@ export function fronds(seed: number, n: number, steps: number, segments = 4) {
             point(along.copy(q).add(across.set(-out.z * Math.cos(c), Math.sin(c), out.x * Math.cos(c)).multiplyScalar(0.0036)), 0.5, -1, shade * 1.15);
           }
       }
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; bulbs && k < 3; k++) {
         const a0 = bulb + 1 + k,
           b0 = bulb + 1 + ((k + 1) % 3);
         idx.push(bulb, a0, b0, bulb + 4, b0, a0);

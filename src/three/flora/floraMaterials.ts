@@ -379,13 +379,21 @@ export function createFoliageMaterial(
           // deep green, never black.
           outgoingLight += reflectedLight.indirectDiffuse * vec3(1.15, 1.3, 0.95) * step(0.01, uSunlit);
           outgoingLight += diffuseColor.rgb * uSunColor * lit * (back * uTranslucency + 0.05);
+          #ifndef FLORA_LOD
+            // From a few metres a crown is single leaves with the sky behind
+            // them, not one shaded mass: they let that light through.
+            float close = 1.0 - smoothstep(35.0, 170.0, length(vViewPosition));
+            vec3 through = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4, 0.5, 0.1))) * vec3(1.15, 1.2, 0.42), 0.45);
+            outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.3, 0.6, 0.1))) * vec3(0.95, 1.06, 0.6), 0.3 * close);
+            outgoingLight += close * (reflectedLight.indirectDiffuse * vec3(1.6, 1.3, 0.9) + through * uSunColor * lit * (0.1 + 0.3 * wrap * wrap));
+          #endif
         }
         ${quietGrade("vFocus")}
         `,
       )
       .replace("#include <dithering_fragment>", captureOutput(opts.capture));
   };
-  material.customProgramCacheKey = () => `flora-foliage-v11${opts.capture ?? ""}${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
+  material.customProgramCacheKey = () => `flora-foliage-v13${opts.capture ?? ""}${translucency.value>0.45?"leaf":"needle"}${opts.lod ? "-lod" : ""}`;
 
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,

@@ -203,6 +203,10 @@ def save_leaf(kind, sheet):
     print(kind, "coverage %.2f mean" % m.mean(), np.asarray(rgb)[m].mean(0).round())
 
 
+def slim(leaf, k):
+    return leaf.resize((max(2, int(leaf.width * k)), leaf.height), Image.LANCZOS)
+
+
 def needle_atlas(C, seed):
     """Scanned fir sprays, laid as flat branchlets rather than radiating stars."""
     rng = random.Random(seed)
@@ -217,15 +221,16 @@ def needle_atlas(C, seed):
         at = lambda f: (x0 + (x1 - x0) * f, y + math.sin(f * math.pi) * bend)
         d.line([at(k / 12) for k in range(13)], fill=(84, 66, 46, 255), width=max(3, C // 110))
         items = []
-        for k in range(9):
-            f = 0.06 + 0.9 * k / 8
+        # Few enough, and slim enough, that sky shows between them: packed together they read as one solid leaf.
+        for k in range(7):
+            f = 0.05 + 0.92 * k / 6
             for side in (-1, 1):
-                x, yy = at(min(1, f + side * 0.03 + rng.gauss(0, 0.015)))
-                items.append((rng.random(), x, yy, side * rng.uniform(0.72, 1.0), C * (0.5 - 0.22 * f) * rng.uniform(0.85, 1.1)))
+                x, yy = at(min(1, f + side * 0.035 + rng.gauss(0, 0.012)))
+                items.append((rng.random(), x, yy, side * rng.uniform(0.74, 0.92), C * (0.47 - 0.25 * f) * rng.uniform(0.8, 1.1)))
         items.append((2, *at(1.0), rng.gauss(0, 0.06), C * 0.34))
         items.sort()
         for depth, x, yy, a, l in items:
-            place(cell, rng.choice(sp), x, yy, a, fit(C, x, yy, a, l), 0.66 + 0.4 * min(1, depth))
+            place(cell, slim(rng.choice(sp), 0.62), x, yy, a, fit(C, x, yy, a, l), 0.66 + 0.4 * min(1, depth))
         sheet.paste(cell, ((i % 2) * C, (i // 2) * C))
     save_leaf("needle", sheet)
 
@@ -273,15 +278,36 @@ def grass_atlas(W, H, seed):
     save_leaf("grass", sheet)
 
 
-def fern_frond(W, H):
-    """A scanned compound frond, base at the bottom."""
-    f = max(sprites("Leaf003"), key=lambda s: s.height * s.width)
-    f = neutral(f, (112, 150, 74), 0.5)
-    s = min(W * 0.97 / f.width, H * 0.985 / f.height)
-    f = f.resize((int(f.width * s * 1.0), int(f.height * s)), Image.LANCZOS)
-    sheet = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sheet.paste(f, ((W - f.width) // 2, H - f.height))
-    save_leaf("fern", sheet)
+def fern_frond(W, H, seed):
+    """A sword fern frond, base at the bottom: scanned leaves drawn slim, as pinnae in two close ranks up the stem."""
+    rng = random.Random(seed)
+
+    def sound(leaf):
+        """Heal burnt tips and spots: nothing darker than a leaf's own shade."""
+        a = np.asarray(leaf).astype(np.float32)
+        lum = a[..., :3].mean(-1, keepdims=True)
+        mid = np.median(lum[a[..., 3] > 128])
+        green = np.median(a[a[..., 3] > 128][:, :3], axis=0)
+        a[..., :3] = np.where(lum < mid * 0.72, green * 0.86, a[..., :3])
+        return Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGBA")
+
+    pool = [slim(sound(neutral(s, (106, 142, 66), 0.25)), 0.5) for s in sprites("LeafSet022")]
+    side = max(W, H)
+    sheet = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    d = ImageDraw.Draw(sheet)
+    cx = side / 2
+    d.line([(cx, side), (cx, side * 0.02)], fill=(122, 112, 62, 255), width=max(3, W // 60))
+    n = 52
+    for k in range(n):
+        f = k / (n - 1)
+        y = side * (0.93 - 0.905 * f)
+        # Widest a third of the way up, drawn out to a point.
+        half = W * 0.47 * min(1, 0.55 + 1.7 * f) * (1 - f**2.6) ** 0.8 + W * 0.03
+        for sgn in (-1, 1):
+            up = 0.2 + 0.75 * f**3 + rng.gauss(0, 0.05)
+            ang = -math.pi / 2 + sgn * (math.pi / 2 - up)
+            place(sheet, rng.choice(pool), cx, y + sgn * side * 0.004, ang, half * rng.uniform(0.9, 1.05), rng.uniform(0.74, 1.08))
+    save_leaf("fern", sheet.crop(((side - W) // 2, 0, (side + W) // 2, H)))
 
 
 def main():
@@ -301,7 +327,7 @@ def main():
     leaf_atlas("laurel", ["LeafSet022"], (158, 170, 134), 512, 0.155, 10, 8, 43)
     needle_atlas(768, 47)
     grass_atlas(1024, 512, 53)
-    fern_frond(512, 768)
+    fern_frond(256, 1024, 59)
     print("total %.2f MB" % (sum(f.stat().st_size for f in OUT.glob("*.webp")) / 1e6))
 
 

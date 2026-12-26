@@ -19,6 +19,11 @@ import { mixPose, resolveMovieShot, type MoviePose } from "./movieShots";
 import { useSkyStore } from "@/store/useSkyStore";
 import { celestial, clockFromDate } from "./sky/celestial";
 import { genesis } from "./genesis/genesisState";
+import { tickZoom, useZoomStore, zoomClock } from "@/store/useZoomStore";
+import { zoomProgress, type ZoomPlan } from "@/domain/zoom";
+import { isPortrait, portraitOverview } from "./overviewFrame";
+import { zoomPath, type ZoomPath } from "./zoomPath";
+import { focus } from "./focus";
 import { CAVE_GLIDE_S, lookoutFloor } from "./falcon/lair";
 import { genesisPath, type GenesisPath } from "./genesis/genesisCamera";
 import { GENESIS_SECONDS } from "./genesis/timeline";
@@ -41,6 +46,7 @@ import { GENESIS_SECONDS } from "./genesis/timeline";
  * The demo film has its own channel: each scene is one continuous move
  * (see `MovieMove`), and the state-driven flights stand down while it plays.
  * Start my day borrows the same channel through `useGuideStore`.
+ * The unbroken zoom (see `zoomPath`) has the camera to itself while it runs.
  */
 
 const FOV = 38;
@@ -61,15 +67,15 @@ interface Shot {
 }
 
 function overviewShot(aspect: number): Shot {
-  const portrait = aspect < 0.9;
+  if (isPortrait(aspect)) return { ...portraitOverview(), minDistance: 30, maxDistance: 2600 };
   // On desktop the territory panel sits on the left: push the territory right.
-  const shift = portrait ? 0 : -125;
+  const shift = -125;
   // Low enough that the giants stand above the canopy with the ranges and a
   // strip of sky behind them, high enough that all eight stay apart.
   return {
-    target: new THREE.Vector3(WORLD_CENTER.x + shift, portrait ? 70 : 105, WORLD_CENTER.z - (portrait ? 110 : 40)),
-    distance: portrait ? 1560 : aspect < 1.3 ? 1400 : 1290,
-    polar: portrait ? 1.3 : 1.45,
+    target: new THREE.Vector3(WORLD_CENTER.x + shift, 105, WORLD_CENTER.z - 40),
+    distance: aspect < 1.3 ? 1400 : 1290,
+    polar: 1.45,
     azimuth: 0.05,
     minDistance: 30,
     maxDistance: 2600,
@@ -177,6 +183,7 @@ export function CameraDirector() {
   const demoStep = useTerritoryStore((s) => s.demo.step);
   const demoPaused = useTerritoryStore((s) => s.demoPaused);
   const guideShot = useGuideStore((s) => s.shot);
+  const zoomPlan = useZoomStore((s) => s.plan);
   // The same lookout sees the forest regrow. Changing sellers must never
   // rewind the camera to its starting point out over the valley.
   const lookout = guideShot?.move.from.on === "lookout" && guideShot.move.to.on === "lookout";
@@ -193,6 +200,7 @@ export function CameraDirector() {
   const flight = useRef<Flight | null>(null);
   /** The viewer took the camera out of the tour's hands: leave it where they have it. */
   const takenOver = useRef(false);
+  const zoom = useRef<ZoomMove | null>(null);
   const lastInput = useRef(performance.now());
   const keys = useRef(new Set<string>());
 
@@ -323,6 +331,32 @@ export function CameraDirector() {
         c.maxPolarAngle = MAX_POLAR;
         applyShot(c, run.to, false, true);
       }
+      return;
+    }
+
+    // The unbroken zoom: one path, from wherever the camera was, at whatever pace the viewer sets.
+    const z = zoom.current;
+    if (z) {
+      const step = Math.min(rawDt, 0.25);
+      if (!z.path) {
+        z.path = zoomPath(z.plan, aspect, isCompact);
+        if (!z.path) return;
+        focus.on = z.path.fruit;
+        focus.depth = z.path.reach * 2;
+        z.here.azimuth = nearestTurn(z.path.stops[0].azimuth, z.here.azimuth);
+      }
+      // The clock waits for the camera to join the path.
+      z.blend = reducedMotion || floraDebug.settle ? 1 : Math.min(1, z.blend + step / 1.8);
+      if (z.blend >= 0.7) tickZoom(step);
+      z.path.sample(zoomProgress(zoomClock.t), z.along);
+      mixPose(z.here, z.along, easeInOut(z.blend), z.pose);
+      const t = tmp.current;
+      t.fwd.setFromSphericalCoords(z.pose.distance, z.pose.polar, z.pose.azimuth).add(z.pose.target);
+      const floor = terrainHeight(t.fwd.x, t.fwd.z) + 6;
+      if (t.fwd.y < floor) t.fwd.y = floor;
+      void c.setLookAt(t.fwd.x, t.fwd.y, t.fwd.z, z.pose.target.x, z.pose.target.y, z.pose.target.z, false);
+      // How much of the forest one pixel covers, at the distance being looked at.
+      zoomClock.metresPerPixel = (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * z.pose.distance) / Math.max(1, size.height);
       return;
     }
 
@@ -473,7 +507,7 @@ export function CameraDirector() {
     const c = controlsRef.current;
     if (!c || intro.current) return;
     // The film directs its own camera (below).
-    if (demoActive || guideShot) return;
+    if (demoActive || guideShot || zoomPlan) return;
     lastInput.current = performance.now();
     if (takenOver.current) {
       takenOver.current = false;
@@ -485,7 +519,38 @@ export function CameraDirector() {
       applyShot(c, shot, false, true);
     } else flight.current = startFlight(c, shot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, cameraNonce, aspect, isCompact, reducedMotion, demoActive, guideShot]);
+  }, [mode, activeAccountId, focusBusinessUnitId, selectedOpportunityId, cameraNonce, aspect, isCompact, reducedMotion, demoActive, guideShot, zoomPlan]);
+
+  // The unbroken zoom takes the camera, and gives it back where it stands.
+  useEffect(() => {
+    const c = controlsRef.current;
+    if (!c || !zoomPlan) return;
+    flight.current = null;
+    c.enabled = false;
+    c.minDistance = 1;
+    c.maxDistance = 9000;
+    c.maxPolarAngle = FILM_POLAR;
+    zoom.current = { plan: zoomPlan, path: null, here: readPose(c, blankPose()), blend: 0, along: blankPose(), pose: blankPose() };
+    return () => {
+      zoom.current = null;
+      focus.on = null;
+      c.enabled = true;
+      c.maxPolarAngle = MAX_POLAR;
+      lastInput.current = performance.now();
+    };
+  }, [zoomPlan, aspect, isCompact]);
+
+  // A deal opened from its panel gets the same lens.
+  useEffect(() => {
+    if (zoomPlan || demoActive || isCompact || !activeAccountId || !selectedOpportunityId) return;
+    const hang = getAccountTree(activeAccountId)?.fruitHang[selectedOpportunityId];
+    if (!hang) return;
+    focus.on = accountPosition(activeAccountId).clone().add(hang).add(new THREE.Vector3(0, -4, 0));
+    focus.depth = 14;
+    return () => {
+      focus.on = null;
+    };
+  }, [zoomPlan, demoActive, isCompact, activeAccountId, selectedOpportunityId]);
 
   // The demo film: every scene starts one move.
   useEffect(() => {
@@ -582,6 +647,19 @@ interface MovieMove {
   along: MoviePose;
   pose: MoviePose;
 }
+
+/** The unbroken zoom under way. */
+interface ZoomMove {
+  plan: ZoomPlan;
+  /** Null until the tree is ready to be looked at. */
+  path: ZoomPath | null;
+  here: MoviePose;
+  blend: number;
+  along: MoviePose;
+  pose: MoviePose;
+}
+
+const nearestTurn = (to: number, from: number) => to + Math.atan2(Math.sin(from - to), Math.cos(from - to));
 
 const blankPose = (): MoviePose => ({ target: new THREE.Vector3(), distance: 1, polar: 1, azimuth: 0 });
 

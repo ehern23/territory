@@ -53,7 +53,10 @@ export function TopBar() {
     const timer = setTimeout(() => useTerritoryStore.setState({ latestWin: null }), 4500);
     return () => clearTimeout(timer);
   }, [latestWin]);
-  const showQuota = introDone && !demoActive && (latestWin || (!immersive && !(isCompact && mode === "account")));
+  // On a phone the open card or menu starts where the quota sits, so the quota steps aside.
+  const onboarding = useTerritoryStore((s) => s.onboardingOpen);
+  const covering = isCompact && (onboarding || menu || legend);
+  const showQuota = introDone && !covering && !demoActive && (latestWin || (!immersive && !(isCompact && mode === "account")));
 
   return (
     <header

@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { GlassMorph, FoldButton } from "./glass/GlassMorph";
-import { useUiStore } from "@/store/useUiStore";
+import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { LensGroup } from "./glass/Lens";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useGuided } from "@/store/useGuideStore";
@@ -13,6 +13,8 @@ import { formatMoney } from "@/domain/commercial";
 import { HEALTH_HEX, healthBand, healthInk } from "@/domain/health";
 import { CompanyLogo } from "./logo/CompanyLogo";
 import { CountUp } from "./CountUp";
+import { SheetGrip } from "./SheetGrip";
+import { PhoneRail } from "./AccountRail";
 
 /**
  * Territory overview: the handful of numbers a seller checks first, filters
@@ -37,6 +39,7 @@ export function TerritoryPanel() {
   const visible = mode === "forest" && introDone && !exploring && !demoActive;
   const panelOpen = useUiStore((s) => s.overview);
   const setPanel = useUiStore((s) => s.setPanel);
+  const immersive = useUiStore(isImmersive);
   const views = useAccountViews();
   const sum = summarize(views);
   const companies = overviewCompanies(views);
@@ -69,8 +72,9 @@ export function TerritoryPanel() {
             animate="shown"
             exit="hidden"
             transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
-            className="absolute inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-30 flex justify-center pointer-events-none"
+            className="absolute inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-2 pointer-events-none"
           >
+            {!overviewOpen && !immersive && <PhoneRail />}
             <GlassMorph
               as="section"
               open={panelOpen}
@@ -83,15 +87,7 @@ export function TerritoryPanel() {
               bubbleDescription={bubbleDescription}
             >
               <div className="relative flex items-center justify-center pt-2 pb-1 w-full">
-                <button
-                  type="button"
-                  className="flex flex-col items-center w-full"
-                  onClick={() => setOverviewOpen(!overviewOpen)}
-                  aria-expanded={overviewOpen}
-                  aria-label={overviewOpen ? "Collapse territory overview" : "Expand territory overview"}
-                >
-                  <span className="block h-1 w-9 rounded-full bg-paper-20" aria-hidden />
-                </button>
+                <SheetGrip open={overviewOpen} onChange={setOverviewOpen} label="territory overview" />
                 <span className="absolute right-3 top-2">
                   <FoldButton onClick={() => setPanel("overview", false)} label="Hide the territory overview" />
                 </span>

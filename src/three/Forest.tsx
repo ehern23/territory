@@ -144,6 +144,7 @@ function ForestTree({ view }: { view: AccountView }) {
           <FruitCluster
             model={model}
             fruit={fruit}
+            vitality={view.health.vitality}
             selectedId={active ? selectedOpportunityId : null}
             onSelect={active && !gate.locked ? selectOpportunity : undefined}
           />
@@ -159,6 +160,7 @@ function ForestTree({ view }: { view: AccountView }) {
 
 /** Soft pool of light at the base of a hovered / active tree. */
 function GroundHalo({ model, visible }: { model: AccountTreeModel; visible: boolean }) {
+  const disc = useRef<THREE.Mesh>(null);
   const material = useMemo(() => {
     const m = new THREE.ShaderMaterial({
       transparent: true,
@@ -175,10 +177,12 @@ function GroundHalo({ model, visible }: { model: AccountTreeModel; visible: bool
   useFrame((_, dt) => {
     const u = material.uniforms.uOpacity;
     u.value += ((visible ? 0.16 : 0) - u.value) * (1 - Math.exp(-dt * 5));
+    // At rest it would still be shaded, invisibly, under all eight trees.
+    if (disc.current) disc.current.visible = u.value > 0.001;
   });
   const r = model.shape.trunkRadius * 7;
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.25, 0]} material={material} renderOrder={2} raycast={() => undefined}>
+    <mesh ref={disc} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.25, 0]} material={material} renderOrder={2} raycast={() => undefined}>
       <planeGeometry args={[r * 2, r * 2]} />
     </mesh>
   );

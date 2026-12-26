@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { genesisUniforms } from "../genesis/genesisState";
-import { MAP_HALF } from "../layout";
+import { MAP_HALF, terrainHeight } from "../layout";
 
 /**
  * Where the wood stands, seen from above, over the same square as the world
@@ -71,6 +71,21 @@ export function installCanopy(items: Iterable<Standing>, lite: boolean) {
     if (canopyUniforms.uCanopy.value === tex) canopyUniforms.uCanopy.value = empty;
     tex.dispose();
   };
+}
+
+/** The lie of the land, coarsely, for passes that march through the air above it. */
+let ground: THREE.DataTexture | null = null;
+export function getGroundMap() {
+  if (ground) return ground;
+  const size = 256;
+  const data = new Uint16Array(size * size);
+  for (let j = 0; j < size; j++)
+    for (let i = 0; i < size; i++)
+      data[j * size + i] = THREE.DataUtils.toHalfFloat(terrainHeight(((i + 0.5) / size - 0.5) * 2 * MAP_HALF, ((j + 0.5) / size - 0.5) * 2 * MAP_HALF));
+  ground = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.HalfFloatType);
+  ground.minFilter = ground.magFilter = THREE.LinearFilter;
+  ground.needsUpdate = true;
+  return ground;
 }
 
 /** x: contact, y: canopy height in metres. Outside the map there is nothing overhead. */

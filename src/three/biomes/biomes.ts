@@ -58,9 +58,15 @@ export interface Biome {
   species: Species[];
   pick: (c: PickContext, sp: Record<string, number>) => number;
   /** Multipliers on the forest floor layers. */
-  cover: { grass: number; ferns: number; flowers: number; pebbles: number };
+  cover: { grass: number; ferns: number; flowers: number; pebbles: number; saplings: number };
+  /** Ferns and saplings on open ground too (0-1), where another forest would have lawn. */
+  understory?: number;
+  /** Fallen logs and stumps, against the mountain forest's. */
+  deadfall?: number;
   /** Extra haze (0-1), added to the weather's. */
   haze: number;
+  /** How readily the air under the trees shows the light, against the mountain forest's (see world/airLight). */
+  air?: number;
   /** Overrides on the account giants' growth habit. */
   accountHabit: Partial<TreeParams>;
 }
@@ -119,9 +125,9 @@ function pickMountain({ rng, x, y, z, mf, open }: PickContext, sp: Record<string
 /* ------------------------------------------------------------------------ */
 
 const REDWOOD_SPECIES: Species[] = [
-  { name: "redwood", kind: "conifer", needles: true, barkKind: "redwood", bark: "#7d5d4a", tint: [1.02, 0.94, 0.78], shape: () => generateConifer({ seed: 8101, height: 68, trunkRadius: 2.6, width: 0.15, cardSize: 4.6, density: 1.15, firstWhorl: 0.48, flare: 0.8 }) },
-  { name: "young redwood", kind: "conifer", needles: true, barkKind: "redwood", bark: "#7d5d4a", tint: [1.12, 1.0, 0.78], shape: () => generateConifer({ seed: 8202, height: 46, trunkRadius: 1.5, width: 0.18, cardSize: 3.8, density: 1.1, firstWhorl: 0.36, flare: 0.5 }) },
-  { name: "douglas fir", kind: "conifer", needles: true, barkKind: "pine", bark: "#6b574a", tint: [0.88, 0.86, 0.86], shape: () => generateConifer({ seed: 8303, height: 50, trunkRadius: 1.3, width: 0.22, cardSize: 3.8, density: 1.05, firstWhorl: 0.3 }) },
+  { name: "redwood", kind: "conifer", needles: true, barkKind: "redwood", bark: "#7d5d4a", tint: [1.02, 0.94, 0.78], shape: () => generateConifer({ seed: 8101, height: 68, trunkRadius: 2.6, width: 0.17, cardSize: 4.6, density: 1.15, firstWhorl: 0.48, flare: 0.8 }) },
+  { name: "young redwood", kind: "conifer", needles: true, barkKind: "redwood", bark: "#7d5d4a", tint: [1.12, 1.0, 0.78], shape: () => generateConifer({ seed: 8202, height: 46, trunkRadius: 1.5, width: 0.21, cardSize: 3.8, density: 1.1, firstWhorl: 0.36, flare: 0.5 }) },
+  { name: "douglas fir", kind: "conifer", needles: true, barkKind: "pine", bark: "#6b574a", tint: [0.88, 0.86, 0.86], shape: () => generateConifer({ seed: 8303, height: 50, trunkRadius: 1.3, width: 0.25, cardSize: 3.8, density: 1.05, firstWhorl: 0.3 }) },
   { name: "tanoak", kind: "broadleaf", leaves: "laurel", tint: [1.12, 0.88, 0.7], shape: () => generateTree({ seed: 8404, height: 20, trunkRadius: 0.8, limbs: limbs(5), spread: 1.1, upright: 1.0, lean: 1.6, depth: 1, cardSize: 4.2, leafDensity: 1.4 }) },
   { name: "bay laurel", kind: "broadleaf", leaves: "laurel", tint: [1.02, 0.84, 0.62], shape: () => generateTree({ seed: 8505, height: 16, trunkRadius: 0.9, limbs: limbs(6), spread: 1.25, upright: 0.9, lean: 1.8, depth: 1, cardSize: 3.8, leafDensity: 1.5, clearBole: 0.15 }) },
 ];
@@ -150,7 +156,8 @@ export const BIOMES: Record<BiomeId, Biome> = {
     swatch: ["#2f5a2c", "#a9c8e4"],
     species: MOUNTAIN_SPECIES,
     pick: pickMountain,
-    cover: { grass: 1, ferns: 1, flowers: 1, pebbles: 1 },
+    cover: { grass: 1, ferns: 1.15, flowers: 1, pebbles: 1, saplings: 0.8 },
+    understory: 0.14,
     haze: 0,
     accountHabit: {},
   },
@@ -162,8 +169,11 @@ export const BIOMES: Record<BiomeId, Biome> = {
     swatch: ["#7a3a24", "#5a7a5a"],
     species: REDWOOD_SPECIES,
     pick: pickRedwood,
-    cover: { grass: 0.35, ferns: 2.4, flowers: 0.35, pebbles: 0.7 },
+    cover: { grass: 0.35, ferns: 2.3, flowers: 0.35, pebbles: 0.7, saplings: 1 },
+    understory: 0.55,
+    deadfall: 2,
     haze: 0.35,
+    air: 1.2,
     // Account giants grow tall and narrow, crowns held high like old redwoods.
     accountHabit: { spread: 0.78, upright: 1.45, clearBole: 0.42 },
   },
@@ -175,8 +185,9 @@ export const BIOMES: Record<BiomeId, Biome> = {
     swatch: ["#3d6a4a", "#6fb6b0"],
     species: MOUNTAIN_SPECIES,
     pick: pickMountain,
-    cover: { grass: 0.2, ferns: 0.4, flowers: 0.2, pebbles: 0.2 },
+    cover: { grass: 0.2, ferns: 0.4, flowers: 0.2, pebbles: 0.2, saplings: 0 },
     haze: 0.28,
+    air: 0.55,
     accountHabit: {spread:1.34,clearBole:0.19,upright:0.82},
   },
   kelp: {
@@ -187,7 +198,7 @@ export const BIOMES: Record<BiomeId, Biome> = {
     swatch: ["#1f4a52", "#6aa8a0"],
     species: MOUNTAIN_SPECIES,
     pick: pickMountain,
-    cover: { grass: 0, ferns: 0, flowers: 0, pebbles: 1 },
+    cover: { grass: 0, ferns: 0, flowers: 0, pebbles: 1, saplings: 0 },
     haze: 0.6,
     accountHabit: {spread:0.59,clearBole:0.14,upright:1.3,trunkRadius:1.1,depth:2,cardSize:3,leafDensity:.62},
   },

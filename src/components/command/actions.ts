@@ -16,6 +16,8 @@ import { isImmersive, useUiStore } from "@/store/useUiStore";
 import { useWildlifeStore } from "@/store/useWildlifeStore";
 import { BIOMES, BIOME_ORDER } from "@/three/biomes/biomes";
 import { WEATHER_KINDS, WEATHER_LABEL } from "@/three/sky/weather";
+import { ZOOM_SECONDS } from "@/domain/zoom";
+import { zoomHere } from "@/store/zoomHere";
 import { GENESIS_SECONDS } from "@/three/genesis/timeline";
 
 /**
@@ -52,6 +54,7 @@ export function actionEntries(): Entry[] {
   if (decisions) add("day", "Start my day", startDay, { words: "morning decisions letters follow up write email begin next", detail: `${decisions} ${decisions === 1 ? "decision" : "decisions"} waiting` });
   if (!t.isTouch && !useExploreStore.getState().active) add("explore", "Explore on foot", fromForest(() => useExploreStore.getState().enter("ground")), { words: "walk fly wander first person move", meta: t.mode === "forest" ? "W" : undefined });
   add("tour", "Take the guided tour", () => applyDemoStep(0), { words: "demo film movie watch show play intro", meta: `${Math.round(MOVIE_SECONDS / 5) * 5} sec` });
+  add("zoom", "Zoom into a deal", zoomHere, { words: "unbroken zoom in out territory account branch fruit opportunity scale close up", meta: t.isTouch ? `${Math.round(ZOOM_SECONDS)} sec` : "Z" });
   add("opening", "Watch the opening again", replayOpening, { words: "intro genesis replay cinematic film beginning start over white space mountains volcano", meta: `${GENESIS_SECONDS} sec` });
   add("seller", "Change who I sell for", fromForest(() => T().setOnboardingOpen(true)), { words: "company seller switch selling name role", detail: `Now ${t.profile.company}` });
   add("connect", "Connect my tools", () => useConnectionsUi.getState().setOpen(true), { words: "connections salesforce hubspot gong exa crm import report csv data live" });

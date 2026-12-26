@@ -3,13 +3,13 @@ import type { MovieShot } from "@/components/demo/script";
 import { useTerritoryStore } from "./useTerritoryStore";
 
 /**
- * When the falcon is leading: on arrival, and while the seller works through
- * their day. (The guided tour keeps its own place in the territory store.)
+ * When something else is leading: the falcon on arrival and while the seller
+ * works through their day, or the unbroken zoom. (The guided tour keeps its own place in the territory store.)
  * The panels stand aside, the trees wait, and the camera takes its framing
  * from here.
  */
 
-export type GuideStage = "arrival" | "day";
+export type GuideStage = "arrival" | "day" | "zoom";
 
 interface GuideStore {
   stage: GuideStage | null;

@@ -19,9 +19,10 @@ Keep weather, time of day and viewing preferences independent of customer facts.
 - **Hierarchy.** First read the forest, then the selected company, then its next action. Reserve the serif face for expressive headings. Use the sans face for controls, tabular figures for changing amounts, and small monospaced labels sparingly. Use [shared tokens](src/app/globals.css) and the [scene palette](src/three/palette.ts).
 - **Glass.** Give the text a quiet backdrop and keep edge highlights subtle. Inspect it against bright foam, moving leaves and dark sky. Preserve the frosted fallback. Avoid stacking multiple refractive layers beneath a single line of text.
 - **Top bar.** Keep the resting clock to its day or night icon and local time. Put weather detail inside the control. Keep quota recognizable as a progress bar with a separate pace tick. Health and attainment are different measures.
-- **Overview.** Keep the same health ring when folded. Put values and marks below their headings on aligned baselines. Show the companies that need attention, with an accessible count and names. Use counts when marks no longer fit. The dock already shows the book. Avoid a duplicate logo row.
+- **Overview.** Keep the same health ring when folded. Put values and marks below their headings on aligned baselines. Show the companies that need attention, with an accessible count and names. Use counts when marks no longer fit. The dock already shows the book. Avoid a duplicate logo row. (An upright phone has no dock, so its row of logos stands above the sheet.)
 - **Account.** Tiny gold marks record known touches for Contacted prospects. Retain a readable count. The next action should name the person or purpose and explain why now. A review action only opens context.
 - **Progress.** A meeting merits a short acknowledgment and a preparation task. A win can expand the existing quota meter, show the company and exact credit, then settle. Keep the percentage readable past 100%. Dismiss without moving the camera or taking focus. A correction reverses credit. Reloading must never replay the celebration.
+- **Upright phones.** Keep the resting camera close enough to read a crown. Pulling back until all eight accounts fit makes them specks, and hides them completely in mangrove haze and kelp. The logo row reaches the accounts the camera leaves out.
 
 ## Art direction in motion
 
@@ -30,6 +31,10 @@ Keep weather, time of day and viewing preferences independent of customer facts.
 **At the river.** Follow a streak of foam from upstream through a bend. Its path should follow slope and channel direction. Let fast, narrow sections streak and break around rocks, then relax into wider pools. Check both banks at eye level for gaps and floating vegetation. Preserve the continuity of the waterfall, lake and valley when changing one reach.
 
 **Under the canopy.** Watch a full cycle of wind, leaf movement and animal motion. Let nearby plants respond coherently. Check foot contact, wingbeats and turns. Vary timing by individual. Transitions to simpler distant models should pass unnoticed while walking and flying.
+
+**Into a deal.** The zoom is one move from the whole book to one fruit. Keep it unbroken, and keep the next subject on screen before the camera reaches it. Each stop gets one caption drawn from live data. Blur belongs to close-ups only: from any distance where accounts are compared, everything stays sharp, because a soft crown reads as poor health.
+
+**Light under the trees.** Beams need a low sun, a clear sky and something to cut them. Leave noon plain. Gaps in the wild forest let light reach the floor; keep them small enough that the valley still reads as one forest from the ridge.
 
 **During Genesis.** Follow a single landmark or light source across each cut. Maintain direction, exposure and momentum through the handoff from the cosmos to the ocean and into the valley. Test the cold load, skip and return visit separately. Keep the guided sales tour independently pausable and skippable.
 

@@ -264,6 +264,7 @@ export function buildFoliageGeometry(shape: TreeShape, opts: { cardScale?: numbe
     const nrm = card.normal;
     const t = new THREE.Vector3().crossVectors(nrm, Math.abs(nrm.y) < 0.95 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize();
     t.applyAxisAngle(nrm, rng.range(0, Math.PI * 2));
+    if (card.along) t.copy(card.along).addScaledVector(nrm, -card.along.dot(nrm)).normalize();
     const b = new THREE.Vector3().crossVectors(nrm, t).normalize();
     const h = (card.size * cardScale) / 2;
     const cell = rng.int(0, 3);
