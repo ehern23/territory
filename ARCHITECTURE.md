@@ -55,6 +55,14 @@ The browser journal is scoped by seller and roster. Reload replays up to 2,000 a
 
 A valid seller preview skips personal stores on this revision. The tour sets activity aside and restores it on exit. Neither mechanism supplies authentication. Other browser stores can contain names and imports even though the journal omits raw messages. See `docs/workplace-pilot.md` in the seller-history checkout for the proposed migration.
 
+## Learning from results
+
+[rules](src/domain/rules.ts) holds the few choices about a morning that may change, with bounds. `planDay` reads them; without any it uses the built-in ones. [learning](src/domain/learning.ts) is pure: it takes the log and returns the rules in force, a verdict on each past change, how strict to be (`learner`) and at most one proposal. [useLearningStore](src/store/useLearningStore.ts) saves the log and is the only writer. A rule changes only through `answerProposal` or `takeBack`, both pressed by the seller.
+
+The three follow-up wordings take turns by date rather than by how much is at stake, because otherwise the best accounts would always get the same wording and the comparison would mean nothing. Even a favourite leaves one letter in three to the others, so a change in what works can still be seen. The settings were chosen on practice years with low seeds and checked on others; rerun `npm run evaluate` after touching them.
+
+Limits: it compares averages across accounts, so it can't tell that one buyer differs from another. A change in timing is judged against the weeks before it, which other events can also explain.
+
 ## Measuring performance
 
 Use the [design passes](DESIGN.md#review-a-change) with a local production build. [Scene](src/three/Scene.tsx) budgets resolution, [PerfProbe](src/three/perf/PerfProbe.tsx) samples frames, and [PerfHud](src/components/PerfHud.tsx) displays the report under `?perf`. Keep the tab visible. Record the revision, hardware, browser, viewport, pixel ratio, power mode, flags and route through the scene.

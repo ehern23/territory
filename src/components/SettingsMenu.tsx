@@ -116,6 +116,18 @@ export function SettingsMenu({ onClose }: { onClose: () => void }) {
       run: () => useUiStore.getState().setLegend(true),
     },
     {
+      id: "learning",
+      label: "What I’ve learned",
+      icon: (
+        <svg {...stroke}>
+          <circle cx="12" cy="12" r="8.5" />
+          <circle cx="12" cy="12" r="5" />
+          <circle cx="12" cy="12" r="1.5" />
+        </svg>
+      ),
+      run: () => useUiStore.getState().setLearning(true),
+    },
+    {
       id: "connect",
       label: "Connect my tools",
       icon: (

@@ -58,6 +58,7 @@ export function actionEntries(): Entry[] {
   add("opening", "Watch the opening again", replayOpening, { words: "intro genesis replay cinematic film beginning start over white space mountains volcano", meta: `${GENESIS_SECONDS} sec` });
   add("seller", "Change who I sell for", fromForest(() => T().setOnboardingOpen(true)), { words: "company seller switch selling name role", detail: `Now ${t.profile.company}` });
   add("connect", "Connect my tools", () => useConnectionsUi.getState().setOpen(true), { words: "connections salesforce hubspot gong exa crm import report csv data live" });
+  add("learning", "What I’ve learned", () => useUiStore.getState().setLearning(true), { words: "learning improve review friday results replies rules change practice self improving" });
   add("legend", "How to read the forest", () => useUiStore.getState().setLegend(true), { words: "legend key help guide meaning colours colors fruit" });
 
   const filters: [TerritoryFilter, string][] = [

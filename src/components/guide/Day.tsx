@@ -1,13 +1,15 @@
 "use client";
 
 import { CAVE_ARRIVAL_S } from "@/three/falcon/lair";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerritoryStore } from "@/store/useTerritoryStore";
 import { useGuideStore, useGuided } from "@/store/useGuideStore";
 import { useFalconStore } from "@/store/useFalconStore";
 import { useExploreStore } from "@/store/useExploreStore";
 import { isImmersive, useUiStore } from "@/store/useUiStore";
+import { reviewDue, useLearningStore } from "@/store/useLearningStore";
+import { settled } from "@/domain/learning";
 import { afterDelivery, answerChore, answerOffer, askAgain, deliver, endDay, nextChore, startDay, useDayStore } from "@/store/useDayStore";
 import { checkMail, realAddress, useMailStore } from "@/intel/mail";
 import { useWaiting } from "@/store/useWaiting";
@@ -40,9 +42,14 @@ export function DayPill() {
   const immersive = useUiStore(isImmersive);
   const count = useWaiting().length;
   const ref = useRef<HTMLButtonElement>(null);
-  const visible = show && !exploring && !immersive && count > 0;
+  const reviewRef = useRef<HTMLButtonElement>(null);
+  const log = useLearningStore((s) => s.log);
+  const journal = useTerritoryStore((s) => s.journal);
+  const review = useMemo(() => reviewDue(settled(log, journal)), [log, journal]);
+  const visible = show && !exploring && !immersive && (count > 0 || review);
   // The same glass, size and type as the sky's time pill at the top, so the two read as one set.
-  useLiquidGlass(ref, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: visible, webgl: { frost: 4 } });
+  useLiquidGlass(ref, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: visible && count > 0, webgl: { frost: 4 } });
+  useLiquidGlass(reviewRef, { radius: 999, strength: 22, blur: 6, saturate: 1.6, bevel: 12, enabled: visible && review, webgl: { frost: 4 } });
   return (
     <AnimatePresence>
       {visible && (
@@ -55,10 +62,17 @@ export function DayPill() {
           exit={{ opacity: 0, y: 8 }}
           transition={{ duration: 0.6, delay: 0.5, ease: GUIDE_EASE }}
         >
-          <button ref={ref} type="button" className="glass glass-pill" onClick={startDay} aria-label={`Actions: ${count} ${count === 1 ? "decision" : "decisions"} waiting`}>
-            <i aria-hidden />
-            Actions
-          </button>
+          {count > 0 && (
+            <button ref={ref} type="button" className="glass glass-pill" onClick={startDay} aria-label={`Actions: ${count} ${count === 1 ? "decision" : "decisions"} waiting`}>
+              <i aria-hidden />
+              Actions
+            </button>
+          )}
+          {review && (
+            <button ref={reviewRef} type="button" className="glass glass-pill" onClick={() => useUiStore.getState().setLearning(true)}>
+              Review the week
+            </button>
+          )}
         </motion.div>
       )}
     </AnimatePresence>
